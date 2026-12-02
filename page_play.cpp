@@ -146,6 +146,43 @@ void App::PlayPage(const ImRect& rect) {
     if (state.focused) FocusRing(button, 12.0f);
     const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
     if (state.pressed || (!popup && ButtonPressed(PadButton::kY))) Navigate(Page::kUpdates, true);
+  } else if (game::kCharacterImport && game::kHasModPacks && !settings_.o.import_offer_seen) {
+    // GHWoRRecomp 2026-12-02: the player's other Guitar Hero recomps found with nothing imported from them yet: a
+    // button of its own at the strip's right, to Mods > Import, until that section is first opened.
+    if (!character_sources_ && !character_scan_.valid()) ReadCharacterSources();
+    std::vector<const char*> offered;
+    if (character_sources_) {
+      for (const CharacterSource& s : *character_sources_) {
+        if (s.game == SourceGame::kGh3 || s.found.empty() || s.imported) continue;
+        for (const SourceGameInfo& info : SourceGames()) {
+          if (info.game == s.game) offered.push_back(info.name);
+        }
+      }
+    }
+    if (!offered.empty()) {
+      char text[160];
+      if (offered.size() == 1) {
+        std::snprintf(text, sizeof(text), t_.play_import_one, offered.front());
+      } else {
+        std::snprintf(text, sizeof(text), "%s", t_.play_import_many);
+      }
+      constexpr Type kOffer{Font::kSemiBold, 15};
+      const float width = Px(16.0f) + Px(18.0f) + Px(10.0f) + MeasureText(kOffer, text).x + Px(10.0f) + Px(16.0f) +
+                          Px(16.0f);
+      ImRect button(ImVec2(rect.Max.x - Px(56.0f) - width, strip_y),
+                    ImVec2(rect.Max.x - Px(56.0f), strip_y + strip_height));
+      ItemState state = Item("##import_offer", button);
+      FillRect(button, state.hovered ? Fade(col::kAccent, 0.16f) : Fade(col::kAccent, 0.08f), 12.0f);
+      StrokeRect(button, Fade(col::kAccent, state.hovered ? 0.9f : 0.6f), 12.0f);
+      DrawIcon(Icon::kGuitar, ImVec2(button.Min.x + Px(16.0f), button.GetCenter().y - Px(9.0f)), 18.0f, col::kAccent,
+               2.0f);
+      DrawLabel(kOffer, ImVec2(button.Min.x + Px(16.0f) + Px(18.0f) + Px(10.0f), button.Min.y), col::kText, text,
+                button.GetHeight());
+      DrawIcon(Icon::kArrowRight, ImVec2(button.Max.x - Px(16.0f) - Px(16.0f), button.GetCenter().y - Px(8.0f)), 16.0f,
+               col::kTextSoft, 2.0f);
+      if (state.focused) FocusRing(button, 12.0f);
+      if (state.pressed) Navigate(Page::kModsImport, true);
+    }
   }
   constexpr Type kPart{Font::kMedium, 15};
   float strip_width = Px(8.0f);

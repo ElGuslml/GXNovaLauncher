@@ -27,8 +27,8 @@ constexpr const char* kDonateUrl = "https://ko-fi.com/elguslml";
 // The tabs, in the header's order (game.h decides whether the game has a DLC page). Launcher 3.30: Play, DLC,
 // Achievements, Mods (opening on its first section with rows), Controls, Settings (opening on Display; Updates its
 // last category).
-constexpr Page kTabs[] = {Page::kPlay,        Page::kDlc,      Page::kAchievements,
-                          Page::kModsHighway, Page::kControls, Page::kDisplay};
+constexpr Page kTabs[] = {Page::kPlay,       Page::kDlc,      Page::kAchievements,
+                          Page::kModsImport, Page::kControls, Page::kDisplay};
 
 bool HasPage(Page page) { return page != Page::kDlc || game::kHasDlcPage; }
 
@@ -42,13 +42,15 @@ Page TabOf(Page page) {
     case Page::kOnline:
     case Page::kUpdates:
       return Page::kDisplay;
+    case Page::kModsHighway:
     case Page::kModsGameplay:
     case Page::kModsStage:
     case Page::kModsSound:
     case Page::kModsTools:
     case Page::kModsPacks:
     case Page::kModsCharacters:
-      return Page::kModsHighway;
+    case Page::kModsInstruments:
+      return Page::kModsImport;
     case Page::kProfiles:
     case Page::kProfile:
     case Page::kProfileGame:
@@ -523,6 +525,7 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kModsStage:
     case Page::kModsSound:
     case Page::kModsTools:
+    case Page::kModsInstruments:
     case Page::kDisplay:
     case Page::kGraphics:
     case Page::kEffects:
@@ -531,12 +534,25 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kOnline:
       // A row being changed: left and right step it, A (or B) ends it.
       if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
+      // GHWoRRecomp 2026-12-02: a game's row that folds (Mods > Stage's venues, Mods > Instruments): A shows its items,
+      // X sets all of them.
+      if (settings_row_id_.rfind("fold:", 0) == 0) {
+        const bool venues = settings_row_id_.rfind("fold:venues:", 0) == 0;
+        return {{HintKey::kA, venues ? t_.venues_hint_open : t_.instruments_hint_open},
+                {HintKey::kX, venues ? t_.venues_hint_all : t_.instruments_hint_all},
+                {HintKey::kY, t_.more_info},
+                {HintKey::kB, t_.hint_back}};
+      }
       // Launcher 3.30: the Highway section's folder and image rows open something.
       return {{HintKey::kA, settings_row_id_ == "highway_image"    ? t_.hint_choose_image
                             : settings_row_id_ == "highway_folder" ? t_.hint_choose_folder
                                                                    : t_.hint_edit},
               {HintKey::kX, t_.hint_reset},
               {HintKey::kY, t_.more_info},
+              {HintKey::kB, t_.hint_back}};
+    case Page::kModsImport:
+      // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).
+      return {{HintKey::kA, import_focus_kind_ == 1 ? t_.dlc_hint_toggle : t_.hint_select}, {HintKey::kY, t_.more_info},
               {HintKey::kB, t_.hint_back}};
     case Page::kModsPacks:
       // Launcher next: the card's controls, a pack's switch, or the pack being prepared (A cancels it).

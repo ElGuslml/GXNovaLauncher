@@ -720,6 +720,9 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   }
   if (game::kCharacterImport) {
     o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
+    o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
+    o.venues_off = SplitList(GetEscapedString(c, "imported_venues_off"), '|');
+    o.import_offer_seen = GetBool(c, "launcher_import_offer_seen", false);
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;
       const std::string value = GetString(c, info.band_cvar);
@@ -1393,6 +1396,10 @@ bool SaveOptions(const Settings& s) {
   // The imported characters left out (launcher next, game::kCharacterImport): the game reads it at its start.
   if (game::kCharacterImport) {
     f << "imported_characters_off = \"" << Escaped(JoinList(o.imported_off)) << "\"\n";
+    // Mods > Instruments' and Mods > Stage's switches (GHWoRRecomp 2026-12-02): the game reads them at its start.
+    f << "imported_instruments_off = \"" << Escaped(JoinList(o.instruments_off)) << "\"\n";
+    f << "imported_venues_off = \"" << Escaped(JoinList(o.venues_off)) << "\"\n";
+    f << "launcher_import_offer_seen = " << (o.import_offer_seen ? "true" : "false") << "\n";
     // Each source game's band in its songs (Mods > Characters): off, or the look it plays in.
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;

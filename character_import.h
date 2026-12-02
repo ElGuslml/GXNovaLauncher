@@ -68,6 +68,27 @@ struct ImportedLook {
   std::string id, group, group_name, variant;
 };
 std::vector<ImportedLook> ReadImportedLooks(const std::filesystem::path& definitions);
+// An instrument of a pack's definitions (its [instrument_preset]: GH Van Halen's guitars and basses): its id (the
+// game's, imported_instruments_off's), its name and whether it is a bass.
+struct ImportedInstrument {
+  std::string id, name;
+  bool bass = false;
+};
+std::vector<ImportedInstrument> ReadImportedInstruments(const std::filesystem::path& definitions);
+// A venue of the Mods folder's packs (files\data\zones\imported_venues_<game>.txt, GHWoRRecomp's
+// src/imported_venues.cpp): its id (imported_venues_off's), its name and the pack holding it.
+struct ImportedVenue {
+  std::string id, name, pack;
+};
+// Every pack's venues of the game `game_id` (gh5, bh), in the packs' order then the definitions'.
+std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_folder, std::string_view game_id);
+
+// What an import writes (Mods > Import's ticks): the characters, the game's own instruments (GH Van Halen's guitars
+// and basses: a character then plays its own only with them).
+struct ImportWhat {
+  bool characters = true;
+  bool instruments = true;
+};
 
 // The words of the variants' names, in the launcher's language ("Outfit", "Style": GH III's own terms, 2026-11-30;
 // "Zombie").
@@ -96,6 +117,6 @@ struct ImportResult {
 ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_archives,
                               const std::filesystem::path& pack_dir, const ImportTexts& texts,
                               const std::function<void(int done, int total)>& progress = {},
-                              const std::atomic<bool>* cancel = nullptr);
+                              const std::atomic<bool>* cancel = nullptr, const ImportWhat& what = {});
 
 }  // namespace launcher

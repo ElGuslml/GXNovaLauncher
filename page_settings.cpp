@@ -52,6 +52,14 @@ struct OptionRow {
   std::function<void()> activate;
   Icon icon = Icon::kNone;
   std::vector<std::string> bullets;  // the help panel's list under its text
+  // A group that folds (GHWoRRecomp 2026-12-02, Gustavo: Mods > Stage's and Instruments' games as Mods > Characters'
+  // list): a chevron before its title and its count ("13 of 13 on") before its switch; its rows (pushed after it,
+  // `child`) only while it is open. A (or a click on the row) opens or closes it; its switch (a click on it, or X while
+  // it is in focus) sets all its rows, mixed while some are on.
+  std::function<void()> fold;
+  bool open = false;
+  bool mixed = false;
+  std::string count;
 
   std::string Value() const {
     if (locked) return locked_value;
@@ -91,18 +99,41 @@ constexpr float kNoticeBelow = 5.0f;
 constexpr Type kNoticeText{Font::kRegular, 15};
 
 // The categories (launcher 3.30): the Mods tab's sections, then the Settings tab's categories, each in its pages' order
-// (Page::kModsHighway to Page::kModsCharacters, Page::kDisplay to Page::kUpdates).
+// (Page::kModsImport to Page::kModsInstruments, Page::kDisplay to Page::kUpdates).
 enum Category {
-  kCategoryHighway, kCategoryGameplay, kCategoryStage, kCategorySound, kCategoryTools, kCategoryPacks,
-  kCategoryCharacters, kCategoryDisplay, kCategoryGraphics, kCategoryEffects, kCategoryAudio, kCategoryGame, kCategoryOnline, kCategoryUpdates,
-  kCategoryCount
+  kCategoryImport, kCategoryHighway, kCategoryGameplay, kCategoryStage, kCategorySound, kCategoryTools, kCategoryPacks,
+  kCategoryCharacters, kCategoryInstruments, kCategoryDisplay, kCategoryGraphics, kCategoryEffects, kCategoryAudio,
+  kCategoryGame, kCategoryOnline, kCategoryUpdates, kCategoryCount
 };
-static_assert(int(Page::kModsCharacters) - int(Page::kModsHighway) == kCategoryCharacters - kCategoryHighway);
+static_assert(int(Page::kModsInstruments) - int(Page::kModsImport) == kCategoryInstruments - kCategoryImport);
 static_assert(int(Page::kUpdates) - int(Page::kDisplay) == kCategoryUpdates - kCategoryDisplay);
 
 int CategoryOf(Page page) {
-  if (IsModsPage(page)) return kCategoryHighway + (int(page) - int(Page::kModsHighway));
+  if (IsModsPage(page)) return kCategoryImport + (int(page) - int(Page::kModsImport));
   return kCategoryDisplay + std::clamp(int(page) - int(Page::kDisplay), 0, kCategoryUpdates - kCategoryDisplay);
+}
+
+// A list of ids switched off (imported_venues_off, imported_instruments_off): whether `id` is in it, and it put in or
+// taken out.
+bool Listed(const std::vector<std::string>& list, const std::string& id) {
+  return std::find(list.begin(), list.end(), id) != list.end();
+}
+void SetListed(std::vector<std::string>& list, const std::string& id, bool in) {
+  auto it = std::find(list.begin(), list.end(), id);
+  if (in && it == list.end()) list.push_back(id);
+  if (!in && it != list.end()) list.erase(it);
+}
+const char* SourceGameName(SourceGame game) {
+  for (const SourceGameInfo& info : SourceGames()) {
+    if (info.game == game) return info.name;
+  }
+  return "";
+}
+const char* SourceGameId(SourceGame game) {
+  for (const SourceGameInfo& info : SourceGames()) {
+    if (info.game == game) return info.id;
+  }
+  return "";
 }
 
 // Whether the game has a switch in that group (launcher 3.37: a group's title only where it has rows).
@@ -116,8 +147,9 @@ bool HasToggles(game::ToggleGroup group) {
 // A Mods section with rows in this game (launcher 3.30): Highway with the gallery or a switch or row of its groups,
 // Gameplay (launcher 3.38),
 // Stage and Sound with one of theirs, Tools always (the launcher's Debug keys); launcher next, Packs where the game has
-// mod packs.
-bool ModsSectionHasRows(int section) {
+// mod packs; Import and Characters where it imports other games' characters, Instruments once some are imported
+// (`instruments`), Stage too once venues are.
+bool ModsSectionHasRows(int category, bool instruments = false, bool venues = false) {
   auto has = [](std::initializer_list<game::ToggleGroup> groups) {
     for (const game::Toggle& t : game::kToggles) {
       if (std::find(groups.begin(), groups.end(), t.group) != groups.end()) return true;
@@ -127,27 +159,31 @@ bool ModsSectionHasRows(int section) {
     }
     return false;
   };
-  switch (section) {
-    case 0:
+  switch (category) {
+    case kCategoryImport:
+      return game::kHasModPacks && game::kCharacterImport;
+    case kCategoryHighway:
       return game::kHighwayPreview || has({game::ToggleGroup::kModsHighway, game::ToggleGroup::kModsHighwayLook,
                                            game::ToggleGroup::kModsNoteEffects});
-    case 1:
+    case kCategoryGameplay:
       return has({game::ToggleGroup::kModsGameplay});
-    case 2:
-      return has({game::ToggleGroup::kModsStage, game::ToggleGroup::kModsVenues});
-    case 3:
+    case kCategoryStage:
+      return venues || has({game::ToggleGroup::kModsStage, game::ToggleGroup::kModsVenues});
+    case kCategorySound:
       return has({game::ToggleGroup::kModsSound});
-    case 5:
+    case kCategoryPacks:
       return game::kHasModPacks;
-    case 6:
+    case kCategoryCharacters:
       return game::kHasModPacks && game::kCharacterImport;
+    case kCategoryInstruments:
+      return game::kHasModPacks && game::kCharacterImport && instruments;
     default:
       return true;
   }
 }
 
 Page PageOf(int category) {
-  return category < kCategoryDisplay ? Page(int(Page::kModsHighway) + category - kCategoryHighway)
+  return category < kCategoryDisplay ? Page(int(Page::kModsImport) + category - kCategoryImport)
                                      : Page(int(Page::kDisplay) + category - kCategoryDisplay);
 }
 // Launcher 3.22, the rows as an accordion: the mouse's row opens after it rests there this long (crossing the list
@@ -245,10 +281,22 @@ void App::SettingsPage(const ImRect& rect) {
   Options& o = settings_.o;
   const game::GameTexts& own = game::GameTextsFor(language_);
   bool changed = false;
+  // The imported instruments and venues (Mods > Instruments, Mods > Stage), from the sources' reading.
+  if (game::kCharacterImport && game::kHasModPacks && IsModsPage(page_) && !character_sources_ &&
+      !character_scan_.valid()) {
+    ReadCharacterSources();
+  }
+  bool any_instruments = false, any_venues = false;
+  if (character_sources_) {
+    for (const CharacterSource& source : *character_sources_) {
+      any_instruments = any_instruments || !source.instruments.empty();
+      any_venues = any_venues || !source.venues.empty();
+    }
+  }
   // The category (launcher 3.30): a section of the Mods tab, or a category of the Settings tab.
-  if (IsModsPage(page_) && !ModsSectionHasRows(CategoryOf(page_) - kCategoryHighway)) {
-    for (int c = kCategoryHighway; c <= kCategoryTools; ++c) {
-      if (ModsSectionHasRows(c - kCategoryHighway)) {
+  if (IsModsPage(page_) && !ModsSectionHasRows(CategoryOf(page_), any_instruments, any_venues)) {
+    for (int c = kCategoryImport; c <= kCategoryTools; ++c) {
+      if (ModsSectionHasRows(c, any_instruments, any_venues)) {
         page_ = PageOf(c);
         break;
       }
@@ -260,14 +308,16 @@ void App::SettingsPage(const ImRect& rect) {
   // --- The rows of the category ---
   std::vector<OptionRow> rows;
   const char* online_intro = game::kOnlineByAddress ? t_.settings_intro_online : t_.settings_intro_online_steam;
-  const char* const category_labels[] = {t_.group_highway, t_.group_gameplay, t_.group_stage,  t_.group_sound,
-                                         t_.group_tools,   t_.group_packs,    t_.group_characters,
+  const char* const category_labels[] = {t_.group_import,  t_.group_highway, t_.group_gameplay,   t_.group_stage,
+                                         t_.group_sound,   t_.group_tools,   t_.group_packs,      t_.group_characters,
+                                         t_.group_instruments,
                                          t_.nav_display,   t_.nav_graphics,
                                          t_.nav_effects,   t_.nav_audio,      t_.nav_game,     t_.nav_online,
                                          t_.nav_updates};
-  const char* const intros[] = {t_.mods_intro_highway,     t_.mods_intro_gameplay,    t_.mods_intro_stage,
-                                t_.mods_intro_sound,       t_.mods_intro_tools,       t_.mods_intro_packs,
-                                t_.mods_intro_characters,  t_.settings_intro_display, t_.settings_intro_graphics, t_.settings_intro_effects,
+  const char* const intros[] = {t_.mods_intro_import,      t_.mods_intro_highway,     t_.mods_intro_gameplay,
+                                t_.mods_intro_stage,       t_.mods_intro_sound,       t_.mods_intro_tools,
+                                t_.mods_intro_packs,       t_.mods_intro_characters,  t_.mods_intro_instruments,
+                                t_.settings_intro_display, t_.settings_intro_graphics, t_.settings_intro_effects,
                                 t_.settings_intro_audio,   t_.settings_intro_game,    online_intro,
                                 t_.settings_intro_updates};
   static_assert(std::size(category_labels) == kCategoryCount && std::size(intros) == kCategoryCount);
@@ -366,6 +416,55 @@ void App::SettingsPage(const ImRect& rect) {
       }
     };
     push(std::move(row));
+  };
+  // A game's group that folds (GHWoRRecomp 2026-12-02: Mods > Stage's venues and Mods > Instruments, as Mods >
+  // Characters' list): its row (folded at first; its switch sets all its items, mixed while some are on), then a row
+  // per item while it is open. `off`: the ids switched off (imported_venues_off, imported_instruments_off).
+  struct FoldItem {
+    std::string id, title, sub;
+  };
+  auto fold_group = [&](const std::string& key, const char* name, const char* help, std::vector<std::string>& off,
+                        const std::vector<FoldItem>& items) {
+    std::vector<std::string> ids;
+    size_t on = 0;
+    for (const FoldItem& item : items) {
+      ids.push_back(item.id);
+      on += Listed(off, item.id) ? 0 : 1;
+    }
+    const bool open = character_group_open_[key];
+    OptionRow row;
+    row.id = "fold:" + key;
+    row.title = name;
+    row.help = help;
+    row.values = {t_.on, t_.off};
+    row.is_switch = true;
+    row.index = on == items.size() ? 0 : 1;
+    row.mixed = on > 0 && on < items.size();
+    row.open = open;
+    char count[64];
+    std::snprintf(count, sizeof(count), t_.characters_group_on, int(on), int(items.size()));
+    row.count = count;
+    std::vector<std::string>* list = &off;
+    row.apply = [list, ids](int index) {
+      for (const std::string& id : ids) SetListed(*list, id, index == 1);
+    };
+    row.fold = [this, key] { character_group_open_[key] = !character_group_open_[key]; };
+    push(std::move(row));
+    if (!open) return;
+    for (const FoldItem& item : items) {
+      OptionRow r;
+      r.id = key + ":" + item.id;
+      r.title = item.title;
+      r.sub = item.sub;
+      r.help = help;
+      r.values = {t_.on, t_.off};
+      r.is_switch = true;
+      r.child = true;
+      r.index = Listed(off, item.id) ? 1 : 0;
+      const std::string id = item.id;
+      r.apply = [list, id](int index) { SetListed(*list, id, index == 1); };
+      push(std::move(r));
+    }
   };
   auto toggle_rows = [&](game::ToggleGroup toggle_group, bool children = false) {
     for (size_t i = 0; i < game::kToggles.size(); ++i) {
@@ -1178,6 +1277,34 @@ void App::SettingsPage(const ImRect& rect) {
       group(t_.group_venues);
       toggle_rows(game::ToggleGroup::kModsVenues);
     }
+    // The imported venues (GHWoRRecomp 2026-12-02): a game's row that folds, its venues under it, a switch each
+    // (imported_venues_off).
+    if (character_sources_) {
+      bool titled = false;
+      for (const CharacterSource& source : *character_sources_) {
+        if (source.venues.empty()) continue;
+        if (!titled) group(t_.venues_imported_title);
+        titled = true;
+        std::vector<FoldItem> items;
+        for (const ImportedVenue& venue : source.venues) items.push_back({venue.id, venue.name, t_.venues_imported_hint});
+        fold_group(std::string("venues:") + SourceGameId(source.game), SourceGameName(source.game),
+                   t_.venues_imported_help, o.venues_off, items);
+      }
+    }
+  } else if (category == kCategoryInstruments) {
+    // The imported guitars and basses (GHWoRRecomp 2026-12-02): a game's row that folds, its instruments under it, a
+    // switch each (imported_instruments_off).
+    if (character_sources_) {
+      for (const CharacterSource& source : *character_sources_) {
+        if (source.instruments.empty()) continue;
+        std::vector<FoldItem> items;
+        for (const ImportedInstrument& instrument : source.instruments) {
+          items.push_back({instrument.id, instrument.name, instrument.bass ? t_.instruments_bass : t_.instruments_guitar});
+        }
+        fold_group(std::string("instruments:") + SourceGameId(source.game), SourceGameName(source.game),
+                   t_.instruments_help, o.instruments_off, items);
+      }
+    }
   } else if (category == kCategorySound) {
     toggle_rows(game::ToggleGroup::kModsSound);
   } else if (category == kCategoryTools) {
@@ -1420,11 +1547,11 @@ void App::SettingsPage(const ImRect& rect) {
     });
     // The Mods tab's sections that have rows (the Tools' Debug keys in every game), Settings' categories.
     std::vector<std::pair<Page, const char*>> categories;
-    const int first = mods_tab ? kCategoryHighway : kCategoryDisplay;
-    const int last = mods_tab ? kCategoryCharacters : kCategoryUpdates;
+    const int first = mods_tab ? kCategoryImport : kCategoryDisplay;
+    const int last = mods_tab ? kCategoryInstruments : kCategoryUpdates;
     for (int c = first; c <= last; ++c) {
       if ((c == kCategoryEffects && !has_effects) || (c == kCategoryOnline && !game::kHasOnline)) continue;
-      if (mods_tab && c != kCategoryTools && !ModsSectionHasRows(c - kCategoryHighway)) continue;
+      if (mods_tab && c != kCategoryTools && !ModsSectionHasRows(c, any_instruments, any_venues)) continue;
       categories.push_back({PageOf(c), category_labels[c]});
     }
     std::vector<std::array<ImGuiID, 2>> category_ids;
@@ -1488,6 +1615,22 @@ void App::SettingsPage(const ImRect& rect) {
     DrawIcon(Icon::kCheck, ImVec2(foot.Min.x, foot.GetCenter().y - Px(9.0f)), 18.0f, col::kTextDim, 1.9f);
     DrawLabel(kNote, ImVec2(foot.Min.x + Px(28.0f), foot.GetCenter().y - LineHeight(kNote) * 0.5f), col::kTextMuted,
               t_.autosave);
+    return;
+  }
+  // Mods > Import (GHWoRRecomp 2026-12-02): the source games and what to bring from each, page_import.cpp's; at the
+  // foot what an import reads and writes (the Characters section's note).
+  if (category == kCategoryImport) {
+    ImportCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rows_right, foot_top - Px(8.0f))));
+    ImRect foot(ImVec2(rows_left, foot_top), ImVec2(rows_right, foot_top + Px(52.0f)));
+    FillRect(ImRect(foot.Min, ImVec2(foot.Max.x, foot.Min.y + Snap(Px(1.0f)))), col::kHairline);
+    constexpr Type kNote{Font::kRegular, 14};
+    const float note_x = foot.Min.x + Px(28.0f);
+    const float note_width = foot.Max.x - note_x;
+    const float note_y =
+        foot.GetCenter().y - DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.4f, 0, t_.characters_note, false) * 0.5f;
+    DrawIcon(Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f), 18.0f, col::kTextDim,
+             1.9f);
+    DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, t_.characters_note);
     return;
   }
   // Mods > Packs (launcher next): the Mods folder and its packs, page_mod_packs.cpp's; at the foot what the packs do
@@ -1597,6 +1740,7 @@ void App::SettingsPage(const ImRect& rect) {
   settings_row_rects_.assign(rows.size(), ImRect());
   settings_rects_category_ = category;
   std::vector<std::array<ImGuiID, 2>> row_ids;
+  bool fold_x = false;  // X set a folding group's rows: not the category's reset
   for (int i = 0; i < int(rows.size()); ++i) {
     OptionRow& row = rows[size_t(i)];
     // A group's title (launcher 3.28): Oswald, a line under it from the text to the scroll bar's side.
@@ -1628,7 +1772,10 @@ void App::SettingsPage(const ImRect& rect) {
     // An indented row (3.28): its focus from kChildLeft, its text at kChildText; the others' text kRowPad in.
     const float r_left = row.child ? row_left + Px(kChildLeft) : row_left;
     ImRect r(ImVec2(r_left, y), ImVec2(row_right, y + Px(kRowHeight + (kFocusedRowHeight - kRowHeight) * e)));
-    const float text_left = row.child ? row_left + Px(kChildText) : r.Min.x + Px(kRowPad);
+    // A folding group's title after its chevron.
+    const float text_left = row.child  ? row_left + Px(kChildText)
+                            : row.fold ? r.Min.x + Px(kRowPad) + Px(20.0f) + Px(12.0f)
+                                       : r.Min.x + Px(kRowPad);
     settings_row_rects_[size_t(i)] = r;
     // The arrows are drawn over the row: a click on one steps the value at once.
     ImGui::SetNextItemAllowOverlap();
@@ -1670,7 +1817,15 @@ void App::SettingsPage(const ImRect& rect) {
     const ImVec2 toggle_pos(r.Max.x - pad - Px(52.0f), r.GetCenter().y - Px(15.0f));
     const ImRect toggle_hit(ImVec2(toggle_pos.x - Px(8.0f), toggle_pos.y - Px(8.0f)),
                             ImVec2(toggle_pos.x + Px(60.0f), toggle_pos.y + Px(38.0f)));
-    if (state.pressed) {
+    if (state.pressed && row.fold) {
+      // A folding group: A (or a click on the row) opens or closes it; a click on its switch sets all its rows.
+      if (!PressedByNav() && toggle_hit.Contains(ImGui::GetIO().MouseClickedPos[ImGuiMouseButton_Left])) {
+        step(1);
+      } else {
+        row.fold();
+      }
+      selected = i;
+    } else if (state.pressed) {
       if (row.activate) {
         row.activate();
       } else if (PressedByNav()) {
@@ -1685,6 +1840,12 @@ void App::SettingsPage(const ImRect& rect) {
       selected = i;
     }
 
+    // X on a folding group in focus: all its rows on, or off when all are (as Mods > Characters' games).
+    if (row.fold && nav_here && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+        ButtonPressed(PadButton::kX)) {
+      step(1);
+      fold_x = true;
+    }
     // The row: a hairline under it from its text, or the focus's fill and outline when it is the big one (both through
     // its opening).
     if (big && state.focused) {
@@ -1706,7 +1867,16 @@ void App::SettingsPage(const ImRect& rect) {
     if (row.is_switch) {
       bool on = row.locked ? row.locked_value == std::string(t_.on) : row.index == 0;
       value_left = r.Max.x - pad - Px(52.0f);
-      DrawToggle(toggle_pos, on, !row.locked, false, state.hovered && toggle_hit.Contains(ImGui::GetIO().MousePos));
+      DrawToggle(toggle_pos, on, !row.locked, row.mixed, state.hovered && toggle_hit.Contains(ImGui::GetIO().MousePos));
+      // A folding group's count before its switch, and its chevron before its title.
+      if (row.fold) {
+        const float count_width = MeasureText(kRowDescription, row.count).x;
+        value_left -= Px(12.0f) + count_width;
+        DrawLabel(kRowDescription, ImVec2(value_left, r.GetCenter().y - LineHeight(kRowDescription) * 0.5f),
+                  col::kTextMuted, row.count);
+        DrawIcon(row.open ? Icon::kChevronDown : Icon::kChevronRight,
+                 ImVec2(r.Min.x + Px(kRowPad), r.GetCenter().y - Px(10.0f)), 20.0f, col::kTextMuted, 2.0f);
+      }
       if (row.locked) {
         DrawIcon(Icon::kLock, ImVec2(value_left - Px(10.0f) - Px(18.0f), r.GetCenter().y - Px(9.0f)), 18.0f,
                  col::kTextDim, 1.8f);
@@ -1869,7 +2039,7 @@ void App::SettingsPage(const ImRect& rect) {
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
     bool reset_pressed = Button("##reset", ImVec2(foot.Max.x - button_width, foot.GetCenter().y - Px(17.0f)), spec, reset);
     ImGui::PopItemFlag();
-    if (reset_pressed || (!popup && ButtonPressed(PadButton::kX))) {
+    if (reset_pressed || (!popup && !fold_x && ButtonPressed(PadButton::kX))) {
       switch (category) {
         case kCategoryDisplay:
           ResetDisplay(o);
@@ -1896,6 +2066,10 @@ void App::SettingsPage(const ImRect& rect) {
           break;
         case kCategoryStage:
           ResetModsStage(o);
+          o.venues_off.clear();
+          break;
+        case kCategoryInstruments:
+          o.instruments_off.clear();
           break;
         case kCategorySound:
           ResetModsSound(o);

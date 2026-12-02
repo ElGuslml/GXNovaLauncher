@@ -357,8 +357,9 @@ void App::StartingOverlay(ImVec2 size) {
 
 const char* PageName(Page page) {
   static const char* const kNames[] = {
-      "Play",           "DLC",           "Achievements",      "Mods: Highway",   "Mods: Gameplay",
-      "Mods: Stage",    "Mods: Sound",   "Mods: Tools",       "Mods: Packs",     "Mods: Characters",
+      "Play",           "DLC",           "Achievements",      "Mods: Import",    "Mods: Highway",
+      "Mods: Gameplay", "Mods: Stage",   "Mods: Sound",       "Mods: Tools",     "Mods: Packs",
+      "Mods: Characters", "Mods: Instruments",
       "Controls",
       "Settings: Display",
       "Settings: Graphics", "Settings: Effects", "Settings: Audio", "Settings: Game", "Settings: Online",
@@ -522,7 +523,7 @@ void App::FrameContents(ImVec2 size) {
   ImRect main(ImVec2(origin.x, origin.y + header_height), ImVec2(origin.x + size.x, origin.y + size.y - footer_height));
   page_rect_ = main;
   // Another page (the Settings tab's categories count as one): it fades in.
-  if (int key = IsSettingsPage(page_) ? int(Page::kDisplay) : IsModsPage(page_) ? int(Page::kModsHighway) : int(page_);
+  if (int key = IsSettingsPage(page_) ? int(Page::kDisplay) : IsModsPage(page_) ? int(Page::kModsImport) : int(page_);
       key != fade_key_) {
     if (fade_key_ >= 0) StartFade();
     fade_key_ = key;
@@ -544,6 +545,7 @@ void App::FrameContents(ImVec2 size) {
     case Page::kControls:
       ControlsPage(main);
       break;
+    case Page::kModsImport:
     case Page::kModsHighway:
     case Page::kModsGameplay:
     case Page::kModsStage:
@@ -551,6 +553,7 @@ void App::FrameContents(ImVec2 size) {
     case Page::kModsTools:
     case Page::kModsPacks:
     case Page::kModsCharacters:
+    case Page::kModsInstruments:
     case Page::kDisplay:
     case Page::kGraphics:
     case Page::kEffects:

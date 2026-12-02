@@ -218,6 +218,13 @@ struct Options {
   // The Mods tab's Characters section (launcher next, game::kCharacterImport): the imported characters left out of the
   // game, by their id in the definitions (imported_characters_off, '|' between them).
   std::vector<std::string> imported_off;
+  // Mods > Instruments and Mods > Stage (GHWoRRecomp 2026-12-02): the imported guitars and basses and the imported
+  // venues left out, by their ids (imported_instruments_off, imported_venues_off, '|' between them).
+  std::vector<std::string> instruments_off;
+  std::vector<std::string> venues_off;
+  // Play's offer to import from the player's other Guitar Hero recomps, until Mods > Import is first opened
+  // (launcher_import_offer_seen).
+  bool import_offer_seen = false;
   // Each source game's band in its songs (SourceGameInfo::band_cvar): its cvar -> one of its band_looks ("off" when
   // the file has none of them).
   std::map<std::string, std::string> band_looks;

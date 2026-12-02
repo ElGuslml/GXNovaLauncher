@@ -776,7 +776,8 @@ WtInstruments ConvertWtInstruments(const WtGame& game, const SourceFiles& files,
 
 ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::filesystem::path& wor_archives,
                       const std::filesystem::path& out_dir, const ImportTexts& texts,
-                      const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
+                      const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
+                      const ImportWhat& what) {
   ImportResult result;
   const auto parts = PakFiles(files, kWtParts);
   const auto skeletons = PakFiles(files, kWtSkeletons);
@@ -784,14 +785,15 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
   PackWriter pack(out_dir, game.id);
   pack.defs = std::string("# ") + game.title + "'s characters, imported by the launcher from " + files.Describe() +
               "\n\n";
-  const int total = int(game.looks.size());
+  const int total = what.characters ? int(game.looks.size()) : 0;
   int done = 0;
   const std::string prefix = game.prefix;
-  // Its guitars and basses first: a look names its game's guitar and bass only when they came out whole.
-  const WtInstruments instruments = ConvertWtInstruments(game, files, result);
+  // Its guitars and basses first (Mods > Import's Instruments tick): a look names its game's guitar and bass only when
+  // they came out whole.
+  const WtInstruments instruments = what.instruments ? ConvertWtInstruments(game, files, result) : WtInstruments{};
   const bool own_guitar = game.guitar && instruments.whole.count(game.guitar);
   const bool own_bass = game.bass && instruments.whole.count(game.bass);
-  for (const WtLook& look : game.looks) {
+  for (const WtLook& look : what.characters ? std::span<const WtLook>(game.looks) : std::span<const WtLook>()) {
     if (cancel && cancel->load()) throw Failure("cancelled");
     if (progress) progress(done, total);
     ++done;
@@ -867,7 +869,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
   for (const auto& fields : instruments.parts) pack.Define(fields, "instrument");
   for (const auto& fields : instruments.presets) pack.Define(fields, "instrument_preset");
   // The songs with a band: what the game's auto-assignment gives each part (the members only when imported here).
-  for (const WtSong& song : game.songs) {
+  for (const WtSong& song : what.characters ? game.songs : std::span<const WtSong>()) {
     char key[16];
     std::vector<std::pair<std::string, std::string>> fields = {{"source_song", song.song}};
     std::snprintf(key, sizeof key, "%08x", song.title);
@@ -880,12 +882,17 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       fields.emplace_back(position, id);
     }
     if (*song.vocalist_part) fields.emplace_back("vocalist_part", song.vocalist_part);
-    if (*song.guitarist_instrument) fields.emplace_back("guitarist_instrument", song.guitarist_instrument);
+    if (*song.guitarist_instrument && what.instruments) fields.emplace_back("guitarist_instrument", song.guitarist_instrument);
     pack.Define(fields, "song");
   }
   if (progress) progress(done, total);
   result.bytes = pack.Finish();
-  if (result.characters == 0) throw Failure(std::string("no ") + game.title + " character could be converted");
+  if (what.characters && result.characters == 0) {
+    throw Failure(std::string("no ") + game.title + " character could be converted");
+  }
+  if (!what.characters && instruments.presets.empty()) {
+    throw Failure(std::string("no ") + game.title + " instrument could be converted");
+  }
   return result;
 }
 
@@ -1296,6 +1303,55 @@ std::vector<ImportedLook> ReadImportedLooks(const std::filesystem::path& definit
   std::erase_if(out, [](const ImportedLook& l) { return l.id.empty(); });
   return out;
 }
+
+// A definitions file's blocks of one kind ([instrument_preset], [venue]): each a map of its lines.
+std::vector<std::map<std::string, std::string>> ReadBlocks(const std::filesystem::path& file, std::string_view kind) {
+  std::vector<std::map<std::string, std::string>> out;
+  std::ifstream f(file, std::ios::binary);
+  std::string line;
+  bool in_block = false;
+  while (std::getline(f, line)) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    if (line.empty() || line[0] == '#') continue;
+    if (line.front() == '[') {
+      in_block = line.size() == kind.size() + 2 && line.compare(1, kind.size(), kind) == 0;
+      if (in_block) out.emplace_back();
+      continue;
+    }
+    const size_t eq = line.find('=');
+    if (in_block && eq != std::string::npos) out.back()[line.substr(0, eq)] = line.substr(eq + 1);
+  }
+  return out;
+}
+
+std::vector<ImportedInstrument> ReadImportedInstruments(const std::filesystem::path& definitions) {
+  std::vector<ImportedInstrument> out;
+  for (auto& block : ReadBlocks(definitions, "instrument_preset")) {
+    if (block["id"].empty()) continue;
+    out.push_back({block["id"], block["name"].empty() ? block["id"] : block["name"], block["instrument"] == "bass"});
+  }
+  return out;
+}
+
+std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_folder, std::string_view game_id) {
+  std::vector<ImportedVenue> out;
+  std::error_code ec;
+  std::vector<std::filesystem::path> packs;
+  for (const auto& entry : std::filesystem::directory_iterator(mods_folder, ec)) {
+    if (entry.is_directory(ec)) packs.push_back(entry.path());
+  }
+  std::sort(packs.begin(), packs.end());
+  const std::string file = "imported_venues_" + std::string(game_id) + ".txt";
+  for (const std::filesystem::path& pack : packs) {
+    const std::filesystem::path definitions = pack / "files" / "data" / "zones" / file;
+    if (!std::filesystem::exists(definitions, ec)) continue;
+    for (auto& block : ReadBlocks(definitions, "venue")) {
+      if (block["id"].empty()) continue;
+      out.push_back({block["id"], block["name"].empty() ? block["zone"] : block["name"], Utf8(pack.filename())});
+    }
+  }
+  return out;
+}
 std::unique_ptr<SourceFiles> DiscSource(const std::filesystem::path& image) { return std::make_unique<Disc>(image); }
 
 const std::vector<SourceGameInfo>& SourceGames() {
@@ -1329,7 +1385,8 @@ bool HasGame(const SourceFiles& files, SourceGame game) {
 
 ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_archives,
                               const std::filesystem::path& pack_dir, const ImportTexts& texts,
-                              const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
+                              const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
+                              const ImportWhat& what) {
   ImportResult result;
   const SourceGameInfo* info = nullptr;
   for (const SourceGameInfo& g : SourceGames()) {
@@ -1351,10 +1408,10 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         result = ImportGh3(files, wor_archives, work, texts, progress, cancel);
         break;
       case SourceGame::kGhm:
-        result = ImportWt(kGhm, files, wor_archives, work, texts, progress, cancel);
+        result = ImportWt(kGhm, files, wor_archives, work, texts, progress, cancel, what);
         break;
       case SourceGame::kGhvh:
-        result = ImportWt(kGhvh, files, wor_archives, work, texts, progress, cancel);
+        result = ImportWt(kGhvh, files, wor_archives, work, texts, progress, cancel, what);
         break;
       case SourceGame::kGh5:
       case SourceGame::kBh:

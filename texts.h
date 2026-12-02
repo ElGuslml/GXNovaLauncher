@@ -974,6 +974,46 @@ struct Texts {
   const char* characters_band_normal;
   const char* characters_band_young;
   const char* characters_help_band;
+  // Launcher next (GHWoRRecomp 2026-12-02, Gustavo's plan): the Mods tab's Import section (game::kCharacterImport): its
+  // name and intro, the kinds a source game offers (its ticks), "coming soon", Import all ticked, a game waiting for
+  // its turn, nothing ticked, what a game's pack holds, and the help (Y); its note at the foot is characters_note.
+  const char* group_import;
+  const char* mods_intro_import;
+  const char* import_kind_characters;
+  const char* import_kind_instruments;
+  const char* import_kind_venues;
+  const char* import_kind_highways;
+  const char* import_soon;
+  const char* import_all;
+  const char* import_queued;
+  const char* import_nothing_ticked;
+  const char* import_count_characters;   // %d characters
+  const char* import_count_instruments;  // %d instruments
+  const char* import_help;
+  const char* import_help_kinds;
+  // The Characters section with nothing imported, and its button to the Import section.
+  const char* characters_none;
+  const char* characters_to_import;
+  // The Mods tab's Instruments section: its name and intro, a row's line (a guitar or a bass), its help (Y).
+  const char* group_instruments;
+  const char* mods_intro_instruments;
+  const char* instruments_guitar;
+  const char* instruments_bass;
+  const char* instruments_help;
+  // Mods > Stage: the imported venues, a group per game ("Venues of %s"), a venue's line and its help (Y).
+  const char* venues_imported_group;  // %s: the game
+  const char* venues_imported_title;  // the group of the games' venues in Mods > Stage
+  // The footer's hints on a game's row that folds (Mods > Stage's venues, Mods > Instruments): A shows its items, X
+  // sets all of them.
+  const char* venues_hint_open;
+  const char* venues_hint_all;
+  const char* instruments_hint_open;
+  const char* instruments_hint_all;
+  const char* venues_imported_hint;
+  const char* venues_imported_help;
+  // Play: the offer to import from another Guitar Hero recomp found on the PC (one game: its name; several).
+  const char* play_import_one;   // %s: the game
+  const char* play_import_many;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

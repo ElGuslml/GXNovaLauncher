@@ -58,17 +58,20 @@ void OpenFolder(const std::filesystem::path& folder);
 // kProfiles, the others follow from it.
 // Launcher 3.30 (Gustavo's "mods-galeria" mockup): Mods is a tab of its own, its sections kModsHighway to kModsTools,
 // and Updates the Settings tab's last category. Launcher next: kModsPacks, the mod packs, only when the game has them
-// (game::kHasModPacks); kModsCharacters, the characters imported from other games (game::kCharacterImport).
+// (game::kHasModPacks); kModsCharacters, the characters imported from other games (game::kCharacterImport); then
+// (GHWoRRecomp 2026-12-02, Gustavo's plan) kModsImport first, where the other games' characters, instruments, venues
+// and highways are imported, and kModsInstruments after Characters, the imported guitars and basses (both with
+// game::kCharacterImport). The tab is kModsImport: a game without it opens on its first section with rows.
 enum class Page : int {
-  kPlay, kDlc, kAchievements, kModsHighway, kModsGameplay, kModsStage, kModsSound, kModsTools, kModsPacks,
-  kModsCharacters, kControls,
+  kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsStage, kModsSound, kModsTools, kModsPacks,
+  kModsCharacters, kModsInstruments, kControls,
   kDisplay, kGraphics, kEffects, kAudio, kGame, kOnline, kUpdates,
   kProfiles, kProfile, kProfileGame, kProfileEdit, kCount
 };
 // The Settings tab's categories, kDisplay to kUpdates.
 inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kUpdates; }
-// The Mods tab's sections, kModsHighway to kModsCharacters.
-inline constexpr bool IsModsPage(Page page) { return page >= Page::kModsHighway && page <= Page::kModsCharacters; }
+// The Mods tab's sections, kModsImport to kModsInstruments.
+inline constexpr bool IsModsPage(Page page) { return page >= Page::kModsImport && page <= Page::kModsInstruments; }
 // A page's name, for the log.
 const char* PageName(Page page);
 
@@ -619,6 +622,8 @@ class App {
     bool imported = false;            // its pack is in the Mods folder
     uint64_t bytes = 0;               // the pack's archive and definitions
     std::vector<ImportedLook> looks;  // in the definitions' order
+    std::vector<ImportedInstrument> instruments;  // the pack's guitars and basses
+    std::vector<ImportedVenue> venues;            // the Mods folder's venues of this game
   };
   struct CharacterImportJob {
     SourceGame game = SourceGame::kGh3;
@@ -632,7 +637,7 @@ class App {
   void PollCharacters();
   void ReadCharacterSources();
   void BrowseCharacterSource(SourceGame game);
-  void StartCharacterImport(SourceGame game, const std::filesystem::path& source);
+  void StartCharacterImport(SourceGame game, const std::filesystem::path& source, const ImportWhat& what = {});
   void RemoveImportedCharacters(SourceGame game);
   void SetLooksOn(const std::vector<std::string>& ids, bool on);
   bool CharacterImportRunning() const { return character_import_ != nullptr; }
@@ -648,6 +653,16 @@ class App {
   std::map<std::string, bool> character_group_open_;  // a character's looks shown, by "<game>/<group>"
   int characters_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character, 2 a look, 3 a game, 4 a band
   std::string character_pack_to_enable_;  // a pack just imported: switched on once the Mods folder is read again
+
+  // The Mods tab's Import section (page_import.cpp; game::kCharacterImport): a row per source game (not GH III, Gustavo
+  // 2026-12-02), its kinds ticked (all at first), Import or Import again for its ticked kinds, Choose…, Delete; Import
+  // all ticked queues every found game's. Characters and instruments are imported now; venues and highways come later.
+  void ImportCategory(const ImRect& rect);
+  bool ImportTicked(SourceGame game, const char* kind);
+  void StartImport(SourceGame game, const std::filesystem::path& source);
+  std::map<std::string, bool> import_unticked_;  // "<game>/<kind>" the player unticked
+  std::vector<SourceGame> import_queue_;         // Import all ticked: the games waiting for their turn
+  int import_focus_kind_ = 0;                    // the footer's hints: 0 a button, 1 a tick
 
   // The profiles (page_profile.cpp, profile_store.h): the first profile's dialog when there is none, and this
   // installation's saves from before the profiles copied into the current one.

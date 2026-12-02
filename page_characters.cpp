@@ -1,8 +1,8 @@
 // The Mods tab's Characters section (launcher next; character_import.h, game::kCharacterImport), in the category's
-// place: one list, as the DLC page's, with a row for each source game (its files found through the profile store, or
-// not; what it has imported, or is importing, or what was just done; Choose… a disc image or a game folder's
-// default.xex, Import from the files found, Delete, and the switch for all its looks), folded at first (Gustavo,
-// 2026-12-01: the cards above the list left it too little room). Opened (A), a game shows its characters, each a row
+// place: one list, as the DLC page's, with a row for each source game with characters imported (what it has, and the
+// switch for all its looks), folded at first (Gustavo, 2026-12-01: the cards above the list left it too little
+// room). Since GHWoRRecomp 2026-12-02 the import itself is in Mods > Import (page_import.cpp; this file keeps its
+// machinery: the sources' reading, the import's thread, the queue); with nothing imported, a line and a button there. Opened (A), a game shows its characters, each a row
 // with its looks' count and a switch for all of them, opened to a row for each look with its own switch. The looks
 // switched off are written to the options file (imported_characters_off) and left out by the game. A game whose songs
 // have a band (SourceGameInfo::band_cvar: GH Van Halen's) has a row of values under its own, folded or not: Off (the
@@ -124,9 +124,12 @@ void App::ReadCharacterSources() {
       const std::filesystem::path definitions =
           DefinitionsPath(ModsFolder(exe_dir) / PackFolderName(info.game), info.game);
       std::error_code ec;
+      // The venues of the game in any pack of the Mods folder (GHWoRRecomp's imported venues; Mods > Stage).
+      source.venues = ReadImportedVenues(ModsFolder(exe_dir), info.id);
       if (std::filesystem::exists(definitions, ec)) {
         source.imported = true;
         source.looks = ReadImportedLooks(definitions);
+        source.instruments = ReadImportedInstruments(definitions);
         // The pack's three files: the definitions, the archive's index and data.
         for (const auto& entry : std::filesystem::directory_iterator(definitions.parent_path(), ec)) {
           const uint64_t size = entry.file_size(ec);
@@ -157,7 +160,7 @@ void App::BrowseCharacterSource(SourceGame game) {
       holder, window_, kFilters, 1, nullptr, false);
 }
 
-void App::StartCharacterImport(SourceGame game, const std::filesystem::path& source) {
+void App::StartCharacterImport(SourceGame game, const std::filesystem::path& source, const ImportWhat& what) {
   if (character_import_) return;  // one at a time
   const SourceGameInfo& info = InfoOf(game);
   auto job = std::make_unique<CharacterImportJob>();
@@ -173,7 +176,7 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
   const std::filesystem::path wor = GameDataRoot(exe_dir_) / "data" / "pak" / "archive";
   const std::filesystem::path pack = ModsFolder(exe_dir_) / PackFolderName(info.game);
   CharacterImportJob* raw = job.get();
-  job->result = std::async(std::launch::async, [raw, game, source, wor, pack, texts] {
+  job->result = std::async(std::launch::async, [raw, game, source, wor, pack, texts, what] {
     std::error_code ec;
     const auto files = std::filesystem::is_regular_file(source, ec) ? DiscSource(source) : FolderSource(source);
     if (!HasGame(*files, game)) {
@@ -186,9 +189,10 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
                               raw->done = done;
                               raw->total = total;
                             },
-                            &raw->cancel);
+                            &raw->cancel, what);
   });
-  Log("characters: importing %s's from %s", info.name, job->source.c_str());
+  Log("characters: importing %s's %s%s from %s", info.name, what.characters ? "characters" : "",
+      what.instruments ? (what.characters ? " and instruments" : "instruments") : "", job->source.c_str());
   character_import_ = std::move(job);
 }
 
@@ -238,7 +242,7 @@ void App::PollCharacters() {
       std::wstring file = path.filename().wstring();
       for (wchar_t& c : file) c = wchar_t(towlower(c));
       if (file == L"default.xex") path = path.parent_path();
-      StartCharacterImport(character_dialog_game_, path);
+      StartImport(character_dialog_game_, path);
     }
   }
   if (character_scan_.valid() && character_scan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -290,6 +294,15 @@ void App::PollCharacters() {
     character_import_.reset();
     ReadModPacks();
     ReadCharacterSources();
+    // Mods > Import's Import all ticked: the next game waiting.
+    while (!import_queue_.empty() && !character_import_) {
+      const SourceGame next = import_queue_.front();
+      import_queue_.erase(import_queue_.begin());
+      if (!character_sources_) continue;
+      for (const CharacterSource& s : *character_sources_) {
+        if (s.game == next && !s.found.empty()) StartImport(next, s.found);
+      }
+    }
   }
   // A pack just imported: switched on once the Mods folder's reading has it.
   if (!character_pack_to_enable_.empty() && mod_packs_ && !mod_packs_scan_.valid() && !mod_pack_adding_.valid()) {
@@ -330,6 +343,8 @@ void App::CharactersCategory(const ImRect& rect) {
   std::vector<std::string> looks_changed;
   bool looks_on = false;
   std::optional<std::pair<std::string, std::string>> band_changed;  // a game's band: its cvar, its new value
+  bool to_import = false;  // nothing imported: the button to Mods > Import
+  int games_shown = 0;
 
   ImRect area(ImVec2(x, rect.Min.y + Px(12.0f)), ImVec2(right + Px(16.0f), rect.Max.y));
   BeginScroll("##characters", area);
@@ -374,6 +389,8 @@ void App::CharactersCategory(const ImRect& rect) {
       }
     }
     const bool has_looks = !groups.empty();
+    if (!has_looks) continue;  // Mods > Import imports it (GHWoRRecomp 2026-12-02)
+    ++games_shown;
     const std::string game_key = std::string("game:") + info.id;
     const bool open = has_looks && character_group_open_[game_key];
     ImGui::PushID(info.id);
@@ -403,17 +420,11 @@ void App::CharactersCategory(const ImRect& rect) {
       controls.push_back({kind, spec, label, control_x});
       control_x -= kind == Control::kSwitch ? Px(16.0f) : Px(12.0f);
     };
-    if (this_importing) {
-      place(Control::kCancel, &ghost, t_.cancel);
-    } else if (source) {
-      if (has_looks) place(Control::kSwitch, nullptr, nullptr);
-      if (imported) place(Control::kDelete, &danger, t_.mod_packs_remove);
-      if (found) {
-        place(Control::kImport, imported ? &ghost : &primary,
-              imported ? t_.characters_import_again : t_.characters_import);
-      }
-      place(Control::kChoose, found || imported ? &ghost : &primary, t_.characters_choose);
-    }
+    // Only the switch for all its looks: Import, Import again, Choose… and Delete are Mods > Import's.
+    if (source && has_looks && !this_importing) place(Control::kSwitch, nullptr, nullptr);
+    (void)primary;
+    (void)danger;
+    (void)found;
     const bool all_on = has_looks && looks_on_count == looks_total;
     const bool mixed = looks_on_count > 0 && !all_on;
     ImGuiID row_first = 0, row_last = 0;
@@ -674,6 +685,20 @@ void App::CharactersCategory(const ImRect& rect) {
     }
     ImGui::PopID();
   }
+  // Nothing imported yet: where it comes from, and a button there.
+  if (games_shown == 0 && character_sources_) {
+    constexpr Type kNone{Font::kRegular, 16};
+    const float h = DrawParagraph(kNone, ImVec2(origin.x + Px(16.0f), row_y + Px(16.0f)), width - Px(32.0f), 1.4f,
+                                  col::kTextMuted, t_.characters_none);
+    const ButtonSpec go{ButtonKind::kPrimary, Type{Font::kSemiBold, 15}, 40, 16, 10};
+    if (Button("##to_import", ImVec2(origin.x + Px(16.0f), row_y + Px(16.0f) + h + Px(16.0f)), go,
+               t_.characters_to_import)) {
+      to_import = true;
+    }
+    ids.push_back({ImGui::GetItemID(), ImGui::GetItemID()});
+    if (!first_id) first_id = ImGui::GetItemID();
+    row_y += Px(16.0f) + h + Px(16.0f) + Px(40.0f) + Px(16.0f);
+  }
   ImGui::SetCursorScreenPos(origin);
   ImGui::Dummy(ImVec2(width, row_y - origin.y));
   EndScroll();
@@ -693,7 +718,9 @@ void App::CharactersCategory(const ImRect& rect) {
     back_focus_ = category_focus_;
   }
 
-  if (cancel && character_import_) {
+  if (to_import) {
+    Navigate(Page::kModsImport, true);
+  } else if (cancel && character_import_) {
     Log("characters: cancelling the import");
     character_import_->cancel = true;
   } else if (remove) {

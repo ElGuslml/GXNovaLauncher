@@ -23,6 +23,26 @@ The Characters section (GH Warriors of Rock):
 - Johnny Cash's and Matt Bellamy's mic stand as WoR's (`gh::TakeLocalBones`): GH5 sets it lower and tilted for them,
   the hands' IK slaves hang from its mic, and in the band lobby their left hand reached for it.
 
+The Mods tab's **Import** section and the imported things' places (GHWoRRecomp 2026-12-02, Gustavo's plan; games
+with `game::kCharacterImport`; the others' Mods tab opens on its first section with rows, as before):
+- `Page::kModsImport`, the Mods tab's first section (`page_import.cpp`): a row per source game (GH III left out for
+  now), its state, Choose…, Import or Import again, Delete, Cancel; under it a tick per kind it offers, all ticked at
+  first: Characters, Instruments (GH Van Halen's guitars and basses), Venues and Highways (coming soon). Import all
+  ticked imports every found game, one after another (`import_queue_`). `ImportWhat`: characters and instruments
+  apart (`ImportCharacters`' new argument; a pack of instruments alone, or characters without their game's guitar).
+- Mods > Characters only switches looks on and off (its import buttons moved to Import); with nothing imported, a
+  line and a button to Import.
+- `Page::kModsInstruments` after Characters: a game's row that folds, a switch per guitar or bass under it
+  (`imported_instruments_off`, `ReadImportedInstruments`); shown once some are imported.
+- Mods > Stage: the imported venues of the Mods folder's packs under "Imported venues", a game's row that folds and a
+  switch per venue (`imported_venues_off`, `ReadImportedVenues`); the rows above scroll with them.
+- Settings rows that fold (`OptionRow::fold`, as Mods > Characters' games): a chevron, a count ("13 of 13 on") and a
+  switch for all, mixed while some are on; A or a click opens or closes it, its switch, Left / Right or X sets all
+  (X there is not the section's reset).
+- Play: an offer to import from the player's other Guitar Hero recomps found with nothing imported, a button at the
+  strip's right to Import, until that section is first opened (`launcher_import_offer_seen`; the update's button
+  first when there is one).
+
 ## 3.42.0
 
 The Mods tab's **Characters** section (2026-11-30, GH Warriors of Rock: characters of the player's other Guitar Hero
