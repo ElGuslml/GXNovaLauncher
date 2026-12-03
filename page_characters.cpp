@@ -26,6 +26,7 @@
 
 #include "app.h"
 #include "game.h"
+#include "highway_import.h"
 #include "install.h"
 #include "launcher_log.h"
 #include "pages.h"
@@ -126,16 +127,33 @@ void App::ReadCharacterSources() {
       std::error_code ec;
       // The venues of the game in any pack of the Mods folder (GHWoRRecomp's imported venues; Mods > Stage).
       source.venues = ReadImportedVenues(ModsFolder(exe_dir), info.id);
+      const std::string pack = PackFolderName(info.game);
+      for (const ImportedVenue& v : source.venues) source.own_venues += v.pack == pack ? 1 : 0;
       if (std::filesystem::exists(definitions, ec)) {
         source.imported = true;
         source.looks = ReadImportedLooks(definitions);
         source.instruments = ReadImportedInstruments(definitions);
-        // The pack's three files: the definitions, the archive's index and data.
-        for (const auto& entry : std::filesystem::directory_iterator(definitions.parent_path(), ec)) {
+      }
+      // The pack's files: the characters' definitions and archive, the venues' zones and the encores' bank.
+      const std::filesystem::path pack_files = ModsFolder(exe_dir) / pack / "files" / "data";
+      for (const char* dir : {"pak/archive", "zones", "streams"}) {
+        for (const auto& entry : std::filesystem::directory_iterator(pack_files / dir, ec)) {
           const uint64_t size = entry.file_size(ec);
           if (!ec) source.bytes += size;
         }
+        ec.clear();
       }
+      // Its highways' pictures (highway_import.h), counted and sized where they still are.
+      for (const std::filesystem::path& picture : ReadImportedHighways(ModsFolder(exe_dir) / pack)) {
+        const uint64_t size = std::filesystem::file_size(picture, ec);
+        if (ec) {
+          ec.clear();
+          continue;
+        }
+        ++source.own_highways;
+        source.bytes += size;
+      }
+      if (source.own_venues || source.own_highways) source.imported = true;
       out.push_back(std::move(source));
     }
     return out;
@@ -191,8 +209,13 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
                             },
                             &raw->cancel, what);
   });
-  Log("characters: importing %s's %s%s from %s", info.name, what.characters ? "characters" : "",
-      what.instruments ? (what.characters ? " and instruments" : "instruments") : "", job->source.c_str());
+  std::string kinds;
+  for (const auto& [on, kind] : {std::pair{what.characters, "characters"}, std::pair{what.instruments, "instruments"},
+                                 std::pair{what.venues, "venues"}, std::pair{what.highways, "highways"}}) {
+    if (on) kinds += (kinds.empty() ? "" : ", ") + std::string(kind);
+  }
+  Log("characters: importing %s's %s from %s%s%s", info.name, kinds.c_str(), job->source.c_str(),
+      what.highways ? ", the highways into " : "", what.highways ? Utf8(what.highway_folder.wstring()).c_str() : "");
   character_import_ = std::move(job);
 }
 
@@ -264,20 +287,37 @@ void App::PollCharacters() {
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - character_import_->start).count();
     for (const std::string& skipped : r.skipped) Log("characters: %s left out: %s", info.name, skipped.c_str());
+    for (const std::string& note : r.notes) Log("characters: %s: %s", info.name, note.c_str());
     characters_notice_error_ = !r.ok;
     characters_notice_game_ = character_import_->game;
     if (r.ok) {
       char time[32];
       std::snprintf(time, sizeof(time), "%.0f", seconds);
       char text[512];
-      std::snprintf(text, sizeof(text), t_.characters_done, r.characters, time);
+      if (r.venues || r.highways) {
+        // "Done in 12 s: 21 characters · 13 venues, switched on."
+        std::string what;
+        auto count = [&](const char* format, int n) {
+          if (!n) return;
+          std::snprintf(text, sizeof(text), format, n);
+          what += (what.empty() ? "" : " \xC2\xB7 ") + std::string(text);
+        };
+        count(t_.import_count_characters, r.characters);
+        count(t_.import_count_venues, r.venues);
+        count(t_.import_count_highways, r.highways);
+        std::snprintf(text, sizeof(text), t_.import_done, time, what.c_str());
+      } else {
+        std::snprintf(text, sizeof(text), t_.characters_done, r.characters, time);
+      }
       characters_notice_ = text;
       if (!r.skipped.empty()) {
         std::snprintf(text, sizeof(text), t_.characters_skipped, int(r.skipped.size()));
         characters_notice_ += std::string(" ") + text;
       }
-      Log("characters: %s: %d looks imported in %.1f s (%llu bytes), %d with moving hair, %d left out", info.name,
-          r.characters, seconds, (unsigned long long)r.bytes, r.with_hair, int(r.skipped.size()));
+      Log("characters: %s: %d looks, %d venues (%d with their encore's sound) and %d highways imported in %.1f s "
+          "(%llu bytes), %d with moving hair, %d left out",
+          info.name, r.characters, r.venues, r.encores, r.highways, seconds, (unsigned long long)r.bytes, r.with_hair,
+          int(r.skipped.size()));
       character_pack_to_enable_ = PackFolderName(info.game);
     } else if (r.error == "cancelled") {
       characters_notice_ = t_.characters_cancelled;

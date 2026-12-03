@@ -1,0 +1,1623 @@
+// venue_import.h. Follows GHWoRRecomp's local_docs/evidence/95_gh5_venues/gh5_zone_to_wor.py and its modules
+// (zone_extras.py, snp_bake.py, luts.py, encore_bank.py, convert_gh5_all.py), step by step; venue_import_test
+// compares the two packs file by file.
+
+#include "venue_import.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "gh_formats.h"
+#include "gh_models.h"
+#include "qb_script.h"
+
+namespace launcher {
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+using Span = std::span<const uint8_t>;
+
+// --- the recipes (venue_recipes.inc) ----------------------------------------------------------------------------------
+
+// A global or script the zone needs that WoR lacks, as zone_extras.extras gives it: `key` the item written, taken from
+// `from` 'S' the source game's global `source_key` (`zone_context`: with SkeletonAssetContext = the zone added, a struct
+// naming a skeleton the converter adds), 'T' WoR's own global, 'X' the source game's script, 'B' the stub `stub`.
+struct VenueExtra {
+  uint32_t key;
+  char from;
+  uint32_t source_key;
+  bool zone_context;
+  const char* stub;
+};
+// A skin of the zone that one of WoR's zones has its own copy of (re-exported for WoR: the crowd's), by its full
+// path's key, and that zone's file.
+struct WorSkin {
+  uint32_t full;
+  const char* zone_file;
+};
+struct VenueRecipe {
+  const char* id;        // the game's LevelZones entry (load_z_cairo): imported_venues_off's
+  const char* zone;      // Z_Cairo: its pak, its globals' prefix
+  uint32_t title;        // its name's key in the game's texts
+  bool title_in_wor;     // WoR's texts have that key too (the game shows its own)
+  bool visualizer;       // its screens show the visualizer in its own game
+  const char* tone_map;  // its color grading's LUT (tex\LUTs\<name>.dds), or none
+  std::span<const VenueExtra> extras;
+  std::span<const char* const> fx;      // the source game's particle definitions its scripts name (GP_FX_...)
+  std::span<const uint32_t> skeletons;  // the source's global .ske its objects name that WoR lacks (name keys)
+  std::span<const uint32_t> images;     // the source's global .img its particles name that WoR lacks (name keys)
+  std::span<const WorSkin> wor_skins;
+};
+
+#include "venue_recipes.inc"
+
+std::span<const VenueRecipe> Recipes(SourceGame game) {
+  if (game == SourceGame::kGh5) return k_gh5_venues;
+  if (game == SourceGame::kBh) return k_bh_venues;
+  return {};
+}
+
+struct Failure : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+std::string Lower(std::string_view s) {
+  std::string out(s);
+  for (char& c : out) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return out;
+}
+
+std::string Hex8(uint32_t v) {
+  char s[16];
+  std::snprintf(s, sizeof s, "%08X", v);
+  return s;
+}
+
+uint32_t W(Span b, size_t at) {
+  if (at + 4 > b.size()) throw Failure("a read past a file's end");
+  return gh::BE32(b, at);
+}
+void PW(Bytes& b, size_t at, uint32_t v) { gh::PutBE32(b, at, v); }
+void PF(Bytes& b, size_t at, double v) { gh::PutBEF(b, at, float(v)); }
+void Append(Bytes& out, Span b) { out.insert(out.end(), b.begin(), b.end()); }
+
+// The CRC-32 zlib computes (the scripts' checksum in a QB file we write).
+uint32_t Crc32(Span b) { return ~qb::Crc(b); }
+
+// --- paks -------------------------------------------------------------------------------------------------------------
+
+// An inflated pak's entry with every word of its index (gh::PakEntry has the ones the characters need).
+struct Entry {
+  uint32_t kind = 0, w3 = 0, full = 0, name = 0, parent = 0, flags = 0;
+  Bytes data;
+};
+
+const uint32_t kLast = gh::Key(".last");
+
+// The entries up to ".last", each with its file; `data` of a full path that comes twice is the last one's (the
+// Python's dictionary by full key).
+std::vector<Entry> ReadPak(Span b) {
+  std::vector<Entry> out;
+  std::unordered_map<uint32_t, size_t> last;
+  for (size_t i = 0; i + 32 <= b.size(); i += 32) {
+    const uint32_t kind = W(b, i);
+    if (kind == kLast || kind == 0) break;
+    const size_t at = i + W(b, i + 4), size = W(b, i + 8);
+    if (at + size > b.size()) throw Failure("a pak's file past its end");
+    Entry e;
+    e.kind = kind;
+    e.w3 = W(b, i + 12);
+    e.full = W(b, i + 16);
+    e.name = W(b, i + 20);
+    e.parent = W(b, i + 24);
+    e.flags = W(b, i + 28);
+    e.data.assign(b.begin() + at, b.begin() + at + size);
+    last[e.full] = out.size();
+    out.push_back(std::move(e));
+  }
+  for (Entry& e : out) {
+    const size_t l = last[e.full];
+    if (&out[l] != &e) e.data = out[l].data;
+  }
+  return out;
+}
+
+// Each file at the alignment WoR's zone paks use: the zone's marker, .tex, .skin, .scn, .img at 0x1000; .ska and
+// .hkc at 0x80; the rest at 0x20.
+size_t AlignOf(uint32_t kind) {
+  static const std::set<uint32_t> k4096 = {gh::Key(".tex"), gh::Key(".skin"), gh::Key(".scn"), gh::Key(".img"),
+                                           0x43904241};
+  static const std::set<uint32_t> k128 = {gh::Key(".ska"), gh::Key(".hkc")};
+  if (k4096.count(kind)) return 0x1000;
+  if (k128.count(kind)) return 0x80;
+  return 0x20;
+}
+
+// The pak (gh5_zone_to_wor.write_pak): the index (32 bytes an entry, offsets from the entry, a .last entry) padded to
+// 0x1000, then the files; the end padded to 0x1000 with 0xAB after the .last file.
+Bytes WritePak(const std::vector<Entry>& entries) {
+  const size_t n = entries.size() + 1;
+  const size_t index_size = gh::Align(32 * n, 0x1000);
+  size_t at = index_size;
+  std::vector<size_t> places;
+  for (const Entry& e : entries) {
+    at = gh::Align(at, AlignOf(e.kind));
+    places.push_back(at);
+    at += e.data.size();
+  }
+  const size_t last_at = gh::Align(at, 0x20);
+  const size_t total = gh::Align(last_at + 4, 0x1000);
+  Bytes out(total, 0);
+  for (size_t i = 0; i < entries.size(); ++i) {
+    const Entry& e = entries[i];
+    const uint32_t words[8] = {e.kind, uint32_t(places[i] - 32 * i), uint32_t(e.data.size()), e.w3, e.full, e.name,
+                               e.parent, e.flags};
+    for (int k = 0; k < 8; ++k) PW(out, 32 * i + 4 * k, words[k]);
+    std::copy(e.data.begin(), e.data.end(), out.begin() + places[i]);
+  }
+  const size_t i = entries.size();
+  const uint32_t words[8] = {kLast, uint32_t(last_at - 32 * i), 4, entries.empty() ? 0 : entries[0].w3,
+                             0x897ABB4A, 0x6AF98ED1, 0, 0};
+  for (int k = 0; k < 8; ++k) PW(out, 32 * i + 4 * k, words[k]);
+  for (size_t a = last_at; a < last_at + 4; ++a) out[a] = 0xAB;
+  for (size_t a = gh::Align(last_at + 4, 0x10); a < total; ++a) out[a] = 0xAB;
+  return out;
+}
+
+// --- static scenes ----------------------------------------------------------------------------------------------------
+
+// A static scene's 0x90 mesh record, GH5 -> WoR (scn_record.py's rule): the first stream stays in slot 1 (+0x10),
+// +0x14 = stride << 24 | vertex count, (index count, vertex count) from +0x60 to +0x78 / +0x7C, +0x7C -> +0x64,
+// +0x74 -> +0x68, flag bytes +0x68 / +0x6E / +0x6D -> +0x82 / +0x84 / +0x85, +0x54 / +0x58 = -1.
+Bytes ConvertStaticRecord(Span r) {
+  Bytes out(0x90, 0);
+  std::copy(r.begin(), r.begin() + 0x14, out.begin());
+  const uint32_t icount = gh::BE16(r, 0x60), vcount = gh::BE16(r, 0x62);
+  const uint32_t size = W(r, 0x1C);
+  if (vcount && size % vcount) throw Failure("a scene's first stream is not a whole number of vertices");
+  const uint32_t stride = vcount ? size / vcount : 0;
+  PW(out, 0x14, (stride << 24) | vcount);
+  std::copy(r.begin() + 0x20, r.begin() + 0x2C, out.begin() + 0x20);
+  std::copy(r.begin() + 0x30, r.begin() + 0x54, out.begin() + 0x30);
+  PW(out, 0x54, 0xFFFFFFFF);
+  PW(out, 0x58, 0xFFFFFFFF);
+  std::copy(r.begin() + 0x5C, r.begin() + 0x60, out.begin() + 0x5C);
+  std::copy(r.begin() + 0x7C, r.begin() + 0x80, out.begin() + 0x64);
+  std::copy(r.begin() + 0x74, r.begin() + 0x78, out.begin() + 0x68);
+  PW(out, 0x78, icount);
+  PW(out, 0x7C, vcount << 16);
+  out[0x82] = r[0x68];
+  out[0x84] = r[0x6E];
+  out[0x85] = r[0x6D];
+  return out;
+}
+
+// A .scn: the materials (gh::Gh5MaterialToWor) and the records converted; the scene's offsets are relative to its
+// start, so a material block of another size only moves it.
+Bytes ConvertScene(Span g) {
+  if (g.size() < 0x90) throw Failure("a scene too small");
+  const uint32_t mb = W(g, 0x84);
+  const size_t s0 = gh::Align(0x80 + size_t(mb), 0x80);
+  const int nmat = g[0x83] | (g[0x82] << 8);
+  Bytes mats;
+  size_t a = 0x90;
+  for (int i = 0; i < nmat; ++i) {
+    const uint32_t size = W(g, a + 0x94);
+    if (size == 0 || a + size > g.size()) throw Failure("a scene's material not understood");
+    Append(mats, gh::Gh5MaterialToWor(g.subspan(a, size)));
+    a += size;
+  }
+  if (a != 0x80 + size_t(mb) || s0 > g.size()) throw Failure("a scene's materials do not fill their block");
+  const size_t new_mb = 0x10 + mats.size();
+  const size_t s0n = gh::Align(0x80 + new_mb, 0x80);
+  Bytes out(g.begin(), g.begin() + 0x90);
+  PW(out, 0x84, uint32_t(new_mb));
+  const uint8_t fill = s0 > 0x80 + mb ? g[0x80 + mb] : 0;
+  Append(out, mats);
+  out.insert(out.end(), s0n - 0x80 - new_mb, fill);
+  const size_t scene_at = out.size();
+  Append(out, g.subspan(s0));
+  Span scene(out.data() + scene_at, out.size() - scene_at);
+  const uint32_t nrec = W(scene, 0x4C), rec0 = W(scene, 0x80);
+  if (gh::BE16(scene, 0x32) != 0x90) throw Failure("a scene's record size not understood");
+  for (uint32_t i = 0; i < nrec; ++i) {
+    const size_t at = scene_at + rec0 + 0x90 * size_t(i);
+    if (at + 0x90 > out.size()) throw Failure("a scene's records past its end");
+    const Bytes rec = ConvertStaticRecord(Span(out.data() + at, 0x90));
+    std::copy(rec.begin(), rec.end(), out.begin() + at);
+  }
+  out.resize(gh::Align(out.size(), 0x20), 0);
+  return out;
+}
+
+// --- QB files ---------------------------------------------------------------------------------------------------------
+
+// An item of a QB file: [00 20 TT 00][name][file key][value or its offset from the file's start][next].
+struct QbItem {
+  uint32_t key = 0;
+  uint8_t type = 0;
+  uint32_t word = 0;
+  size_t at = 0;
+};
+std::vector<QbItem> QbItems(Span fb, uint32_t file_key) {
+  std::vector<QbItem> out;
+  size_t at = 0x1C;
+  while (at + 20 <= fb.size()) {
+    const uint32_t w0 = W(fb, at);
+    if ((w0 & 0xFFFF00FF) == 0x00200000 && W(fb, at + 8) == file_key) {
+      out.push_back({W(fb, at + 4), uint8_t((w0 >> 8) & 0xFF), W(fb, at + 12), at});
+      at += 20;
+    } else {
+      at += 4;
+    }
+  }
+  return out;
+}
+
+// A script item's body: [checksum][size][size stored][LZSS data or the body].
+Bytes ScriptBody(Span fb, uint32_t word, uint32_t* usize_out = nullptr, uint32_t* csize_out = nullptr) {
+  const uint32_t usize = W(fb, word + 4), csize = W(fb, word + 8);
+  if (word + 12 + size_t(csize) > fb.size()) throw Failure("a script past its file's end");
+  const Span raw = fb.subspan(word + 12, csize);
+  if (usize_out) *usize_out = usize;
+  if (csize_out) *csize_out = csize;
+  if (csize < usize) return qb::Lzss(raw, usize);
+  return Bytes(raw.begin(), raw.begin() + std::min<size_t>(usize, raw.size()));
+}
+
+// A game's globals over some QB files (qbglob.Game, zoneqb.FileGame): every item by its name, in the files' order.
+class QbGlobals {
+ public:
+  void AddFile(uint32_t full, Bytes data) {
+    const size_t fi = files_.size();
+    files_.push_back(std::move(data));
+    for (const QbItem& it : QbItems(files_.back(), full)) {
+      auto& list = items_[it.key];
+      if (list.empty()) order_.push_back(it.key);
+      list.push_back({fi, it});
+    }
+  }
+  bool Has(uint32_t key) const { return items_.count(key) != 0; }
+  const std::vector<uint32_t>& order() const { return order_; }
+  uint8_t TypeOf(uint32_t key) const { return First(key).item.type; }
+  // The first item's value (its[0]).
+  std::shared_ptr<qb::Value> Value(uint32_t key) const {
+    const Ref& r = First(key);
+    if (r.item.type == 0x07) throw Failure("a script read as a value");
+    return qb::DecodeValue(files_[r.file], r.item.type, r.item.word);
+  }
+  // The first script of that name's body, or nullopt.
+  std::optional<Bytes> Script(uint32_t key) const {
+    auto it = items_.find(key);
+    if (it == items_.end()) return std::nullopt;
+    for (const Ref& r : it->second) {
+      if (r.item.type == 0x07) return ScriptBody(files_[r.file], r.item.word);
+    }
+    return std::nullopt;
+  }
+
+ private:
+  struct Ref {
+    size_t file;
+    QbItem item;
+  };
+  const Ref& First(uint32_t key) const {
+    auto it = items_.find(key);
+    if (it == items_.end()) throw Failure("a global not found: " + Hex8(key));
+    return it->second.front();
+  }
+  std::vector<Bytes> files_;
+  std::unordered_map<uint32_t, std::vector<Ref>> items_;
+  std::vector<uint32_t> order_;
+};
+
+// The game's qb.pab: qb.pak's index of .qb files (their offsets absolute in the .pab).
+QbGlobals ReadQbPab(Span index, Span pab) {
+  QbGlobals g;
+  const uint32_t kQb = gh::Key(".qb");
+  for (size_t i = 0; i + 32 <= index.size(); i += 32) {
+    const uint32_t kind = W(index, i);
+    if (kind == kLast || kind == 0) break;
+    if (kind != kQb) continue;
+    const size_t off = W(index, i + 4), size = W(index, i + 8);
+    if (off + size > pab.size()) throw Failure("qb.pak names a file past qb.pab's end");
+    g.AddFile(W(index, i + 16), Bytes(pab.begin() + off, pab.begin() + off + size));
+  }
+  return g;
+}
+
+// An item to write: a value of `type`, or a script's body.
+struct OutItem {
+  uint32_t key = 0;
+  uint8_t type = 0;  // 7: a script
+  std::shared_ptr<qb::Value> value;
+  Bytes body;
+};
+
+// A QB data file as the zones' own (gh5_zone_to_wor.qb_file): a 0x1C-byte header (0, size, 0x1C000000, 0,
+// size - 0x1C, 0, 0), then each item followed at once by its value (a script: [checksum, size, size, body]).
+Bytes QbFile(uint32_t file_key, const std::vector<OutItem>& items) {
+  Bytes o(0x1C, 0);
+  auto align = [&] {
+    while (o.size() % 4) o.push_back(0);
+  };
+  for (const OutItem& it : items) {
+    align();
+    const size_t at = o.size();
+    o.resize(o.size() + 20, 0);
+    uint32_t word;
+    uint8_t ty = it.type;
+    if (ty == 0x07) {
+      word = uint32_t(o.size());
+      gh::AppendBE32(o, Crc32(it.body));
+      gh::AppendBE32(o, uint32_t(it.body.size()));
+      gh::AppendBE32(o, uint32_t(it.body.size()));
+      Append(o, it.body);
+    } else {
+      word = qb::EncodeData(o, ty, *it.value);
+    }
+    PW(o, at, 0x00200000u | (uint32_t(ty) << 8));
+    PW(o, at + 4, it.key);
+    PW(o, at + 8, file_key);
+    PW(o, at + 12, word);
+    PW(o, at + 16, 0);
+  }
+  align();
+  PW(o, 4, uint32_t(o.size()));
+  PW(o, 8, 0x1C000000);
+  PW(o, 16, uint32_t(o.size() - 0x1C));
+  return o;
+}
+
+std::string Source(Span body) {
+  std::string text, error;
+  if (!qb::Source(body, text, &error)) throw Failure("a script not read: " + error);
+  return text;
+}
+std::optional<Bytes> Compile(std::string_view text) {
+  Bytes body;
+  if (!qb::Compile(text, body)) return std::nullopt;
+  return body;
+}
+
+// GH5's and Band Hero's <zone>_sfx_Get_Venue_Size returns the venue's size as a string (struct{VenueSize=
+// "Medium_EXT"}); WoR's switches want a checksum, so every venue took the MD_INT crowd samples it lacks. The file
+// (scripts only) written again with the size as a checksum, its scripts uncompressed; nullopt when not that file.
+std::optional<Bytes> FixVenueSize(Span d, uint32_t file_key, const std::string& zone) {
+  const uint32_t want = gh::Key(zone + "_sfx_Get_Venue_Size");
+  std::vector<OutItem> items;
+  bool found = false;
+  for (const QbItem& it : QbItems(d, file_key)) {
+    if (it.type != 0x07) return std::nullopt;
+    OutItem o;
+    o.key = it.key;
+    o.type = 0x07;
+    o.body = ScriptBody(d, it.word);
+    found |= it.key == want;
+    items.push_back(std::move(o));
+  }
+  if (!found) return std::nullopt;
+  for (OutItem& it : items) {
+    if (it.key != want) continue;
+    // VenueSize = "<word>" (the Python's regular expression on its text; the name written #XXXXXXXX here).
+    const std::string text = Source(it.body);
+    const std::string name = "#" + Hex8(gh::Key("VenueSize"));
+    std::optional<std::string> size;
+    for (size_t p = text.find(name); p != std::string::npos && !size; p = text.find(name, p + 1)) {
+      size_t at = p + name.size();
+      while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
+      if (at >= text.size() || text[at] != '=') continue;
+      ++at;
+      while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
+      if (at >= text.size() || text[at] != '"') continue;
+      size_t end = at + 1;
+      while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) ++end;
+      if (end == at + 1 || end >= text.size() || text[end] != '"') continue;
+      size = text.substr(at + 1, end - at - 1);
+    }
+    if (!size) return std::nullopt;  // already a checksum (or another form): left as it is
+    auto body = Compile("\nreturn struct{VenueSize=" + *size + "}\nendscript");
+    if (!body) return std::nullopt;
+    it.body = std::move(*body);
+  }
+  return QbFile(file_key, items);
+}
+
+// --- LZSS (the games' own: a 4096-byte ring of spaces written from 4078, flag bytes LSB first, 1 a literal) -----------
+
+// Compressed with the fewest bits (9 a literal, 17 a match of 3-18 bytes in the last 4078 bytes of the ring, its
+// initial spaces included), as gh5_zone_to_wor.lzss_compress: at most the game's own size.
+Bytes LzssCompress(Span data) {
+  constexpr size_t base = 4078;
+  Bytes full(base, ' ');
+  Append(full, data);
+  const size_t n = full.size();
+  std::vector<std::pair<size_t, size_t>> longest(n, {0, 0});
+  for (size_t i = base; i < n; ++i) {
+    size_t best_len = 0, best_at = 0;
+    const size_t limit = std::min<size_t>(18, n - i);
+    if (limit >= 3) {
+      const size_t start = i >= base ? i - base : 0;
+      for (size_t j = start; j + 3 <= i + 2 && j < i; ++j) {
+        if (full[j] != full[i] || full[j + 1] != full[i + 1] || full[j + 2] != full[i + 2]) continue;
+        size_t k = 3;
+        while (k < limit && full[j + k] == full[i + k]) ++k;
+        if (k >= best_len) {
+          best_len = k;
+          best_at = j;
+          if (k == limit) break;
+        }
+      }
+    }
+    longest[i] = {best_len, best_at};
+  }
+  std::vector<size_t> cost(n + 1, 0), choice(n + 1, 0);
+  for (size_t i = n; i-- > base;) {
+    cost[i] = cost[i + 1] + 9;
+    choice[i] = 0;
+    for (size_t length = 3; length <= longest[i].first; ++length) {
+      const size_t c = cost[i + length] + 17;
+      if (c < cost[i]) {
+        cost[i] = c;
+        choice[i] = length;
+      }
+    }
+  }
+  Bytes out;
+  size_t i = base;
+  while (i < n) {
+    const size_t flag_at = out.size();
+    out.push_back(0);
+    uint8_t flags = 0;
+    for (int bit = 0; bit < 8; ++bit) {
+      if (i >= n) break;
+      const size_t length = choice[i];
+      if (length) {
+        const size_t pos = longest[i].second & 4095;
+        out.push_back(uint8_t(pos & 0xFF));
+        out.push_back(uint8_t(((pos >> 4) & 0xF0) | (length - 3)));
+        i += length;
+      } else {
+        flags |= uint8_t(1 << bit);
+        out.push_back(full[i]);
+        ++i;
+      }
+    }
+    out[flag_at] = flags;
+  }
+  return out;
+}
+
+// The game's own decoder (sub_824819F8): it reads the compressed stream to its end, whatever size the item gives.
+Bytes GameLzss(Span src) {
+  uint8_t window[4096];
+  std::memset(window, ' ', sizeof window);
+  size_t r = 4078, i = 0;
+  uint32_t flags = 0;
+  Bytes out;
+  const size_t n = src.size();
+  while (true) {
+    flags >>= 1;
+    if (!(flags & 0x100)) {
+      if (i >= n) break;
+      flags = src[i++] | 0xFF00u;
+    }
+    if (flags & 1) {
+      if (i >= n) break;
+      const uint8_t c = src[i++];
+      out.push_back(c);
+      window[r] = c;
+      r = (r + 1) & 4095;
+    } else {
+      if (i + 1 >= n) break;
+      const uint8_t lo = src[i], hi = src[i + 1];
+      i += 2;
+      const size_t pos = lo | ((hi & 0xF0) << 4);
+      for (int k = 0; k < (hi & 0x0F) + 3; ++k) {
+        const uint8_t c = window[(pos + k) & 4095];
+        out.push_back(c);
+        window[r] = c;
+        r = (r + 1) & 4095;
+      }
+    }
+  }
+  return out;
+}
+
+// `data` compressed into exactly `size` bytes: after it, literals of `pad` (endscript) in the last flag byte's free
+// bits and in further groups (gh5_zone_to_wor.lzss_padded). nullopt when it does not fit.
+std::optional<Bytes> LzssPadded(Span data, size_t size, uint8_t pad = 0x24) {
+  Bytes c = LzssCompress(data);
+  if (c.size() > size) return std::nullopt;
+  size_t i = 0, used = 0;
+  std::optional<size_t> last_flag;
+  while (i < c.size()) {
+    last_flag = i;
+    const uint8_t f = c[i++];
+    used = 0;
+    for (int bit = 0; bit < 8; ++bit) {
+      if (i >= c.size()) break;
+      ++used;
+      i += (f >> bit) & 1 ? 1 : 2;
+    }
+  }
+  if (last_flag && used < 8) {
+    for (size_t bit = used; bit < 8; ++bit) {
+      if (c.size() >= size) break;
+      c[*last_flag] |= uint8_t(1 << bit);
+      c.push_back(pad);
+    }
+  }
+  while (c.size() < size) {
+    c.push_back(0xFF);
+    for (int k = 0; k < 8; ++k) {
+      if (c.size() >= size) break;
+      c.push_back(pad);
+    }
+  }
+  return c;
+}
+
+// --- the scripts' rewrites: the godrays at WoR's scale, the zone's own particle definitions -----------------------------
+
+// The Python's text of a float (qbasm.f32_text): the fewest %g digits that read back to the same bits, as a double.
+double PythonFloat(uint32_t bits) {
+  float f;
+  std::memcpy(&f, &bits, 4);
+  char s[64];
+  for (int p = 1; p < 10; ++p) {
+    std::snprintf(s, sizeof s, "%.*g", p, double(f));
+    const float back = std::strtof(s, nullptr);
+    uint32_t b;
+    std::memcpy(&b, &back, 4);
+    if (b == bits) return std::strtod(s, nullptr);
+  }
+  return double(f);
+}
+
+// x as a float32 with its 16 low bits 0 (7 bits of mantissa): its bytes compress.
+uint32_t RoundBits(double x) {
+  const float f = float(x);
+  uint32_t w;
+  std::memcpy(&w, &f, 4);
+  return (w + 0x8000) & 0xFFFF0000;
+}
+
+std::string FloatText(uint32_t bits) {
+  float f;
+  std::memcpy(&f, &bits, 4);
+  char s[64];
+  for (int p = 1; p < 10; ++p) {
+    std::snprintf(s, sizeof s, "%.*g", p, double(f));
+    const float back = std::strtof(s, nullptr);
+    uint32_t b;
+    std::memcpy(&b, &back, 4);
+    if (b == bits) {
+      std::string t = s;
+      if (t.find_first_of(".en") == std::string::npos) t += ".0";
+      return t;
+    }
+  }
+  return "f'" + Hex8(bits) + "'";
+}
+
+// The bits of a float word of the compiler's text (FloatText's forms), or nullopt.
+std::optional<uint32_t> ParseFloatWord(std::string_view w) {
+  if (w.size() == 11 && w.substr(0, 2) == "f'" && w.back() == '\'') {
+    return uint32_t(std::stoul(std::string(w.substr(2, 8)), nullptr, 16));
+  }
+  const std::string s(w);
+  char* end = nullptr;
+  const float f = std::strtof(s.c_str(), &end);
+  if (end != s.c_str() + s.size()) return std::nullopt;
+  uint32_t b;
+  std::memcpy(&b, &f, 4);
+  return b;
+}
+
+constexpr double kGodrayIntensityScale = 1.0 / 3.0;
+constexpr double kGodrayRangeScale = 0.27;
+constexpr double kGodrayIntensityMax = 3.0;
+
+// GH5's and Band Hero's godrays at WoR's scale (gh5_zone_to_wor._godray_text): in each struct literal of a line that
+// is a godray turned on, colormodulate's color excess folded into its intensity, the intensity x 1/3 (at most 3), the
+// range x 0.27. The compiler's text names every key #XXXXXXXX.
+std::string GodrayText(const std::string& text) {
+  static const std::string type_godray = "#" + Hex8(gh::Key("type")) + "=#" + Hex8(gh::Key("godray"));
+  static const std::string on_1 = "#" + Hex8(gh::Key("on")) + "=1";
+  static const std::string color = "#" + Hex8(gh::Key("colormodulate")) + "=[f:";
+  static const std::string range = "#" + Hex8(gh::Key("range")) + "=";
+  std::string out;
+  size_t pos = 0;
+  while (true) {
+    size_t p = text.find("struct{", pos);
+    size_t last = std::string::npos;
+    while (p != std::string::npos) {
+      size_t line_end = text.find('\n', p);
+      if (line_end == std::string::npos) line_end = text.size();
+      const size_t brace = text.rfind('}', line_end - 1);
+      if (brace != std::string::npos && brace >= p + 7) {
+        last = brace;
+        break;
+      }
+      p = text.find("struct{", p + 1);
+    }
+    if (p == std::string::npos) break;
+    out += text.substr(pos, p - pos);
+    std::string s = text.substr(p, last + 1 - p);
+    if (s.find(type_godray) != std::string::npos && s.find(on_1) != std::string::npos) {
+      std::string t;
+      size_t at = 0;
+      for (size_t c = s.find(color); c != std::string::npos; c = s.find(color, at)) {
+        const size_t close = s.find(']', c + color.size());
+        if (close == std::string::npos) break;
+        std::vector<double> v;
+        bool ok = true;
+        const std::string list = s.substr(c + color.size(), close - c - color.size());
+        size_t a = 0;
+        while (a <= list.size()) {
+          size_t comma = list.find(',', a);
+          if (comma == std::string::npos) comma = list.size();
+          auto bits = ParseFloatWord(std::string_view(list).substr(a, comma - a));
+          if (!bits) ok = false;
+          else v.push_back(PythonFloat(*bits));
+          a = comma + 1;
+        }
+        t += s.substr(at, c - at);
+        if (!ok || v.size() < 4) {
+          t += s.substr(c, close + 1 - c);
+        } else {
+          const double k = std::max({v[0], v[1], v[2]});
+          if (k > 1) v = {v[0] / k, v[1] / k, v[2] / k, v[3] * k};
+          v[3] = std::min(v[3] * kGodrayIntensityScale, kGodrayIntensityMax);
+          std::string vals;
+          for (size_t i = 0; i < v.size(); ++i) vals += (i ? "," : "") + FloatText(RoundBits(v[i]));
+          t += color + vals + "]";
+        }
+        at = close + 1;
+      }
+      t += s.substr(at);
+      s = std::move(t);
+      t.clear();
+      at = 0;
+      for (size_t c = s.find(range); c != std::string::npos; c = s.find(range, at)) {
+        size_t e = c + range.size();
+        while (e < s.size() && (std::isdigit(static_cast<unsigned char>(s[e])) || std::strchr(".e+-", s[e]))) ++e;
+        t += s.substr(at, c - at);
+        auto bits = e > c + range.size() ? ParseFloatWord(std::string_view(s).substr(c + range.size(), e - c -
+                                                                                     range.size()))
+                                         : std::nullopt;
+        if (bits) {
+          t += range + FloatText(RoundBits(PythonFloat(*bits) * kGodrayRangeScale));
+        } else {
+          t += s.substr(c, e - c);
+        }
+        at = e;
+      }
+      t += s.substr(at);
+      s = std::move(t);
+    }
+    out += s;
+    pos = last + 1;
+  }
+  out += text.substr(pos);
+  return out;
+}
+
+// Each $GP_FX_... of the zone's own game (`fx`: its key -> the key of <name>_<game>) pointed at the converter's copy
+// of the source's definition (gh5_zone_to_wor.fx_text_fn).
+std::string FxText(const std::string& text, const std::unordered_map<uint32_t, uint32_t>& fx) {
+  std::string out;
+  size_t pos = 0;
+  for (size_t p = text.find("$#", pos); p != std::string::npos; p = text.find("$#", pos)) {
+    if (p + 10 > text.size()) break;
+    const std::string hex = text.substr(p + 2, 8);
+    bool ok = std::all_of(hex.begin(), hex.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)); });
+    if (ok && p + 10 < text.size() && (std::isalnum(static_cast<unsigned char>(text[p + 10])) || text[p + 10] == '_')) {
+      ok = false;
+    }
+    auto it = ok ? fx.find(uint32_t(std::stoul(hex, nullptr, 16))) : fx.end();
+    out += text.substr(pos, p - pos);
+    if (it != fx.end()) {
+      out += "$#" + Hex8(it->second);
+    } else {
+      out += text.substr(p, 10);
+    }
+    pos = p + 10;
+  }
+  out += text.substr(pos);
+  return out;
+}
+
+// The zone's QB file with each script's text changed by `text_fn` (it keeps the bytecode's size). The scripts' LZSS
+// streams are written again in their own room, so the file's layout stays as it is; a script where that cannot be done
+// exactly is left as it is (gh5_zone_to_wor.rewrite_scripts). Returns how many were changed.
+template <typename Fn>
+int RewriteScripts(Bytes& d, uint32_t file_key, Fn text_fn, std::vector<std::string>& left) {
+  const Bytes in = d;
+  int changed = 0;
+  for (const QbItem& it : QbItems(in, file_key)) {
+    if (it.type != 0x07) continue;
+    uint32_t usize = 0, csize = 0;
+    const Bytes body = ScriptBody(in, it.word, &usize, &csize);
+    std::string text;
+    if (!qb::Source(body, text)) continue;
+    const std::string new_text = text_fn(text);
+    if (new_text == text) continue;
+    const auto new_body = Compile(new_text);
+    if (!new_body) {
+      left.push_back(Hex8(it.key) + " (not compiled)");
+      continue;
+    }
+    const auto again = Compile(text);
+    if (!again || *again != body || new_body->size() != body.size()) {
+      left.push_back(Hex8(it.key) + " (not a byte-for-byte compile)");
+      continue;
+    }
+    Bytes new_raw;
+    if (usize == csize) {
+      new_raw = *new_body;
+    } else {
+      auto packed = LzssPadded(*new_body, csize);
+      if (!packed) {
+        left.push_back(Hex8(it.key) + " (compressed again, over its room)");
+        continue;
+      }
+      const Bytes decoded = GameLzss(*packed);
+      bool ok = decoded.size() >= new_body->size() &&
+                std::equal(new_body->begin(), new_body->end(), decoded.begin()) &&
+                std::all_of(decoded.begin() + new_body->size(), decoded.end(), [](uint8_t c) { return c == 0x24; });
+      if (!ok) {
+        left.push_back(Hex8(it.key) + " (not decompressed back)");
+        continue;
+      }
+      PW(d, it.word + 4, uint32_t(decoded.size()));
+      new_raw = std::move(*packed);
+    }
+    std::copy(new_raw.begin(), new_raw.end(), d.begin() + it.word + 12);
+    ++changed;
+  }
+  return changed;
+}
+
+// --- LUTs (luts.py) ---------------------------------------------------------------------------------------------------
+
+const uint32_t kTex = gh::Key(".tex");
+
+bool IsDictionary(Span d) { return d.size() >= 12 && W(d, 0) == 0xFACECAA7; }
+
+// (the dictionary, its texture's entry offset) of `key` in any .tex dictionary of an inflated pak's entries.
+std::optional<std::pair<const Bytes*, size_t>> FindTexture(const std::vector<Entry>& pak, uint32_t key) {
+  for (const Entry& e : pak) {
+    if (e.kind != kTex || !IsDictionary(e.data)) continue;
+    const size_t count = gh::BE16(e.data, 6), table = W(e.data, 8);
+    for (size_t n = 0; n < count; ++n) {
+      if (W(e.data, table + 40 * n + 4) == key) return std::make_pair(&e.data, table + 40 * n);
+    }
+  }
+  return std::nullopt;
+}
+
+// A .tex dictionary holding one texture of another (luts.one_texture_dictionary).
+Bytes OneTextureDictionary(const Bytes& d, size_t at) {
+  Bytes ent(d.begin() + at, d.begin() + at + 40);
+  const uint32_t hdr_at = W(ent, 28), size = W(ent, 32), data_at = W(ent, 36);
+  if (size_t(hdr_at) + 0x34 > d.size() || size_t(data_at) + size > d.size()) throw Failure("a LUT past its file");
+  constexpr uint32_t table = 0x50, hdr = 0x78;
+  PW(ent, 24, 0x1000 + size);
+  PW(ent, 28, hdr);
+  PW(ent, 32, size);
+  PW(ent, 36, 0x1000);
+  Bytes out(0x1000 + ((size + 0xFFF) & ~0xFFFu), 0);
+  PW(out, 0, 0xFACECAA7);
+  out[4] = 0x01;
+  out[5] = 0x1C;
+  out[6] = 0;
+  out[7] = 1;
+  PW(out, 8, table);
+  PW(out, 12, hdr + 0x34);
+  PW(out, 16, 0xFFFFFFFF);
+  PW(out, 20, 1);
+  PW(out, 24, 0x1C);
+  std::fill(out.begin() + 0x1C, out.begin() + table, 0xEF);
+  std::copy(ent.begin(), ent.end(), out.begin() + table);
+  std::copy(d.begin() + hdr_at, d.begin() + hdr_at + 0x34, out.begin() + hdr);
+  std::copy(d.begin() + data_at, d.begin() + data_at + size, out.begin() + 0x1000);
+  return out;
+}
+
+// A zone's .tex dictionary with every LUT WoR's z_in_game also has renamed (luts.rename_shared_luts): a tone map set
+// to lut_default while such a zone was loaded found the zone's copy and kept it once the zone was gone.
+int RenameSharedLuts(Bytes& d, const std::string& zone, const std::unordered_map<uint32_t, std::string>& shared) {
+  if (!IsDictionary(d)) return 0;
+  const size_t count = gh::BE16(d, 6), table = W(d, 8);
+  int renamed = 0;
+  for (size_t n = 0; n < count; ++n) {
+    auto it = shared.find(W(d, table + 40 * n + 4));
+    if (it == shared.end()) continue;
+    std::string base = it->second.substr(it->second.rfind('\\') + 1);
+    base = base.substr(0, base.size() - 4);
+    PW(d, table + 40 * n + 4, gh::Key("tex\\LUTs\\" + base + "_" + Lower(zone) + "_own.dds"));
+    ++renamed;
+  }
+  return renamed;
+}
+
+// --- the lighting snapshots (snp_bake.py) -----------------------------------------------------------------------------
+
+using Fields = std::unordered_map<uint32_t, std::pair<uint8_t, std::shared_ptr<qb::Value>>>;
+
+double Bits(uint32_t w) {
+  float f;
+  std::memcpy(&f, &w, 4);
+  return double(f);
+}
+double F32(double x) { return double(float(x)); }
+uint32_t K(const char* name) { return gh::Key(name); }
+
+// A field as a float (snp_bake.fval): a float, or an int (signed); nullopt otherwise.
+std::optional<double> FVal(const Fields& e, const char* name) {
+  auto it = e.find(K(name));
+  if (it == e.end()) return std::nullopt;
+  const uint8_t t = it->second.first;
+  const uint32_t x = it->second.second->word;
+  if (t == 2) return Bits(x);
+  if (t == 1) return double(int32_t(x));
+  return std::nullopt;
+}
+double FVal(const Fields& e, const char* name, double dflt) { return FVal(e, name).value_or(dflt); }
+
+// A pair's, vector's or array's floats (snp_bake.vec / node_floats).
+std::optional<std::vector<double>> Vec(const std::pair<uint8_t, std::shared_ptr<qb::Value>>& f) {
+  const uint8_t t = f.first;
+  const qb::Value& v = *f.second;
+  std::vector<double> out;
+  if (t == 5 || t == 6) {
+    for (size_t i = 1; i < v.words.size(); ++i) out.push_back(Bits(v.words[i]));
+    return out;
+  }
+  if (t == 0x0C) {
+    for (const auto& el : v.elems) out.push_back(Bits(el->word));
+    return out;
+  }
+  return std::nullopt;
+}
+std::optional<std::vector<double>> NodeVec(const Fields* node, const char* name) {
+  if (!node) return std::nullopt;
+  auto it = node->find(K(name));
+  if (it == node->end()) return std::nullopt;
+  return Vec(it->second);
+}
+// A node's scalar (snp_bake.node_floats on a float or an int: the int unsigned there).
+std::optional<double> NodeScalar(const Fields* node, const char* name) {
+  if (!node) return std::nullopt;
+  auto it = node->find(K(name));
+  if (it == node->end()) return std::nullopt;
+  if (it->second.first == 2) return Bits(it->second.second->word);
+  if (it->second.first == 1) return double(it->second.second->word);
+  return std::nullopt;
+}
+
+Bytes Header(uint32_t key, bool light, const std::vector<double>* pos, const std::vector<double>* quat) {
+  Bytes r(0x60, 0);
+  PW(r, 0, 0x4BE5E3A5);
+  PW(r, 4, key);
+  PW(r, 0x14, light ? 9 : 10);
+  PW(r, 0x20, light ? 0x259AE4CE : 0x7166A8B8);
+  if (pos) {
+    if (pos->size() < 3 || !quat || quat->size() < 4) throw Failure("a light's place not understood");
+    for (int i = 0; i < 3; ++i) PF(r, 0x30 + 4 * i, (*pos)[i]);
+    PF(r, 0x3C, 1.0);
+    for (int i = 0; i < 4; ++i) PF(r, 0x40 + 4 * i, (*quat)[i]);
+    r[0x50] = 1;
+    r[0x51] = 1;
+  }
+  return r;
+}
+
+double Color(double c) {
+  const double inv255 = F32(1.0 / 255.0);
+  return F32(F32(c) * inv255);
+}
+
+Bytes LightRecord(const Fields& e, const Fields* node) {
+  const uint32_t key = e.at(K("lightchecksum")).second->word;
+  Bytes r;
+  if (node) {
+    auto pos = NodeVec(node, "Pos");
+    auto quat = NodeVec(node, "rotationquat");
+    std::vector<double> q = quat && quat->size() >= 4 ? std::vector<double>(quat->begin(), quat->begin() + 4)
+                                                      : std::vector<double>{0, 0, 0, 1};
+    if (!pos) throw Failure("a light's node without Pos");
+    r = Header(key, true, &*pos, &q);
+  } else {
+    r = Header(key, true, nullptr, nullptr);
+  }
+  auto nd = [&](const char* n, double dflt) { return NodeScalar(node, n).value_or(dflt); };
+  Bytes p(0x30, 0);
+  const char* cols[3] = {"r", "g", "b"};
+  for (int i = 0; i < 3; ++i) {
+    auto c = FVal(e, cols[i]);
+    PF(p, 4 * i, c ? Color(*c) : 0.0);
+  }
+  PF(p, 0x0C, 1.0);
+  PF(p, 0x10, FVal(e, "intensity", nd("intensity", 0.0)));
+  PF(p, 0x14, FVal(e, "specularintensity", nd("specularintensity", 0.0)));
+  PF(p, 0x18, 1.0);
+  PF(p, 0x1C, FVal(e, "attenstart", nd("attenstart", 0.0)));
+  PF(p, 0x20, FVal(e, "attenend", nd("attenend", 0.0)));
+  PF(p, 0x24, FVal(e, "hotspot", nd("hotspot", 0.0)));
+  PF(p, 0x28, FVal(e, "field", nd("field", 0.26)));
+  PF(p, 0x2C, 0.0);
+  Append(r, p);
+  return r;
+}
+
+Bytes HousingRecord(const Fields& e) {
+  const uint32_t key = e.at(K("housingchecksum")).second->word;
+  auto field = [&](const char* n) -> const std::pair<uint8_t, std::shared_ptr<qb::Value>>* {
+    auto it = e.find(K(n));
+    return it == e.end() ? nullptr : &it->second;
+  };
+  std::optional<std::vector<double>> pos, q;
+  if (auto f = field("Pos")) pos = Vec(*f);
+  if (auto f = field("Quat")) q = Vec(*f);
+  if (q && q->size() == 3) {
+    const double w = 1.0 - ((*q)[0] * (*q)[0] + (*q)[1] * (*q)[1] + (*q)[2] * (*q)[2]);
+    q->push_back(w > 0 ? std::sqrt(w) : 0.0);
+  }
+  Bytes r = pos ? Header(key, false, &*pos, q ? &*q : nullptr) : Header(key, false, nullptr, nullptr);
+  Bytes p(0xD8 - 0x60, 0);
+  auto put4 = [&](size_t at, double a, double b, double c, double d) {
+    PF(p, at, a);
+    PF(p, at + 4, b);
+    PF(p, at + 8, c);
+    PF(p, at + 12, d);
+  };
+  put4(0x00, 1, 1, 0, 0);
+  put4(0x20, 1, 1, 0, 0);
+  auto uv = [&](const char* name, size_t at, std::vector<double> dflt) {
+    std::vector<double> v = dflt;
+    if (auto f = field(name)) {
+      auto got = Vec(*f);
+      if (!got || got->size() < 2) throw Failure("a housing's uv not understood");
+      v = *got;
+    }
+    PF(p, at, v[0]);
+    PF(p, at + 4, v[1]);
+  };
+  uv("lightvolumepatternuvscale", 0x00, {1.0, 1.0});
+  uv("lightvolumepatternuvoffset", 0x10, {0.0, 0.0});
+  uv("lightprojectorpatternuvscale", 0x20, {1.0, 1.0});
+  uv("lightprojectorpatternuvoffset", 0x28, {0.0, 0.0});
+  if (auto f = field("lightvolumeshadowambientcolor")) {
+    auto v = Vec(*f).value_or(std::vector<double>{});
+    v.resize(std::max<size_t>(v.size(), 4), 0.0);
+    put4(0x30, v[0], v[1], v[2], v[3]);
+  }
+  PF(p, 0x40, FVal(e, "volumedensity", 0.0));
+  PF(p, 0x44, FVal(e, "hotspotintensity", 0.0));
+  PF(p, 0x48, FVal(e, "projectorintensity", 0.0));
+  PF(p, 0x4C, FVal(e, "lightprojectorpatternuvrotation", 0.0));
+  PF(p, 0x50, FVal(e, "startradius", 0.0));
+  PF(p, 0x54, FVal(e, "endradius", 0.0));
+  PF(p, 0x58, FVal(e, "range", 0.0));
+  uint32_t flags = 0x20;
+  if (field("flarealpha")) {
+    PF(p, 0x5C, FVal(e, "flarealpha", 0.0));
+    flags |= 0x08;
+  }
+  auto byte = [&](const char* name) -> uint8_t {
+    auto v = FVal(e, name);
+    if (!v) return 0;
+    if (*v >= 255.0) return 255;
+    return uint8_t(std::max(0, int(*v)));
+  };
+  p[0x60] = byte("volumecolorred");
+  p[0x61] = byte("volumecolorgreen");
+  p[0x62] = byte("volumecolorblue");
+  p[0x63] = 255;
+  p[0x64] = byte("projectorcolorred");
+  p[0x65] = byte("projectorcolorgreen");
+  p[0x66] = byte("projectorcolorblue");
+  p[0x67] = 255;
+  auto word = [&](const char* name, uint32_t dflt) {
+    auto f = field(name);
+    return f ? f->second->word : dflt;
+  };
+  PW(p, 0x68, word("lightvolumetype", 0xE3E7F336));
+  PW(p, 0x6C, word("projectortype", 0x806FFF30));
+  PW(p, 0x70, 0x1CA1FF20);
+  const std::pair<const char*, uint32_t> bits[] = {{"shadow", 0x01}, {"projectorshadow", 0x02}, {"smoke", 0x04}};
+  for (const auto& [name, bit] : bits) {
+    auto v = FVal(e, name);
+    if (v) flags = *v != 0 ? (flags | bit) : (flags & ~bit);
+  }
+  PW(p, 0x74, flags);
+  Append(r, p);
+  return r;
+}
+
+Fields FieldsOf(const std::vector<qb::Comp>& comps) {
+  Fields d;
+  for (const qb::Comp& c : comps) d[c.name] = {c.type, c.v};
+  return d;
+}
+
+// The zone's .snp from its QB snapshots and light nodes, or nullopt when it has no snapshots.
+std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone) {
+  const uint32_t k_snaps = gh::Key(zone + "_snapshots");
+  if (!zq.Has(k_snaps) || zq.TypeOf(k_snaps) != 0x0A) return std::nullopt;
+  const uint32_t k_names = gh::Key(zone + "_snapshot_names");
+  if (!zq.Has(k_names)) return std::nullopt;
+  // Every struct global of the zone's files (a snapshot entry's unnamed $ components name them).
+  std::unordered_map<uint32_t, std::shared_ptr<qb::Value>> structs;
+  for (uint32_t k : zq.order()) {
+    if (zq.TypeOf(k) == 0x0A) structs[k] = zq.Value(k);
+  }
+  std::function<Fields(const std::vector<qb::Comp>&, int)> flat = [&](const std::vector<qb::Comp>& comps, int depth) {
+    Fields d;
+    for (const qb::Comp& c : comps) {
+      if (c.name == 0 && c.type == 0x1A && depth < 8) {
+        auto it = structs.find(c.v->word);
+        if (it != structs.end()) {
+          for (auto& [kk, vv] : flat(it->second->comps, depth + 1)) d.emplace(kk, vv);
+        }
+      }
+    }
+    for (const qb::Comp& c : comps) {
+      if (!(c.name == 0 && c.type == 0x1A)) d[c.name] = {c.type, c.v};
+    }
+    return d;
+  };
+  std::unordered_map<uint32_t, std::vector<Fields>> byname;
+  const auto snapshots = zq.Value(k_snaps);
+  for (const qb::Comp& c : snapshots->comps) {
+    std::vector<Fields> list;
+    for (const auto& st : c.v->elems) list.push_back(flat(st->comps, 0));
+    byname[c.name] = std::move(list);
+  }
+  // The light nodes by name, from the zone's node arrays in their files' order (a later one wins).
+  const std::set<uint32_t> arrays = {gh::Key(zone + "_NodeArray"), gh::Key(zone + "_gfx_NodeArray"),
+                                     gh::Key(zone + "_lfx_NodeArray")};
+  std::unordered_map<uint32_t, Fields> nodes;
+  const uint32_t k_name = K("name");
+  for (uint32_t k : zq.order()) {
+    if (!arrays.count(k) || zq.TypeOf(k) != 0x0C) continue;
+    auto arr = zq.Value(k);
+    if (arr->array_type != 0x0A) continue;
+    for (const auto& st : arr->elems) {
+      Fields d = FieldsOf(st->comps);
+      auto it = d.find(k_name);
+      if (it != d.end()) nodes[it->second.second->word] = std::move(d);
+    }
+  }
+  std::vector<std::string> order;
+  auto names_value = zq.Value(k_names);
+  for (const auto& el : names_value->elems) order.emplace_back(el->str.begin(), el->str.end());
+  std::vector<std::pair<std::string, std::vector<Bytes>>> snaps;
+  const uint32_t k_light = K("lightchecksum"), k_housing = K("housingchecksum");
+  for (const std::string& nm : order) {
+    std::vector<Bytes> recs;
+    auto it = byname.find(gh::Key(nm));
+    if (it != byname.end()) {
+      for (const Fields& e : it->second) {
+        if (e.count(k_light)) {
+          auto n = nodes.find(e.at(k_light).second->word);
+          recs.push_back(LightRecord(e, n == nodes.end() ? nullptr : &n->second));
+        } else if (e.count(k_housing)) {
+          recs.push_back(HousingRecord(e));
+        }
+      }
+    }
+    snaps.emplace_back(nm, std::move(recs));
+  }
+  const size_t n = snaps.size();
+  const size_t base = (0x14 + 4 * (n + 1) + 15) & ~size_t(15);
+  Bytes body;
+  std::vector<uint32_t> offs;
+  auto pad16 = [](Bytes& b) { b.resize((b.size() + 15) & ~size_t(15), 0); };
+  for (auto& [nm, recs] : snaps) {
+    offs.push_back(uint32_t((body.size() + 15) & ~size_t(15)));
+    Bytes s;
+    gh::AppendBE32(s, 0x3F830E42);
+    gh::AppendBE32(s, gh::Key(nm));
+    gh::AppendBE32(s, uint32_t(recs.size()));
+    gh::AppendBE32(s, 0);
+    size_t at = 0;
+    for (const Bytes& r : recs) {
+      at = (at + 15) & ~size_t(15);
+      gh::AppendBE32(s, uint32_t(at));
+      at += r.size();
+    }
+    pad16(s);
+    for (const Bytes& r : recs) {
+      pad16(s);
+      Append(s, r);
+    }
+    pad16(body);
+    Append(body, s);
+  }
+  if (body.size() % 16 == 0) body.resize(body.size() + 8, 0);
+  offs.push_back(uint32_t(body.size()));
+  Bytes out(base, 0);
+  PW(out, 0, 0xFE17E481);
+  PW(out, 4, uint32_t(n));
+  for (size_t i = 0; i < offs.size(); ++i) PW(out, 0x14 + 4 * i, offs[i]);
+  Append(out, body);
+  Bytes sec(0x300, 0);
+  PW(sec, 0, 0x300);
+  PW(sec, 8, 0xEFDC8FD7);
+  Append(out, sec);
+  out.resize(out.size() + 8, 0);
+  uint32_t at = 0;
+  for (auto& [nm, recs] : snaps) {
+    gh::AppendBE32(out, at);
+    at += uint32_t(nm.size() + 1);
+  }
+  for (auto& [nm, recs] : snaps) {
+    out.insert(out.end(), nm.begin(), nm.end());
+    out.push_back(0);
+  }
+  return out;
+}
+
+// --- the encores' sounds (encore_bank.py) -----------------------------------------------------------------------------
+
+uint32_t LE32(Span b, size_t at) {
+  if (at + 4 > b.size()) throw Failure("a read past a bank's header");
+  return uint32_t(b[at]) | uint32_t(b[at + 1]) << 8 | uint32_t(b[at + 2]) << 16 | uint32_t(b[at + 3]) << 24;
+}
+void AppendLE32(Bytes& b, uint32_t v) {
+  for (int i = 0; i < 4; ++i) b.push_back(uint8_t(v >> (8 * i)));
+}
+
+// The venues' "<zone>_encore" streams of the game's sixchannelfiles (FSB4, not encrypted) as a bank of their own and
+// its index; the names of the streams it holds (lower case), none when the game has none of them.
+std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::string& game_id,
+                                         const std::vector<std::string>& zones, const std::filesystem::path& out_dir,
+                                         uint64_t& bytes) {
+  const std::string path = "DATA/streams/sixchannelfiles.fsb.xen";
+  auto head = files.ReadRange(path, 0, 48);
+  if (!head || head->size() < 48 || std::memcmp(head->data(), "FSB4", 4) != 0) return {};
+  const uint32_t n = LE32(*head, 4), shdr = LE32(*head, 8);
+  auto sh = files.ReadRange(path, 48, shdr);
+  if (!sh || sh->size() < shdr) return {};
+  struct Sample {
+    std::string name;
+    Bytes header;
+    uint64_t at;
+    uint32_t size;
+  };
+  std::vector<Sample> samples;
+  size_t at = 0;
+  uint64_t data_at = 48 + uint64_t(shdr);
+  for (uint32_t i = 0; i < n; ++i) {
+    if (at + 40 > sh->size()) throw Failure("the encores' bank's headers not understood");
+    const uint16_t size = uint16_t((*sh)[at] | (*sh)[at + 1] << 8);
+    if (size < 40 || at + size > sh->size()) throw Failure("the encores' bank's headers not understood");
+    std::string name;
+    for (size_t k = at + 2; k < at + 32 && (*sh)[k]; ++k) name += char((*sh)[k]);
+    const uint32_t comp = LE32(*sh, at + 36);
+    samples.push_back({name, Bytes(sh->begin() + at, sh->begin() + at + size), data_at, comp});
+    at += size;
+    data_at += comp;
+  }
+  auto stream_key = [](const std::string& name) { return gh::Key(name.substr(0, name.find('.'))); };
+  std::set<uint32_t> want;
+  for (const std::string& z : zones) want.insert(gh::Key(Lower(z) + "_encore"));
+  std::vector<const Sample*> chosen;
+  for (const Sample& s : samples) {
+    if (want.count(stream_key(s.name))) chosen.push_back(&s);
+  }
+  if (chosen.empty()) return {};
+  Bytes headers;
+  for (const Sample* s : chosen) Append(headers, s->header);
+  size_t padded = headers.size();
+  while ((48 + padded) % 32) ++padded;
+  uint32_t datasize = 0;
+  for (const Sample* s : chosen) datasize += s->size;
+  Bytes fsb(head->begin(), head->begin() + 4);
+  AppendLE32(fsb, uint32_t(chosen.size()));
+  AppendLE32(fsb, uint32_t(padded));
+  AppendLE32(fsb, datasize);
+  AppendLE32(fsb, LE32(*head, 16));
+  AppendLE32(fsb, LE32(*head, 20));
+  fsb.insert(fsb.end(), head->begin() + 24, head->begin() + 48);
+  Append(fsb, headers);
+  fsb.resize(fsb.size() + (padded - headers.size()), 0);
+  for (const Sample* s : chosen) {
+    auto data = files.ReadRange(path, s->at, s->size);
+    if (!data || data->size() != s->size) throw Failure("an encore's sound not read");
+    Append(fsb, *data);
+  }
+  std::vector<std::pair<uint32_t, uint32_t>> entries;
+  for (size_t i = 0; i < chosen.size(); ++i) entries.push_back({stream_key(chosen[i]->name), uint32_t(i)});
+  std::sort(entries.begin(), entries.end());
+  Bytes dat;
+  gh::AppendBE32(dat, uint32_t(chosen.size()));
+  gh::AppendBE32(dat, uint32_t(fsb.size()));
+  for (auto& [k, i] : entries) {
+    gh::AppendBE32(dat, k);
+    gh::AppendBE32(dat, i);
+    for (int z = 0; z < 3; ++z) gh::AppendBE32(dat, 0);
+  }
+  const std::filesystem::path dir = out_dir / "files" / "data" / "streams";
+  std::filesystem::create_directories(dir);
+  for (auto& [name, data] : {std::pair<std::string, const Bytes*>{".fsb.xen", &fsb}, {".dat.xen", &dat}}) {
+    std::ofstream f(dir / ("imported_encores_" + game_id + name), std::ios::binary);
+    f.write(reinterpret_cast<const char*>(data->data()), std::streamsize(data->size()));
+    if (!f) throw Failure("the encores' bank not written");
+    bytes += data->size();
+  }
+  std::vector<std::string> names;
+  for (const Sample* s : chosen) names.push_back(Lower(s->name.substr(0, s->name.find('.'))));
+  return names;
+}
+
+// --- one venue (gh5_zone_to_wor.convert) ------------------------------------------------------------------------------
+
+// What every venue of a game shares: the source's globals and global.pak's skeletons and particle textures, WoR's
+// z_in_game (its LUTs), the skins WoR has its own copy of.
+struct Shared {
+  QbGlobals source;
+  std::unique_ptr<QbGlobals> wor;  // read when a recipe takes one of WoR's globals
+  std::unordered_map<uint32_t, Entry> source_skeletons, source_images;  // by name key
+  std::vector<Entry> wor_in_game, source_in_game;
+  std::unordered_map<uint32_t, std::string> shared_luts;  // LUTs WoR's z_in_game has: key -> path
+  // WoR's copy of a skin, and its texture dictionary when WoR's zone has it (the skin's parent entry).
+  std::unordered_map<uint32_t, std::pair<Bytes, std::optional<Bytes>>> wor_skins;
+};
+
+void Insert(std::vector<Entry>& out, size_t at, Entry e) { out.insert(out.begin() + ptrdiff_t(at), std::move(e)); }
+
+size_t FirstOf(const std::vector<Entry>& out, uint32_t kind) {
+  for (size_t i = 0; i < out.size(); ++i) {
+    if (out[i].kind == kind) return i;
+  }
+  throw Failure("a zone without a .qb file");
+}
+size_t AfterLastOf(const std::vector<Entry>& out, uint32_t kind) {
+  for (size_t i = out.size(); i-- > 0;) {
+    if (out[i].kind == kind) return i + 1;
+  }
+  throw Failure("a zone without a .qb file");
+}
+
+struct VenueOut {
+  Bytes pak;
+  std::string tone_map;
+  std::vector<std::string> notes;  // the log
+};
+
+VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span src, const Shared& sh) {
+  VenueOut result;
+  const std::string zone = rc.zone, zl = Lower(zone);
+  const std::vector<Entry> es = ReadPak(src);
+  const uint32_t kQb = gh::Key(".qb"), kNqb = gh::Key(".nqb"), kScn = gh::Key(".scn"), kSkin = gh::Key(".skin"),
+                 kHkc = gh::Key(".hkc");
+  // A skin whose copy is WoR's takes WoR's texture dictionary too (the parent entry, re-exported with it).
+  std::unordered_map<uint32_t, const Bytes*> replaced_tex;
+  for (const Entry& e : es) {
+    if (e.kind != kSkin) continue;
+    auto it = sh.wor_skins.find(e.full);
+    if (it != sh.wor_skins.end() && it->second.second) replaced_tex[e.parent] = &*it->second.second;
+  }
+  // The zone's own globals (its .qb and .nqb files), for the lights.
+  QbGlobals zq;
+  for (const Entry& e : es) {
+    if (e.kind == kQb || e.kind == kNqb) zq.AddFile(e.full, e.data);
+  }
+  std::unordered_map<uint32_t, uint32_t> fx;
+  for (const char* name : rc.fx) fx[gh::Key(name)] = gh::Key(std::string(name) + "_" + game_id);
+  const uint32_t snp_qb = gh::Key("zones\\" + zl + "\\" + zl + "_snp.qb");
+  std::vector<Entry> out;
+  int scenes = 0, own_skins = 0, skins = 0, rewritten = 0, luts_renamed = 0;
+  std::vector<std::string> left;
+  for (const Entry& e0 : es) {
+    if (e0.full == snp_qb) continue;  // WoR's lightshow reads only the baked .snp
+    Entry e = e0;
+    if (e.kind == kScn) {
+      e.data = ConvertScene(e.data);
+      ++scenes;
+    } else if (e.kind == kSkin) {
+      auto it = sh.wor_skins.find(e.full);
+      if (it != sh.wor_skins.end()) {
+        e.data = it->second.first;
+        ++own_skins;
+      } else {
+        e.data = gh::Gh5SkinToWor(e.data);
+        ++skins;
+      }
+    } else if (e.kind == kHkc) {
+      e.data = {0xAD, 0xDE, 0xAD, 0xDE};
+    } else if (e.kind == kQb) {
+      if (auto fixed = FixVenueSize(e.data, e.full, zone)) e.data = std::move(*fixed);
+      rewritten += RewriteScripts(
+          e.data, e.full, [&](const std::string& t) { return FxText(GodrayText(t), fx); }, left);
+    } else if (e.kind == kTex && replaced_tex.count(e.full)) {
+      e.data = *replaced_tex.at(e.full);
+    } else if (e.kind == kTex) {
+      luts_renamed += RenameSharedLuts(e.data, zone, sh.shared_luts);
+    }
+    out.push_back(std::move(e));
+  }
+  const uint32_t w3 = out.empty() ? 0 : out[0].w3;
+  // The venue's color grading: its LUT, in a dictionary of its own when neither WoR's z_in_game nor the zone has it.
+  if (rc.tone_map) {
+    const uint32_t key = gh::Key(rc.tone_map);
+    if (FindTexture(sh.wor_in_game, key) || FindTexture(es, key)) {
+      result.tone_map = rc.tone_map;
+    } else if (auto found = FindTexture(sh.source_in_game, key)) {
+      Entry lut;
+      lut.kind = kTex;
+      lut.full = gh::Key("zones\\" + zl + "\\" + zl + "_imported_lut.tex");
+      lut.name = gh::Key(zl + "_imported_lut");
+      lut.w3 = w3;
+      lut.data = OneTextureDictionary(*found->first, found->second);
+      Insert(out, FirstOf(out, kQb), std::move(lut));
+      result.tone_map = rc.tone_map;
+    } else {
+      result.notes.push_back(std::string("its LUT not found: ") + rc.tone_map);
+    }
+  }
+  // The skeletons its objects name and WoR's global.pak lacks, then the particle textures, before its .qb files (each
+  // inserted at the same place: the last first, as the Python's).
+  if (!rc.skeletons.empty()) {
+    const size_t at = FirstOf(out, kQb);
+    for (uint32_t k : rc.skeletons) {
+      auto it = sh.source_skeletons.find(k);
+      if (it == sh.source_skeletons.end()) {
+        result.notes.push_back("a skeleton not found: " + Hex8(k));
+        continue;
+      }
+      Entry s = it->second;
+      s.parent = 0;
+      s.w3 = w3;
+      Insert(out, at, std::move(s));
+    }
+  }
+  if (!rc.images.empty()) {
+    const size_t at = FirstOf(out, kQb);
+    for (uint32_t k : rc.images) {
+      auto it = sh.source_images.find(k);
+      if (it == sh.source_images.end()) {
+        result.notes.push_back("a particle texture not found: " + Hex8(k));
+        continue;
+      }
+      Entry s = it->second;
+      s.parent = 0;
+      s.w3 = w3;
+      Insert(out, at, std::move(s));
+    }
+  }
+  // <zone>_2D_crowd_models (from the game's <zone>_crowd_models) and the globals and scripts the zone needs that WoR
+  // lacks, in a QB file of the zone's.
+  std::vector<OutItem> items;
+  const uint32_t crowd = gh::Key(zone + "_crowd_models");
+  if (sh.source.Has(crowd)) {
+    OutItem it;
+    it.key = gh::Key(zone + "_2D_crowd_models");
+    it.type = sh.source.TypeOf(crowd);
+    it.value = sh.source.Value(crowd);
+    items.push_back(std::move(it));
+  }
+  const uint32_t k_ctx = gh::Key("SkeletonAssetContext");
+  for (const VenueExtra& x : rc.extras) {
+    OutItem it;
+    it.key = x.key;
+    if (x.from == 'X') {
+      auto body = sh.source.Script(x.source_key);
+      if (!body) {
+        result.notes.push_back("a script not found: " + Hex8(x.source_key));
+        continue;
+      }
+      it.type = 0x07;
+      it.body = std::move(*body);
+    } else if (x.from == 'B') {
+      auto body = Compile(x.stub);
+      if (!body) throw Failure("a stub not compiled");
+      it.type = 0x07;
+      it.body = std::move(*body);
+    } else {
+      const QbGlobals* g = x.from == 'T' ? sh.wor.get() : &sh.source;
+      if (!g || !g->Has(x.source_key) || g->TypeOf(x.source_key) == 0x07) {
+        result.notes.push_back("a global not found: " + Hex8(x.source_key));
+        continue;
+      }
+      it.type = g->TypeOf(x.source_key);
+      it.value = g->Value(x.source_key);
+      if (x.zone_context) {
+        auto copy = std::make_shared<qb::Value>(*it.value);
+        auto ctx = std::make_shared<qb::Value>();
+        ctx->word = gh::Key(zl);
+        copy->comps.push_back({0x0D, k_ctx, ctx});
+        it.value = copy;
+      }
+    }
+    items.push_back(std::move(it));
+  }
+  if (!items.empty()) {
+    Entry q;
+    q.kind = kQb;
+    q.full = gh::Key("zones\\" + zl + "\\" + zl + "_imported.qb");
+    q.name = gh::Key(zl + "_imported");
+    q.w3 = w3;
+    q.data = QbFile(q.full, items);
+    Insert(out, AfterLastOf(out, kQb), std::move(q));
+  }
+  // The lighting snapshots baked for WoR, after the .qb files as in WoR's zones.
+  if (auto snp = BakeSnp(zq, zone)) {
+    Entry s;
+    s.kind = gh::Key(".snp");
+    s.full = gh::Key("zones\\" + zl + "\\" + zl + "_snp.snp");
+    s.name = gh::Key(zl + "_snp");
+    s.w3 = w3;
+    s.data = std::move(*snp);
+    Insert(out, AfterLastOf(out, kQb), std::move(s));
+  } else {
+    result.notes.push_back("no lighting snapshots");
+  }
+  result.pak = WritePak(out);
+  char line[256];
+  std::snprintf(line, sizeof line,
+                "%d scenes, %d skins (%d WoR's own), %d scripts rewritten, %d LUTs renamed, %zu globals added",
+                scenes, skins + own_skins, own_skins, rewritten, luts_renamed, items.size());
+  result.notes.insert(result.notes.begin(), line);
+  for (const std::string& l : left) result.notes.push_back("a script left as it is: " + l);
+  return result;
+}
+
+std::vector<Entry> ReadSourcePak(const SourceFiles& files, const std::string& path) {
+  auto raw = files.Read(path);
+  if (!raw) throw Failure(path + " not found in " + files.Describe());
+  return ReadPak(gh::Inflate(*raw));
+}
+
+std::vector<Entry> ReadFilePak(const std::filesystem::path& path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) throw Failure("WoR's " + path.filename().string() + " not found");
+  const Bytes raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  return ReadPak(gh::Inflate(raw));
+}
+
+}  // namespace
+
+int VenueCount(SourceGame game) { return int(Recipes(game).size()); }
+
+void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_data,
+                  const std::filesystem::path& out_dir, const ImportTexts& texts, ImportResult& result,
+                  const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
+  const std::span<const VenueRecipe> recipes = Recipes(game);
+  if (recipes.empty()) return;
+  const std::string game_id = game == SourceGame::kBh ? "bh" : "gh5";
+  const std::filesystem::path wor_zones = wor_data / "compressed" / "ZONES";
+  const int total = int(recipes.size());
+  if (progress) progress(0, total);
+  Shared sh;
+  {
+    auto index = files.Read("DATA/compressed/PAK/qb.pak.xen");
+    auto pab = files.Read("DATA/compressed/PAK/qb.pab.xen");
+    if (!index || !pab) throw Failure("qb.pak / qb.pab not found in " + files.Describe());
+    sh.source = ReadQbPab(gh::Inflate(*index), gh::Inflate(*pab));
+  }
+  for (const VenueRecipe& rc : recipes) {
+    for (const VenueExtra& x : rc.extras) {
+      if (x.from == 'T' && !sh.wor) {
+        std::ifstream fi(wor_data / "compressed" / "PAK" / "qb.pak.xen", std::ios::binary);
+        std::ifstream fp(wor_data / "compressed" / "PAK" / "qb.pab.xen", std::ios::binary);
+        const Bytes i((std::istreambuf_iterator<char>(fi)), std::istreambuf_iterator<char>());
+        const Bytes p((std::istreambuf_iterator<char>(fp)), std::istreambuf_iterator<char>());
+        sh.wor = std::make_unique<QbGlobals>(ReadQbPab(gh::Inflate(i), gh::Inflate(p)));
+      }
+    }
+  }
+  const uint32_t kSke = gh::Key(".ske"), kImg = gh::Key(".img");
+  for (Entry& e : ReadSourcePak(files, "DATA/compressed/ZONES/global.pak.xen")) {
+    if (e.kind == kSke) sh.source_skeletons[e.name] = e;
+    if (e.kind == kImg) sh.source_images[e.name] = e;
+  }
+  sh.source_in_game = ReadSourcePak(files, "DATA/compressed/ZONES/z_in_game.pak.xen");
+  sh.wor_in_game = ReadFilePak(wor_zones / "z_in_game.pak.xen");
+  // Every LUT path the games' Venue_ScreenFX name, WoR's default and GH5's others (luts._known_luts).
+  {
+    for (const char* n : k_known_luts) {
+      if (FindTexture(sh.wor_in_game, gh::Key(n))) sh.shared_luts[gh::Key(n)] = n;
+    }
+  }
+  // WoR's own copies of the crowd's skins, each of WoR's zones read once.
+  {
+    std::map<std::string, std::set<uint32_t>> by_file;
+    for (const VenueRecipe& rc : recipes) {
+      for (const WorSkin& s : rc.wor_skins) by_file[s.zone_file].insert(s.full);
+    }
+    const uint32_t kSkin = gh::Key(".skin");
+    for (const auto& [file, fulls] : by_file) {
+      if (cancel && cancel->load()) throw Failure("cancelled");
+      const std::vector<Entry> pak = ReadFilePak(wor_zones / file);
+      std::unordered_map<uint32_t, const Entry*> by_full;
+      for (const Entry& e : pak) by_full[e.full] = &e;
+      for (const Entry& e : pak) {
+        if (e.kind != kSkin || !fulls.count(e.full) || sh.wor_skins.count(e.full)) continue;
+        auto parent = by_full.find(e.parent);
+        std::optional<Bytes> tex;
+        if (parent != by_full.end()) tex = parent->second->data;
+        sh.wor_skins[e.full] = {by_full.at(e.full)->data, std::move(tex)};
+      }
+    }
+  }
+  const std::unordered_map<uint32_t, std::string> names = ReadGameTexts(files, texts.language);
+  const std::filesystem::path zones_dir = out_dir / "files" / "data" / "zones";
+  std::filesystem::create_directories(zones_dir);
+  struct Written {
+    const VenueRecipe* rc;
+    std::string tone_map;
+  };
+  std::vector<Written> written;
+  int done = 0;
+  for (const VenueRecipe& rc : recipes) {
+    if (cancel && cancel->load()) throw Failure("cancelled");
+    if (progress) progress(done, total);
+    ++done;
+    const std::string path = std::string("DATA/compressed/ZONES/") + rc.zone + ".pak.xen";
+    auto raw = files.Read(path);
+    if (!raw) {
+      result.skipped.push_back(std::string(rc.zone) + ": not in the game's files");
+      continue;
+    }
+    VenueOut v;
+    try {
+      v = ConvertVenue(rc, game_id, gh::Inflate(*raw), sh);
+    } catch (const std::exception& e) {
+      result.skipped.push_back(std::string(rc.zone) + ": " + e.what());
+      continue;
+    }
+    std::ofstream f(zones_dir / (std::string(rc.zone) + ".pak.xen"), std::ios::binary);
+    f.write(reinterpret_cast<const char*>(v.pak.data()), std::streamsize(v.pak.size()));
+    if (!f) throw Failure(std::string(rc.zone) + " not written");
+    result.bytes += v.pak.size();
+    for (const std::string& n : v.notes) result.notes.push_back(std::string(rc.zone) + ": " + n);
+    written.push_back({&rc, v.tone_map});
+  }
+  if (progress) progress(total, total);
+  // The encores' sounds, then the definitions.
+  std::vector<std::string> zones;
+  for (const Written& w : written) zones.push_back(w.rc->zone);
+  const std::vector<std::string> streams = WriteEncoreBank(files, game_id, zones, out_dir, result.bytes);
+  const std::set<std::string> with_stream(streams.begin(), streams.end());
+  std::string defs = "# " + game_id + "'s venues, imported by the launcher from " + files.Describe() + "\n";
+  for (const Written& w : written) {
+    const VenueRecipe& rc = *w.rc;
+    auto name = names.find(rc.title);
+    defs += "\n[venue]\nid=" + std::string(rc.id) + "\nzone=" + rc.zone + "\n";
+    if (with_stream.count(Lower(rc.zone) + "_encore")) {
+      defs += "encore_stream=1\n";
+      ++result.encores;
+    }
+    defs += "name=" + (name != names.end() ? name->second : std::string(rc.zone)) + "\n";
+    if (rc.title_in_wor) defs += "title_qs=" + Hex8(rc.title) + "\n";
+    defs += "game=" + game_id + "\ncrowd_config=crowd_config_nojiggle_2x_1536_xenon\n";
+    if (rc.visualizer) defs += "visualizer=1\n";
+    if (!w.tone_map.empty()) defs += "tone_map=" + w.tone_map + "\n";
+    ++result.venues;
+  }
+  std::ofstream f(zones_dir / ("imported_venues_" + game_id + ".txt"), std::ios::binary);
+  f << defs;
+  if (!f) throw Failure("the venues' definitions not written");
+  result.bytes += defs.size();
+}
+
+}  // namespace launcher

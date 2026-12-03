@@ -989,6 +989,9 @@ struct Texts {
   const char* import_nothing_ticked;
   const char* import_count_characters;   // %d characters
   const char* import_count_instruments;  // %d instruments
+  const char* import_count_venues;       // %d venues
+  const char* import_count_highways;     // %d highways (their pictures in the gallery's folder)
+  const char* import_done;               // %s: the seconds, %s: what ("21 characters · 13 venues")
   const char* import_help;
   const char* import_help_kinds;
   // The Characters section with nothing imported, and its button to the Import section.
@@ -1011,6 +1014,10 @@ struct Texts {
   const char* instruments_hint_all;
   const char* venues_imported_hint;
   const char* venues_imported_help;
+  // Mods > Stage: a game's imported venues' brightness, the first row under the game (its line and its help, Y).
+  const char* venues_brightness;
+  const char* venues_brightness_sub;
+  const char* venues_brightness_help;
   // Play: the offer to import from another Guitar Hero recomp found on the PC (one game: its name; several).
   const char* play_import_one;   // %s: the game
   const char* play_import_many;

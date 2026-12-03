@@ -1014,6 +1014,8 @@ std::vector<uint8_t> WtInstrumentTex(Span tex) {
   return out;
 }
 
+std::vector<uint8_t> Gh5MaterialToWor(Span material) { return ConvertMaterial(material); }
+
 std::vector<uint8_t> Gh5SkinToWor(Span g, Span extra_nodes) {
   const uint32_t mb = W(g, 0x84);
   const size_t s0 = Align(0x80 + size_t(mb), 0x80);

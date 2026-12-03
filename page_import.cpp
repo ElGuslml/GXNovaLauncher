@@ -3,7 +3,8 @@
 // files found through the profile store or not, what it has imported, is importing or is waiting for, and its
 // buttons (Choose… a disc image or a game folder's default.xex, Import or Import again, Delete, Cancel while it
 // imports); under it a tick for each kind it offers, all ticked at first: Characters, its Instruments (GH Van
-// Halen's guitars and basses), Venues and Highways (coming soon, shown off). What an import brought is switched on
+// Halen's guitars and basses), its Venues (GH5's and Band Hero's, venue_import.h) and its Highways (GH Metallica's and
+// GH Van Halen's, pictures of Mods > Highway's gallery, highway_import.h). What an import brought is switched on
 // and off in Characters, Instruments and Stage. The import itself is page_characters.cpp's (one at a time; Import all
 // queues the others). The note at the foot is page_settings.cpp's.
 
@@ -16,6 +17,8 @@
 
 #include "app.h"
 #include "game.h"
+#include "highway.h"
+#include "highway_import.h"
 #include "launcher_log.h"
 #include "pages.h"
 
@@ -34,8 +37,12 @@ struct Kind {
 std::vector<Kind> KindsOf(SourceGame game) {
   std::vector<Kind> kinds = {{"characters", true}};
   if (game == SourceGame::kGhvh) kinds.push_back({"instruments", true});
-  if (game == SourceGame::kGh5 || game == SourceGame::kBh) kinds.push_back({"venues", false});
-  kinds.push_back({"highways", false});
+  if (game == SourceGame::kGh5 || game == SourceGame::kBh) kinds.push_back({"venues", true});
+  // GH Metallica's and GH Van Halen's highways, as pictures for Mods > Highway's gallery (highway_import.h); GH5's
+  // and Band Hero's only highway is Warriors of Rock's own.
+  if (HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar) {
+    kinds.push_back({"highways", true});
+  }
   return kinds;
 }
 
@@ -65,7 +72,11 @@ void App::StartImport(SourceGame game, const std::filesystem::path& source) {
   ImportWhat what;
   what.characters = ImportTicked(game, "characters");
   what.instruments = game == SourceGame::kGhvh && ImportTicked(game, "instruments");
-  if (!what.characters && !what.instruments) return;
+  what.venues = (game == SourceGame::kGh5 || game == SourceGame::kBh) && ImportTicked(game, "venues");
+  what.highways = HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar &&
+                  ImportTicked(game, "highways") && !settings_.o.highway_folder.empty();
+  if (what.highways) what.highway_folder = highway::PathFromUtf8(settings_.o.highway_folder);
+  if (!what.characters && !what.instruments && !what.venues && !what.highways) return;
   StartCharacterImport(game, source, what);
 }
 
@@ -235,14 +246,18 @@ void App::ImportCategory(const ImRect& rect) {
     } else if (!source) {
       sub = "\xE2\x80\xA6";
     } else if (imported) {
-      // What its pack holds: "21 characters · 12 instruments · 77 MB".
-      std::snprintf(text, sizeof(text), t_.import_count_characters, int(source->looks.size()));
-      sub = text;
-      if (!source->instruments.empty()) {
-        std::snprintf(text, sizeof(text), t_.import_count_instruments, int(source->instruments.size()));
-        sub += std::string(" \xC2\xB7 ") + text;
-      }
-      sub += " \xC2\xB7 " + SizeText(source->bytes, t_.decimal_separator);
+      // What its pack holds: "21 characters · 12 instruments · 13 venues · 77 MB".
+      sub.clear();
+      auto count = [&](const char* format, size_t n) {
+        if (!n) return;
+        std::snprintf(text, sizeof(text), format, int(n));
+        sub += (sub.empty() ? "" : " \xC2\xB7 ") + std::string(text);
+      };
+      count(t_.import_count_characters, source->looks.size());
+      count(t_.import_count_instruments, source->instruments.size());
+      count(t_.import_count_venues, source->own_venues);
+      count(t_.import_count_highways, source->own_highways);
+      sub += (sub.empty() ? "" : " \xC2\xB7 ") + SizeText(source->bytes, t_.decimal_separator);
       sub_color = col::kTextMuted;
     } else if (!ticked) {
       sub = t_.import_nothing_ticked;

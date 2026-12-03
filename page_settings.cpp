@@ -423,8 +423,9 @@ void App::SettingsPage(const ImRect& rect) {
   struct FoldItem {
     std::string id, title, sub;
   };
+  // `first`: rows of the game's own pushed first while it is open (Mods > Stage's brightness).
   auto fold_group = [&](const std::string& key, const char* name, const char* help, std::vector<std::string>& off,
-                        const std::vector<FoldItem>& items) {
+                        const std::vector<FoldItem>& items, const std::function<void()>& first = nullptr) {
     std::vector<std::string> ids;
     size_t on = 0;
     for (const FoldItem& item : items) {
@@ -451,6 +452,7 @@ void App::SettingsPage(const ImRect& rect) {
     row.fold = [this, key] { character_group_open_[key] = !character_group_open_[key]; };
     push(std::move(row));
     if (!open) return;
+    if (first) first();
     for (const FoldItem& item : items) {
       OptionRow r;
       r.id = key + ":" + item.id;
@@ -1287,8 +1289,32 @@ void App::SettingsPage(const ImRect& rect) {
         titled = true;
         std::vector<FoldItem> items;
         for (const ImportedVenue& venue : source.venues) items.push_back({venue.id, venue.name, t_.venues_imported_hint});
+        // The game's venues' brightness (the game's imported_venue_brightness_<game>), above its venues.
+        const char* brightness_cvar = nullptr;
+        for (const SourceGameInfo& info : SourceGames()) {
+          if (info.game == source.game) brightness_cvar = info.venue_brightness_cvar;
+        }
+        auto brightness_row = [&, brightness_cvar, game = source.game] {
+          if (!brightness_cvar) return;
+          OptionRow row;
+          row.id = std::string("venues_brightness:") + SourceGameId(game);
+          row.title = t_.venues_brightness;
+          row.sub = t_.venues_brightness_sub;
+          row.help = t_.venues_brightness_help;
+          const auto it = o.venue_brightness.find(brightness_cvar);
+          const int current = it != o.venue_brightness.end() ? it->second : 100;
+          row.index = 0;
+          for (size_t i = 0; i < std::size(kVenueBrightness); ++i) {
+            row.values.push_back(std::to_string(kVenueBrightness[i]) + " %");
+            if (kVenueBrightness[i] == current) row.index = int(i);
+          }
+          row.child = true;
+          const std::string cvar = brightness_cvar;
+          row.apply = [&o, cvar](int index) { o.venue_brightness[cvar] = kVenueBrightness[size_t(index)]; };
+          push(std::move(row));
+        };
         fold_group(std::string("venues:") + SourceGameId(source.game), SourceGameName(source.game),
-                   t_.venues_imported_help, o.venues_off, items);
+                   t_.venues_imported_help, o.venues_off, items, brightness_row);
       }
     }
   } else if (category == kCategoryInstruments) {
@@ -2067,6 +2093,7 @@ void App::SettingsPage(const ImRect& rect) {
         case kCategoryStage:
           ResetModsStage(o);
           o.venues_off.clear();
+          for (auto& [cvar, percent] : o.venue_brightness) percent = 100;
           break;
         case kCategoryInstruments:
           o.instruments_off.clear();

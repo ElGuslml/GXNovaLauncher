@@ -228,6 +228,9 @@ struct Options {
   // Each source game's band in its songs (SourceGameInfo::band_cvar): its cvar -> one of its band_looks ("off" when
   // the file has none of them).
   std::map<std::string, std::string> band_looks;
+  // Each source game's imported venues' brightness (SourceGameInfo::venue_brightness_cvar): its cvar -> percent, one of
+  // kVenueBrightness (100 when the file has none of them).
+  std::map<std::string, int> venue_brightness;
   // Settings > Online (launcher 3.20, game::kHasOnline): online play between friends, the SDK's online_play. This PC's
   // game hosts (online_host "") or joins the friend at `online_address` ("a.b.c.d:port": online_host), through its
   // UDP port (online_port); Steam adds the Steam friends, invites and relays (online_steam: rexsteam.exe, experimental).

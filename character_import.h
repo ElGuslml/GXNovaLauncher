@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace launcher {
@@ -36,6 +37,9 @@ class SourceFiles {
   // Where they are, for the player (UTF-8).
   virtual std::string Describe() const = 0;
 };
+// The game's texts in an XLanguage (1 English, 3 German, 4 French, 5 Spanish, 6 Italian;
+// DATA/compressed/PAK/qs*.pak.xen), by their key, as UTF-8: the names of GH5's and Band Hero's characters and venues.
+std::unordered_map<uint32_t, std::string> ReadGameTexts(const SourceFiles& files, uint32_t language);
 // A folder holding the game's DATA (an installed recomp's assets\, an extracted disc).
 std::unique_ptr<SourceFiles> FolderSource(const std::filesystem::path& root);
 // An Xbox 360 disc image (iso.h).
@@ -53,7 +57,12 @@ struct SourceGameInfo {
   // definitions' look= 1, 2, zombie). Null where its songs have no band.
   const char* band_cvar = nullptr;
   std::span<const char* const> band_looks = {};
+  // Its imported venues' brightness (Mods > Stage, a row under the game's venues): the game's cvar, in percent
+  // (kVenueBrightness). Null where the game's venues cannot be imported.
+  const char* venue_brightness_cvar = nullptr;
 };
+// The brightness values Mods > Stage offers for a game's imported venues, in percent; 100 = as converted.
+inline constexpr int kVenueBrightness[] = {80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200};
 const std::vector<SourceGameInfo>& SourceGames();
 // The source's files hold the game (the files the import needs are there).
 bool HasGame(const SourceFiles& files, SourceGame game);
@@ -88,6 +97,11 @@ std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_
 struct ImportWhat {
   bool characters = true;
   bool instruments = true;
+  bool venues = true;  // GH5's and Band Hero's venues (venue_import.h)
+  // GH Metallica's and GH Van Halen's highways as pictures of the Highway gallery's folder (highway_import.h); none
+  // when the folder is empty.
+  bool highways = true;
+  std::filesystem::path highway_folder;
 };
 
 // The words of the variants' names, in the launcher's language ("Outfit", "Style": GH III's own terms, 2026-11-30;
@@ -107,7 +121,12 @@ struct ImportResult {
   int characters = 0;                // the definitions written
   int with_hair = 0;                 // of them with moving hair (a .clt, hair_cloth.h)
   int instruments = 0;               // the instrument parts written (guitars' and basses' bodies, necks, ...)
+  int venues = 0;                    // the venues written (venue_import.h)
+  int encores = 0;                   // of them with their encore's sound
+  int highways = 0;                  // the highways' pictures written (highway_import.h)
+  std::vector<std::filesystem::path> highway_files;  // where
   std::vector<std::string> skipped;  // a look not converted and why (the log)
+  std::vector<std::string> notes;    // what was done, for the log (each venue's summary)
   uint64_t bytes = 0;                // the pack's size
 };
 

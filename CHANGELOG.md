@@ -27,7 +27,7 @@ The Mods tab's **Import** section and the imported things' places (GHWoRRecomp 2
 with `game::kCharacterImport`; the others' Mods tab opens on its first section with rows, as before):
 - `Page::kModsImport`, the Mods tab's first section (`page_import.cpp`): a row per source game (GH III left out for
   now), its state, Choose…, Import or Import again, Delete, Cancel; under it a tick per kind it offers, all ticked at
-  first: Characters, Instruments (GH Van Halen's guitars and basses), Venues and Highways (coming soon). Import all
+  first: Characters, Instruments (GH Van Halen's guitars and basses), Venues and Highways. Import all
   ticked imports every found game, one after another (`import_queue_`). `ImportWhat`: characters and instruments
   apart (`ImportCharacters`' new argument; a pack of instruments alone, or characters without their game's guitar).
 - Mods > Characters only switches looks on and off (its import buttons moved to Import); with nothing imported, a
@@ -36,12 +36,52 @@ with `game::kCharacterImport`; the others' Mods tab opens on its first section w
   (`imported_instruments_off`, `ReadImportedInstruments`); shown once some are imported.
 - Mods > Stage: the imported venues of the Mods folder's packs under "Imported venues", a game's row that folds and a
   switch per venue (`imported_venues_off`, `ReadImportedVenues`); the rows above scroll with them.
+- Mods > Stage: a **Brightness** row first under each game's venues (2026-12-03, Gustavo: GH Metallica's venues too
+  dark): 80-200 % by 10, 100 = as converted (`kVenueBrightness`, `SourceGameInfo::venue_brightness_cvar`, the game's
+  `imported_venue_brightness_<game>`; the game multiplies the venue's 3D picture by it, not the highway or the HUD).
+  `fold_group` takes rows of the game's own to push first while it is open.
 - Settings rows that fold (`OptionRow::fold`, as Mods > Characters' games): a chevron, a count ("13 of 13 on") and a
   switch for all, mixed while some are on; A or a click opens or closes it, its switch, Left / Right or X sets all
   (X there is not the section's reset).
 - Play: an offer to import from the player's other Guitar Hero recomps found with nothing imported, a button at the
   strip's right to Import, until that section is first opened (`launcher_import_offer_seen`; the update's button
   first when there is one).
+
+GH5's and Band Hero's **venues** (GHWoRRecomp 2026-12-02, its local_docs/99; Import's Venues tick, ticked at first):
+- `venue_import.cpp` (`ImportVenues`, `ImportWhat::venues`): each venue WoR lacks (GH5 13, Band Hero 10) converted
+  from the player's files into the game's pack, written as GHWoRRecomp's Python converter
+  (`local_docs/evidence/95_gh5_venues`) writes it, byte for byte (all 23 zones, the encores' bank and the
+  definitions checked): the scenes' records re-laid and their materials WoR's (`gh::Gh5MaterialToWor`), the crowd's
+  skins WoR's own copies, the Havok collision stubbed, the zone's scripts with the venue's size as a checksum, the
+  godrays at WoR's scale and its own particle definitions, the globals and scripts it needs that WoR lacks in a QB
+  file of its own (with `<zone>_2D_crowd_models`), the skeletons and particle textures WoR's `global.pak` lacks, its
+  LUT (and the LUTs WoR also has renamed), its lighting snapshots baked into WoR's `.snp`, the encores' sounds in a
+  bank of their own (`files\data\streams\imported_encores_<game>`), `imported_venues_<game>.txt`. About 3 s a game.
+- `venue_recipes.inc`: what the converter decides from the games' executables and debug names (which globals and
+  scripts WoR lacks, a stub, the particle definitions, skeletons and textures to bring, the skins WoR has its own
+  copy of, the LUT, the visualizer), written by GHWoRRecomp's `gen_recipe.py`: names and keys only.
+- `qb_script.{h,cpp}`: GHWoRRecomp's QB compiler (`src/qb_script.*`), its values' codec public (`qb::DecodeValue`,
+  `qb::EncodeData`).
+- Import shows "13 venues" in the game's row; the notice at the end says what came ("Done in 8 s: 21 characters ·
+  13 venues, switched on."); Delete names the whole pack (characters, instruments and venues); a venue in two packs
+  is listed once.
+
+GH Metallica's and GH Van Halen's **highways** (GHWoRRecomp 2026-12-02, its local_docs/100; Import's Highways tick,
+ticked at first; games with the Highway gallery):
+- `highway_import.cpp` (`ImportHighways`, `ImportWhat::highways` / `highway_folder`): each game's highways
+  (`CAS_Highways_List`: GH Metallica 28, GH Van Halen 21, World Tour's 9 among them in both with the same pixels)
+  decoded from the player's files (`highway_*.pak.xen`, a 512 x 1024 DXT1 texture each) into PNG pictures of the
+  gallery's folder: "GH Metallica - Master Of Puppets.png", "GH Van Halen - Rockets.png", "GH World Tour - Goth.png",
+  named by the game's own texts in the launcher's language (World Tour's by their English names, alike in both
+  games). The pack lists them (`highways.txt`); deleting the pack (Import's Delete, Mods > Packs) and another import
+  take its pictures out of the folder, but those another pack lists. GH5's and Band Hero's only highway is WoR's own
+  (no tick). About 1.4 s, 30 MB for both games.
+- `gh::DecodeTexture` and `gh::EncodePng` (`gh_formats`): the preview's texture decoder moved there from
+  `highway.cpp`, shared with the import.
+- The game's texts (`ReadGameTexts`) read the translated lines too, not only the `\L` names (GH Van Halen's
+  "Cohetes", "Altavoces"); GH5's, Band Hero's, GH Metallica's and GH Van Halen's characters and venues came out the
+  same in English and Spanish.
+- Import shows "28 highways" in the game's row and in the notice at the end; Delete names them.
 
 ## 3.42.0
 

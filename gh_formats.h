@@ -38,6 +38,20 @@ std::vector<uint8_t> Deflate(std::span<const uint8_t> data);
 // are.
 std::vector<uint8_t> Unwrap(std::span<const uint8_t> data);
 
+// A texture of a .tex dictionary (FACECAA7, a version and a count of 16 bits each, the table's offset; 40-byte
+// entries: the key at +4, the D3D header's offset at +28, the data's size at +32 and offset at +36; the Xenos fetch
+// constant 28 bytes into that header) by its key, as RGBA (mip 0): untiled as Xenia's texture_util::GetTiledOffset2D
+// does, DXT1/3/5, 8888, 8_8 and 8 decoded, then swizzled; empty when it is not there or another format (the launcher's
+// highway preview, and Mods > Import's highways, highway_import.h).
+struct Image {
+  std::vector<uint8_t> rgba;
+  int width = 0;
+  int height = 0;
+};
+Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key);
+// The picture as a PNG file in memory (stb_image_write's), without its alpha when `opaque`; empty if it fails.
+std::vector<uint8_t> EncodePng(const Image& image, bool opaque);
+
 // An inflated pak's 32-byte entries, up to ".last": their kind (the extension's key), their file's place (from the
 // entry's own place) and size, their full path's key (models\talent\name.skin) and their short name's key.
 struct PakEntry {

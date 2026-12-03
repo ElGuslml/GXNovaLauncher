@@ -20,6 +20,7 @@
 
 #include "app.h"
 #include "game.h"
+#include "highway_import.h"
 #include "launcher_log.h"
 #include "pages.h"
 
@@ -190,7 +191,15 @@ void App::RemoveModPackAt(size_t index) {
   }
   const std::string folder = mod_packs_->packs[index].folder;
   const std::string name = Localized(mod_packs_->packs[index].names, mod_packs_->packs[index].name, language_);
+  // An imported game's highways (highway_import.h): its pictures out of the gallery once the pack is gone, but those
+  // another pack lists.
+  const std::filesystem::path pack_dir = ModsFolder(exe_dir_) / Wide(folder);
+  const std::vector<std::filesystem::path> pictures = ReadImportedHighways(pack_dir);
   const ModPackRemove removed = RemoveModPack(exe_dir_, *mod_packs_, index);
+  if (removed.result != ModPackRemove::Result::kFailed && !pictures.empty()) {
+    Log("mod pack %s: %d of its %d highways' pictures deleted", folder.c_str(),
+        RemoveHighwayPictures(pictures, ModsFolder(exe_dir_), pack_dir), int(pictures.size()));
+  }
   switch (removed.result) {
     case ModPackRemove::Result::kRemoved:
       Log("mod pack %s: deleted", folder.c_str());

@@ -18,6 +18,8 @@
 #include "gh_models.h"
 #include "hair_cloth.h"
 #include "iso.h"
+#include "highway_import.h"
+#include "venue_import.h"
 
 namespace launcher {
 namespace {
@@ -1067,18 +1069,24 @@ std::unordered_map<uint32_t, std::string> GameTexts(const SourceFiles& files, ui
   std::u16string t(pak.size() / 2, u'\0');
   for (size_t i = 0; i < t.size(); ++i) t[i] = char16_t(pak[2 * i] | pak[2 * i + 1] << 8);
   auto hex = [](char16_t c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
-  for (size_t at = t.find(u" \"\\L"); at != std::u16string::npos; at = t.find(u" \"\\L", at + 1)) {
-    if (at < 8) continue;
+  // Lines `key "text"`: a text starting with \L is a name the game does not translate (the characters' and venues'),
+  // the others are translated (World Tour-era highways' "Rockets", "Speakers": Mods > Import's highways).
+  for (size_t at = t.find(u" \""); at != std::u16string::npos; at = t.find(u" \"", at + 1)) {
+    if (at < 8 || (at > 8 && t[at - 9] != u'\n' && t[at - 9] != u'\r' && t[at - 9] != 0xFEFF && t[at - 9] != 0)) {
+      continue;
+    }
     uint32_t key = 0;
     bool ok = true;
     for (size_t k = at - 8; k < at; ++k) {
       if (!hex(t[k])) ok = false;
       key = key << 4 | uint32_t(t[k] <= u'9' ? t[k] - u'0' : t[k] - u'a' + 10);
     }
-    const size_t end = t.find(u'"', at + 4);
-    if (!ok || end == std::u16string::npos) continue;
+    if (!ok) continue;
+    const size_t start = at + 2 + (t.compare(at + 2, 2, u"\\L") == 0 ? 2 : 0);
+    const size_t end = t.find(u'"', start);
+    if (end == std::u16string::npos) continue;
     std::string text;
-    for (size_t k = at + 4; k < end; ++k) {
+    for (size_t k = start; k < end; ++k) {
       uint32_t c = t[k];
       if (c >= 0xD800 && c < 0xDC00 && k + 1 < end && t[k + 1] >= 0xDC00 && t[k + 1] < 0xE000) {
         c = 0x10000 + ((c - 0xD800) << 10) + (t[k + 1] - 0xDC00);
@@ -1258,6 +1266,10 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
 
 std::unique_ptr<SourceFiles> FolderSource(const std::filesystem::path& root) { return std::make_unique<Folder>(root); }
 
+std::unordered_map<uint32_t, std::string> ReadGameTexts(const SourceFiles& files, uint32_t language) {
+  return GameTexts(files, language);
+}
+
 std::string PackFolderName(SourceGame game) {
   for (const SourceGameInfo& g : SourceGames()) {
     if (g.game == game) return std::string("imported-") + g.id;
@@ -1342,11 +1354,12 @@ std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_
   }
   std::sort(packs.begin(), packs.end());
   const std::string file = "imported_venues_" + std::string(game_id) + ".txt";
+  std::set<std::string> seen;  // a venue in two packs once (the game reads one of their files)
   for (const std::filesystem::path& pack : packs) {
     const std::filesystem::path definitions = pack / "files" / "data" / "zones" / file;
     if (!std::filesystem::exists(definitions, ec)) continue;
     for (auto& block : ReadBlocks(definitions, "venue")) {
-      if (block["id"].empty()) continue;
+      if (block["id"].empty() || !seen.insert(block["id"]).second) continue;
       out.push_back({block["id"], block["name"].empty() ? block["zone"] : block["name"], Utf8(pack.filename())});
     }
   }
@@ -1359,10 +1372,11 @@ const std::vector<SourceGameInfo>& SourceGames() {
   static constexpr const char* kGhvhBand[] = {"off", "normal", "alternate"};
   static const std::vector<SourceGameInfo> games = {
       {SourceGame::kGh3, "gh3", "Guitar Hero III: Legends of Rock", 0x415607F7},
-      {SourceGame::kGhm, "ghm", "Guitar Hero: Metallica", 0x41560830},
-      {SourceGame::kGh5, "gh5", "Guitar Hero 5", 0x41560840},
-      {SourceGame::kBh, "bh", "Band Hero", 0x4156085C},
-      {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand},
+      {SourceGame::kGhm, "ghm", "Guitar Hero: Metallica", 0x41560830, nullptr, {}, "imported_venue_brightness_ghm"},
+      {SourceGame::kGh5, "gh5", "Guitar Hero 5", 0x41560840, nullptr, {}, "imported_venue_brightness_gh5"},
+      {SourceGame::kBh, "bh", "Band Hero", 0x4156085C, nullptr, {}, "imported_venue_brightness_bh"},
+      {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand,
+       "imported_venue_brightness_ghvh"},
   };
   return games;
 }
@@ -1399,6 +1413,7 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
   // Written beside the pack, then put in its place once whole.
   const std::filesystem::path parent = pack_dir.parent_path();
   const std::filesystem::path work = parent / (".importing " + Utf8(pack_dir.filename()));
+  const std::vector<std::filesystem::path> old_highways = ReadImportedHighways(pack_dir);
   std::error_code ec;
   std::filesystem::remove_all(work, ec);
   try {
@@ -1408,20 +1423,71 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         result = ImportGh3(files, wor_archives, work, texts, progress, cancel);
         break;
       case SourceGame::kGhm:
-        result = ImportWt(kGhm, files, wor_archives, work, texts, progress, cancel, what);
+      case SourceGame::kGhvh: {
+        // Its characters and instruments, then its highways (highway_import.h), one bar for both.
+        const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
+        int looks = 0;
+        if (what.characters || what.instruments) {
+          result = ImportWt(
+              game == SourceGame::kGhm ? kGhm : kGhvh, files, wor_archives, work, texts,
+              [&](int done, int total) {
+                looks = total;
+                if (progress) progress(done, total + highways);
+              },
+              cancel, what);
+        }
+        if (highways) {
+          ImportHighways(
+              game, files, what.highway_folder, work, texts, result,
+              [&](int done, int total) {
+                if (progress) progress(looks + done, looks + total);
+              },
+              cancel);
+        }
         break;
-      case SourceGame::kGhvh:
-        result = ImportWt(kGhvh, files, wor_archives, work, texts, progress, cancel, what);
-        break;
+      }
       case SourceGame::kGh5:
-      case SourceGame::kBh:
-        result = ImportGh5(game, files, wor_archives, work, texts, progress, cancel);
+      case SourceGame::kBh: {
+        // Its characters, then its venues (venue_import.h), one bar for both.
+        const int venues = what.venues ? VenueCount(game) : 0;
+        int looks = 0;
+        if (what.characters) {
+          result = ImportGh5(
+              game, files, wor_archives, work, texts,
+              [&](int done, int total) {
+                looks = total;
+                if (progress) progress(done, total + venues);
+              },
+              cancel);
+        }
+        if (venues) {
+          // WoR's DATA folder (wor_archives is its pak\archive).
+          ImportVenues(
+              game, files, wor_archives.parent_path().parent_path(), work, texts, result,
+              [&](int done, int total) {
+                if (progress) progress(looks + done, looks + total);
+              },
+              cancel);
+        }
         break;
+      }
     }
+    // "characters", "characters and venues", "characters, venues and highways".
+    std::vector<std::string> parts;
+    if (result.characters > 0 || result.instruments > 0) parts.push_back("characters");
+    if (result.venues > 0) parts.push_back("venues");
+    if (result.highways > 0) parts.push_back("highways");
+    if (parts.empty()) parts.push_back("characters");
+    std::string what_name;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      what_name += (i == 0 ? "" : i + 1 == parts.size() ? " and " : ", ") + parts[i];
+    }
+    std::string what_text = what_name;
+    what_text[0] = char(std::toupper(static_cast<unsigned char>(what_text[0])));
     const std::string toml =
-        std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name +
-        ": characters\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
-        "description = \"Characters imported from the player's own copy of " + info->name +
+        std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name + ": " + what_name +
+        "\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
+        "description = \"" + what_text + " imported from the player's own copy of " + info->name +
         ".\"\ntitle_id = \"41560883\"\n";
     WriteFile(work / "mod.toml", toml);
     // The old pack out of the way first (renamed, as mod_packs.cpp removes one), then the new one in its place.
@@ -1433,10 +1499,17 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
     }
     std::filesystem::rename(work, pack_dir);
     result.ok = true;
+    // The highways' pictures the pack had before and this import did not write again (another language's names,
+    // the tick off) out of the gallery, but those another pack lists.
+    RemoveHighwayPictures(old_highways, parent, pack_dir, result.highway_files);
   } catch (const std::exception& e) {
     result.ok = false;
     result.error = e.what();
     std::filesystem::remove_all(work, ec);
+    // The pictures this import wrote, but those the pack there had or another pack lists.
+    RemoveHighwayPictures(result.highway_files, parent, pack_dir, old_highways);
+    result.highway_files.clear();
+    result.highways = 0;
   }
   return result;
 }

@@ -730,6 +730,13 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
                                       [&](const char* v) { return value == v; }) != info.band_looks.end();
       o.band_looks[info.band_cvar] = known ? value : info.band_looks.front();
     }
+    for (const SourceGameInfo& info : SourceGames()) {
+      if (!info.venue_brightness_cvar) continue;
+      const int value = GetInt(c, info.venue_brightness_cvar, 100);
+      const bool known = std::find(std::begin(kVenueBrightness), std::end(kVenueBrightness), value) !=
+                         std::end(kVenueBrightness);
+      o.venue_brightness[info.venue_brightness_cvar] = known ? value : 100;
+    }
   }
   // Off where the game has no such row (game::kHasLowLatencyAudio), whatever an older launcher left in the file.
   o.audio_exclusive = game::kHasLowLatencyAudio && GetBool(c, "audio_wasapi_exclusive", false);
@@ -1405,6 +1412,12 @@ bool SaveOptions(const Settings& s) {
       if (!info.band_cvar || info.band_looks.empty()) continue;
       auto it = o.band_looks.find(info.band_cvar);
       f << info.band_cvar << " = \"" << (it != o.band_looks.end() ? it->second : info.band_looks.front()) << "\"\n";
+    }
+    // Each source game's imported venues' brightness (Mods > Stage), in percent: the game reads it at its start.
+    for (const SourceGameInfo& info : SourceGames()) {
+      if (!info.venue_brightness_cvar) continue;
+      auto it = o.venue_brightness.find(info.venue_brightness_cvar);
+      f << info.venue_brightness_cvar << " = " << (it != o.venue_brightness.end() ? it->second : 100) << "\n";
     }
   }
   // The sound in exclusive mode (WASAPI), past Windows' audio engine; the shared output when the device refuses.

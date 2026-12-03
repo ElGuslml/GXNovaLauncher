@@ -265,4 +265,163 @@ std::vector<uint8_t> ArchiveWriter::Index() const {
   return idx;
 }
 
+
+namespace {
+
+uint32_t P32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+uint16_t P16(const uint8_t* p) { return uint16_t(p[0] << 8 | p[1]); }
+
+uint32_t TiledOffset2D(uint32_t x, uint32_t y, uint32_t pitch, uint32_t bpb_log2) {
+  pitch = (pitch + 31) & ~31u;
+  const uint32_t macro = ((x >> 5) + (y >> 5) * (pitch >> 5)) << (bpb_log2 + 7);
+  const uint32_t micro = ((x & 7) + ((y & 0xE) << 2)) << bpb_log2;
+  const uint32_t offset = macro + ((micro & ~0xFu) << 1) + (micro & 0xF) + ((y & 1) << 4);
+  return ((offset & ~0x1FFu) << 3) + ((y & 16) << 7) + ((offset & 0x1C0) << 2) +
+         (((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (offset & 0x3F);
+}
+
+void Color565(uint16_t v, uint8_t* rgb) {
+  rgb[0] = uint8_t(((v >> 11) & 31) * 255 / 31);
+  rgb[1] = uint8_t(((v >> 5) & 63) * 255 / 63);
+  rgb[2] = uint8_t((v & 31) * 255 / 31);
+}
+
+}  // namespace
+
+Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key) {
+  const uint8_t* tex = texture.data();
+  const size_t tex_size = texture.size();
+  Image image;
+  if (tex_size < 16 || P32(tex) != 0xFACECAA7) return image;
+  const uint32_t count = P16(tex + 6), table = P32(tex + 8);
+  for (uint32_t n = 0; n < count; ++n) {
+    const size_t at = table + size_t(n) * 40;
+    if (at + 40 > tex_size || P32(tex + at + 4) != key) continue;
+    const uint32_t header = P32(tex + at + 28), size = P32(tex + at + 32), data_at = P32(tex + at + 36);
+    if (header + 28 + 24 > tex_size || data_at + uint64_t(size) > tex_size) return image;
+    const uint8_t* fetch = tex + header + 28;
+    const uint32_t d0 = P32(fetch), d1 = P32(fetch + 4), d2 = P32(fetch + 8), d3 = P32(fetch + 12);
+    const bool tiled = (d0 >> 31) & 1;
+    const uint32_t pitch_texels = ((d0 >> 22) & 0x1FF) * 32;
+    const uint32_t format = d1 & 0x3F, endian = (d1 >> 6) & 3;
+    const int w = int(d2 & 0x1FFF) + 1, h = int((d2 >> 13) & 0x1FFF) + 1;
+    const uint32_t swizzle = (d3 >> 1) & 0xFFF;
+    int block = 1, bpb = 0;
+    switch (format) {
+      case 18: block = 4, bpb = 8; break;   // DXT1
+      case 19:                               // DXT2/3
+      case 20: block = 4, bpb = 16; break;  // DXT4/5
+      case 6: bpb = 4; break;               // 8_8_8_8
+      case 10: bpb = 2; break;              // 8_8
+      case 2: bpb = 1; break;               // 8
+      default: return image;
+    }
+    const uint32_t log2 = bpb == 1 ? 0 : bpb == 2 ? 1 : bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
+    const int bw = (w + block - 1) / block, bh = (h + block - 1) / block;
+    const uint32_t pitch = std::max<uint32_t>(1, pitch_texels / uint32_t(block));
+    const uint8_t* data = tex + data_at;
+    image.width = w;
+    image.height = h;
+    image.rgba.assign(size_t(w) * h * 4, 0);
+    uint8_t b[16];
+    for (int by = 0; by < bh; ++by) {
+      for (int bx = 0; bx < bw; ++bx) {
+        const uint32_t off = tiled ? TiledOffset2D(uint32_t(bx), uint32_t(by), pitch, log2)
+                                   : (uint32_t(by) * pitch + uint32_t(bx)) * uint32_t(bpb);
+        if (off + uint32_t(bpb) > size) continue;
+        std::memcpy(b, data + off, size_t(bpb));
+        if (endian == 1) {
+          for (int i = 0; i + 1 < bpb; i += 2) std::swap(b[i], b[i + 1]);
+        } else if (endian == 2) {
+          for (int i = 0; i + 3 < bpb; i += 4) std::swap(b[i], b[i + 3]), std::swap(b[i + 1], b[i + 2]);
+        } else if (endian == 3) {
+          for (int i = 0; i + 3 < bpb; i += 4) std::swap(b[i], b[i + 2]), std::swap(b[i + 1], b[i + 3]);
+        }
+        auto put = [&](int x, int y, const uint8_t* c) {
+          if (x < w && y < h) std::memcpy(&image.rgba[(size_t(y) * w + x) * 4], c, 4);
+        };
+        if (block == 1) {
+          uint8_t c[4] = {0, 0, 0, 255};
+          for (int i = 0; i < bpb; ++i) c[i] = b[i];
+          put(bx, by, c);
+          continue;
+        }
+        const uint8_t* color = bpb == 16 ? b + 8 : b;
+        const uint16_t c0 = uint16_t(color[0] | color[1] << 8), c1 = uint16_t(color[2] | color[3] << 8);
+        const uint32_t bits = uint32_t(color[4]) | uint32_t(color[5]) << 8 | uint32_t(color[6]) << 16 |
+                              uint32_t(color[7]) << 24;
+        uint8_t palette[4][4];
+        Color565(c0, palette[0]);
+        Color565(c1, palette[1]);
+        const bool four = c0 > c1 || bpb == 16;
+        for (int k = 0; k < 3; ++k) {
+          palette[2][k] = uint8_t(four ? (2 * palette[0][k] + palette[1][k]) / 3 : (palette[0][k] + palette[1][k]) / 2);
+          palette[3][k] = uint8_t(four ? (palette[0][k] + 2 * palette[1][k]) / 3 : 0);
+        }
+        palette[0][3] = palette[1][3] = palette[2][3] = 255;
+        palette[3][3] = four ? 255 : 0;
+        uint8_t alphas[8];
+        uint64_t alpha_bits = 0;
+        if (format == 20) {
+          alphas[0] = b[0];
+          alphas[1] = b[1];
+          for (int i = 0; i < 6; ++i) alpha_bits |= uint64_t(b[2 + i]) << (8 * i);
+          if (b[0] > b[1]) {
+            for (int i = 0; i < 6; ++i) alphas[2 + i] = uint8_t(((6 - i) * b[0] + (i + 1) * b[1]) / 7);
+          } else {
+            for (int i = 0; i < 4; ++i) alphas[2 + i] = uint8_t(((4 - i) * b[0] + (i + 1) * b[1]) / 5);
+            alphas[6] = 0;
+            alphas[7] = 255;
+          }
+        } else if (format == 19) {
+          for (int i = 0; i < 8; ++i) alpha_bits |= uint64_t(b[i]) << (8 * i);
+        }
+        for (int k = 0; k < 16; ++k) {
+          uint8_t c[4];
+          std::memcpy(c, palette[(bits >> (2 * k)) & 3], 4);
+          if (format == 20) c[3] = alphas[(alpha_bits >> (3 * k)) & 7];
+          if (format == 19) c[3] = uint8_t(((alpha_bits >> (4 * k)) & 15) * 17);
+          put(bx * 4 + k % 4, by * 4 + k / 4, c);
+        }
+      }
+    }
+    // The fetch constant's swizzle: each of RGBA from X, Y, Z, W, 0 or 1.
+    if (swizzle != 0x688) {  // 0x688 = XYZW
+      for (size_t i = 0; i < image.rgba.size(); i += 4) {
+        const uint8_t in[6] = {image.rgba[i], image.rgba[i + 1], image.rgba[i + 2], image.rgba[i + 3], 0, 255};
+        for (int c = 0; c < 4; ++c) {
+          const uint32_t from = (swizzle >> (3 * c)) & 7;
+          image.rgba[i + c] = in[from < 6 ? from : 4];
+        }
+      }
+    }
+    return image;
+  }
+  return image;
+}
+
+
+std::vector<uint8_t> EncodePng(const Image& image, bool opaque) {
+  if (image.width <= 0 || image.height <= 0 || image.rgba.size() < size_t(image.width) * image.height * 4) return {};
+  std::vector<uint8_t> rgb;
+  const uint8_t* pixels = image.rgba.data();
+  int channels = 4;
+  if (opaque) {
+    rgb.resize(size_t(image.width) * image.height * 3);
+    for (size_t p = 0, q = 0; q < rgb.size(); p += 4, q += 3) {
+      rgb[q] = image.rgba[p];
+      rgb[q + 1] = image.rgba[p + 1];
+      rgb[q + 2] = image.rgba[p + 2];
+    }
+    pixels = rgb.data();
+    channels = 3;
+  }
+  int length = 0;
+  unsigned char* png = stbi_write_png_to_mem(pixels, image.width * channels, image.width, image.height, channels, &length);
+  if (!png) return {};
+  std::vector<uint8_t> out(png, png + length);
+  STBIW_FREE(png);
+  return out;
+}
+
 }  // namespace gh
