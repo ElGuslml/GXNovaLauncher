@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -38,7 +39,8 @@ struct InstalledDlc {
   uint64_t bytes = 0;
   bool on = true;     // in the DLC folder, where the game sees it; else in the folder of DLC turned off
   bool fits = true;   // the game reads it (game::kDlcRule)
-  bool turned_off_now = false;  // not one the game reads, and turned off by this listing
+  bool covered = false;  // every song it has is among the songs imported from the player's discs
+  bool turned_off_now = false;  // not one the game reads (or covered), and turned off by this listing
 };
 
 // A package of the player's DLC folder: an Xbox 360 content package file (STFS: LIVE, PIRS or CON) of downloadable
@@ -51,7 +53,10 @@ struct LibraryDlc {
   std::string title_name;    // that game's name in the header, UTF-8 (may be empty)
   uint64_t bytes = 0;
   bool fits = true;  // the game reads it (game::kDlcRule)
-  bool on = false;   // in the game's list: by default when it fits, else by the player's choice
+  // Every song it has is among the songs imported from the player's discs (ImportedSongPaks): off by default, the
+  // imported copies taking its place; the player may turn it on (the game still takes the imported copies).
+  bool covered = false;
+  bool on = false;   // in the game's list: by default when it fits and is not covered, else by the player's choice
   // An extracted copy of it installed by an earlier launcher (its folder's name, UTF-8; empty: none) and its size. The
   // game reads the copy, so the package stays out of the game's list while the copy is there (no song twice).
   std::string copy_folder;
@@ -89,6 +94,17 @@ std::vector<InstalledDlc> ListInstalledDlc(const std::filesystem::path& exe_dir)
 bool SetDlcOn(const std::filesystem::path& exe_dir, const std::string& folder, bool on);
 // Removes an installed package's folder, on or off, and its header.
 bool RemoveDlc(const std::filesystem::path& exe_dir, const std::string& folder);
+
+// Songs imported from the player's own discs (Mods > Import): content folders of their own in the DLC folder, named
+// kImportedSongsPrefix and the source game ("imported-songs-gh5"), each song under WoR's own name for it, as the
+// official packages have it (local_docs/108 of GHWoRRecomp). The game reads them as any package, and resolves them
+// before any other (the game's side: a song in two packages is then found in the imported one). The launcher leaves
+// them out of the DLC page's list (they belong to the Import page) and turns off a package of the player's whose
+// songs they all have.
+inline constexpr char kImportedSongsPrefix[] = "imported-songs-";
+bool IsImportedSongsFolder(const std::string& folder);
+// The song paks of the imported songs' folders, in lower case ("bdlc586_song.pak.xen").
+std::set<std::wstring> ImportedSongPaks(const std::filesystem::path& exe_dir);
 
 // The player's DLC folder, kept in <title ID>\dlc_library.txt beside the DLC folder with the player's choices (a
 // package turned on although the game does not read it, or off although it does; by its path in the folder).

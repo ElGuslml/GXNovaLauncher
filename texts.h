@@ -639,6 +639,7 @@ struct Texts {
   const char* dlc_folder_short;
   const char* dlc_drop_hint;
   const char* dlc_not_for_game;
+  const char* dlc_covered_by_import;  // a package whose songs the songs imported from the player's discs all have
   const char* dlc_hint_fold;
   const char* dlc_hint_all_on;
   const char* dlc_hint_all_off;

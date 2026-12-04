@@ -64,6 +64,7 @@ struct DlcRow {
   bool on = false;
   bool fits = true;
   bool copy = false;  // an extracted copy of a package of the DLC folder
+  bool covered = false;  // its songs are all among the songs imported from the player's discs
 };
 
 // A group of the list: the packages made for one game (by the header's title ID), or the extracted copies.
@@ -389,7 +390,7 @@ void App::DlcFolderPage(const ImRect& rect) {
         const LibraryDlc& p = dlc_library_->packages[i];
         if (!p.copy_folder.empty()) continue;
         DlcGroup& group = group_for(p.title_id);
-        group.rows.push_back({true, i, &p.display_name, p.bytes, p.on, p.fits});
+        group.rows.push_back({true, i, &p.display_name, p.bytes, p.on, p.fits, false, p.covered});
         if (!p.title_name.empty()) ++group.names[p.title_name];
       }
     }
@@ -398,7 +399,8 @@ void App::DlcFolderPage(const ImRect& rect) {
         const InstalledDlc& d = (*dlc_installed_)[i];
         DlcGroup& group = group_for(kInstalledGroup);
         group.installed = true;
-        group.rows.push_back({false, i, &d.display_name, d.bytes, d.on, d.fits, copies.count(d.folder) != 0});
+        group.rows.push_back(
+            {false, i, &d.display_name, d.bytes, d.on, d.fits, copies.count(d.folder) != 0, d.covered});
       }
     }
     size_t total = 0;
@@ -571,11 +573,13 @@ void App::DlcFolderPage(const ImRect& rect) {
             }
             text_right -= remove_width + Px(14.0f);
           }
-          // Not for this game (game::kDlcRule): a quiet note with an info icon, not an error.
-          if (!dlc.fits) {
-            float note_width = MeasureText(kSmall, t_.dlc_not_for_game).x;
+          // Not for this game (game::kDlcRule), or its songs imported from the player's discs already: a quiet note
+          // with an info icon, not an error.
+          if (!dlc.fits || dlc.covered) {
+            const char* note = !dlc.fits ? t_.dlc_not_for_game : t_.dlc_covered_by_import;
+            float note_width = MeasureText(kSmall, note).x;
             float note_x = text_right - note_width;
-            DrawLabel(kSmall, ImVec2(note_x, center_y - LineHeight(kSmall) * 0.5f), col::kTextDim, t_.dlc_not_for_game);
+            DrawLabel(kSmall, ImVec2(note_x, center_y - LineHeight(kSmall) * 0.5f), col::kTextDim, note);
             DrawIcon(Icon::kInfo, ImVec2(note_x - Px(6.0f) - Px(16.0f), center_y - Px(8.0f)), 16.0f, col::kTextDim, 1.8f);
             text_right = note_x - Px(6.0f) - Px(16.0f) - Px(14.0f);
           }

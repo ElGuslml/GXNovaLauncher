@@ -529,6 +529,41 @@ std::string Lower(std::string text) {
   return text;
 }
 
+// A package's song paks among its root files (lower case): "b<song>_song.pak.xen", the file the game asks of a
+// downloaded song (is_song_downloaded, $dlc_songpak_spec).
+std::vector<std::wstring> SongPaks(const std::vector<std::wstring>& root_files) {
+  static const std::wstring kSuffix = L"_song.pak.xen";
+  std::vector<std::wstring> paks;
+  for (const std::wstring& name : root_files) {
+    if (name.size() > kSuffix.size() + 1 && name[0] == L'b' &&
+        name.compare(name.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0) {
+      paks.push_back(name);
+    }
+  }
+  return paks;
+}
+
+// Every song of the package among the imported songs (a package without songs is never covered).
+bool Covered(const std::vector<std::wstring>& song_paks, const std::set<std::wstring>& imported) {
+  return !song_paks.empty() && std::all_of(song_paks.begin(), song_paks.end(),
+                                           [&imported](const std::wstring& p) { return imported.count(p) != 0; });
+}
+
+// The files at a folder's root, in lower case.
+std::vector<std::wstring> FolderRootFiles(const std::filesystem::path& folder) {
+  std::vector<std::wstring> files;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
+    std::error_code file_ec;
+    if (entry.is_regular_file(file_ec)) {
+      std::wstring name = entry.path().filename().wstring();
+      std::transform(name.begin(), name.end(), name.begin(), ::towlower);
+      files.push_back(std::move(name));
+    }
+  }
+  return files;
+}
+
 // The extracted copies of the folder's packages (installed by launchers before 3.16): a folder named as the package's
 // file (as those launchers named it), else one whose header has the package's name, the only one of that name on both
 // sides, holding 95-100 % of the package's content size (two packs of one name told apart).
@@ -683,6 +718,22 @@ std::filesystem::path DisabledDlcFolder(const std::filesystem::path& exe_dir) {
   return DlcFolder(exe_dir).parent_path() / L"Disabled DLC";
 }
 
+bool IsImportedSongsFolder(const std::string& folder) {
+  return Lower(folder).rfind(kImportedSongsPrefix, 0) == 0;
+}
+
+std::set<std::wstring> ImportedSongPaks(const std::filesystem::path& exe_dir) {
+  std::set<std::wstring> paks;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(DlcFolder(exe_dir), ec)) {
+    std::error_code dir_ec;
+    if (entry.is_directory(dir_ec) && IsImportedSongsFolder(Utf8(entry.path().filename().wstring()))) {
+      for (std::wstring& pak : SongPaks(FolderRootFiles(entry.path()))) paks.insert(std::move(pak));
+    }
+  }
+  return paks;
+}
+
 std::vector<InstalledDlc> ListInstalledDlc(const std::filesystem::path& exe_dir) {
   std::vector<InstalledDlc> result;
   std::vector<std::filesystem::path> paths;
@@ -698,6 +749,9 @@ std::vector<InstalledDlc> ListInstalledDlc(const std::filesystem::path& exe_dir)
       }
       InstalledDlc dlc;
       std::wstring folder = entry.path().filename().wstring();
+      if (IsImportedSongsFolder(Utf8(folder))) {
+        continue;  // the songs imported from the player's discs: the Import page's
+      }
       dlc.folder = Utf8(folder);
       dlc.display_name = dlc.folder;
       dlc.on = folder_on;
@@ -721,10 +775,13 @@ std::vector<InstalledDlc> ListInstalledDlc(const std::filesystem::path& exe_dir)
   // collection's take seconds, and the game may be started meanwhile.
   std::vector<bool> fits = CheckPackages(paths, names, on);
   std::set<std::string> turned_on = ReadTurnedOn(exe_dir);
+  // A copy whose songs the imported songs all have goes off as well (the imported ones take its place).
+  std::set<std::wstring> imported = ImportedSongPaks(exe_dir);
   for (size_t i = 0; i < result.size(); ++i) {
     InstalledDlc& dlc = result[i];
     dlc.fits = fits[i];
-    if (dlc.on && !dlc.fits && !turned_on.count(dlc.folder) && SetDlcOn(exe_dir, dlc.folder, false)) {
+    dlc.covered = !imported.empty() && Covered(SongPaks(FolderRootFiles(paths[i])), imported);
+    if (dlc.on && (!dlc.fits || dlc.covered) && !turned_on.count(dlc.folder) && SetDlcOn(exe_dir, dlc.folder, false)) {
       dlc.on = false;
       dlc.turned_off_now = true;
     }
@@ -806,6 +863,7 @@ DlcLibrary ScanDlcLibrary(const std::filesystem::path& exe_dir) {
   }
   int entries = 0;
   std::vector<uint64_t> content_sizes;
+  std::set<std::wstring> imported = ImportedSongPaks(exe_dir);
   for (auto it = std::filesystem::recursive_directory_iterator(
            library.folder, std::filesystem::directory_options::skip_permission_denied, ec);
        !ec && it != std::filesystem::recursive_directory_iterator() && entries < kMaxEntries; it.increment(ec)) {
@@ -826,7 +884,9 @@ DlcLibrary ScanDlcLibrary(const std::filesystem::path& exe_dir) {
     package.title_name = info.title_name;
     package.bytes = it->file_size(file_ec);
     package.fits = FitsByNames(info.root_files, info.game_name);
-    package.on = package.fits ? !settings.off.count(package.relative) : settings.on.count(package.relative) != 0;
+    package.covered = Covered(SongPaks(info.root_files), imported);
+    package.on = package.fits && !package.covered ? !settings.off.count(package.relative)
+                                                  : settings.on.count(package.relative) != 0;
     library.packages.push_back(std::move(package));
     content_sizes.push_back(info.content_size);
   }
@@ -846,8 +906,10 @@ void SetLibraryDlcOn(const std::filesystem::path& exe_dir, DlcLibrary& library, 
   LibrarySettings settings = ReadLibrarySettings(exe_dir);
   settings.on.erase(package.relative);
   settings.off.erase(package.relative);
-  if (on && !package.fits) settings.on.insert(package.relative);
-  if (!on && package.fits) settings.off.insert(package.relative);
+  // The player's choice against the default: on when the game reads it and the imported songs do not cover it.
+  bool by_default = package.fits && !package.covered;
+  if (on && !by_default) settings.on.insert(package.relative);
+  if (!on && by_default) settings.off.insert(package.relative);
   WriteLibrarySettings(exe_dir, settings);
   WriteContentPackages(exe_dir, library);
 }

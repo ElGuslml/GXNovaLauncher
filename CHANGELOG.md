@@ -83,6 +83,15 @@ ticked at first; games with the Highway gallery):
   same in English and Spanish.
 - Import shows "28 highways" in the game's row and in the notice at the end; Delete names them.
 
+Songs imported from the player's discs (GHWoRRecomp 2026-12-03, its local_docs/108 section 11; the songs' importer
+itself still to come):
+- Their content folders are `imported-songs-<game>` in the game's `00000002` folder (`kImportedSongsPrefix`,
+  `IsImportedSongsFolder`, `ImportedSongPaks`); the DLC page does not list them.
+- A downloadable package whose every song (`b*_song.pak.xen`) one of them already has is turned off unless the player
+  turned it on (`InstalledDlc::covered`, `LibraryDlc::covered`), with the note "Imported from your disc" (five
+  languages, `dlc_covered_by_import`). A package that shares only some songs stays on: the game resolves the imported
+  folders first (GHWoRRecomp's `Downloads_EnumContent` patch).
+
 ## 3.42.0
 
 The Mods tab's **Characters** section (2026-11-30, GH Warriors of Rock: characters of the player's other Guitar Hero
