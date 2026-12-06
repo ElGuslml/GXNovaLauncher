@@ -1,6 +1,7 @@
 // venue_import.h. Follows GHWoRRecomp's local_docs/evidence/95_gh5_venues/gh5_zone_to_wor.py and its modules
-// (zone_extras.py, snp_bake.py, luts.py, encore_bank.py, convert_gh5_all.py), step by step; venue_import_test
-// compares the two packs file by file.
+// (zone_extras.py, snp_bake.py, luts.py, encore_bank.py, convert_gh5_all.py) and the World Tour-era games' steps
+// (102_ghvh_venues: wt_cameras.py, wt_particles.py, rename_zone.py, convert_ghvh.py; 104_ghm_venues: ghm_fixes.py,
+// convert_ghm.py), step by step; compare_venue_packs.py compares the two packs file by file.
 
 #include "venue_import.h"
 
@@ -23,6 +24,7 @@
 #include "gh_formats.h"
 #include "gh_models.h"
 #include "qb_script.h"
+#include "venue_wt.h"
 
 namespace launcher {
 namespace {
@@ -32,21 +34,39 @@ using Span = std::span<const uint8_t>;
 
 // --- the recipes (venue_recipes.inc) ----------------------------------------------------------------------------------
 
+// What the converter does to a global it copies (zone_extras.extras), in this order: wt_particles.fix_definition
+// (a lit particle without a lightgroup: none), ghm_fixes.definition_group (the group none made imported_none),
+// ghm_fixes.wor_look (WoR's namesake's colour, size and burn), ghm_fixes.near_fade (WoR's near fade), the World Tour
+// creation parameters' names, SkeletonAssetContext = the zone.
+enum : uint8_t {
+  kFixContext = 1,
+  kFixDefinition = 2,
+  kFixGroup = 4,
+  kFixWorLook = 8,
+  kFixNearFade = 16,
+  kFixCreation = 32,
+};
 // A global or script the zone needs that WoR lacks, as zone_extras.extras gives it: `key` the item written, taken from
-// `from` 'S' the source game's global `source_key` (`zone_context`: with SkeletonAssetContext = the zone added, a struct
-// naming a skeleton the converter adds), 'T' WoR's own global, 'X' the source game's script, 'B' the stub `stub`.
+// `from` 'S' the source game's global `source_key`, 'T' WoR's own global, 'X' the source game's script, 'B' the stub
+// `stub`; `fixes` (kFix*), `wor_key` WoR's global of the same name (wor_look's and near_fade's), 0 when none.
 struct VenueExtra {
   uint32_t key;
   char from;
   uint32_t source_key;
-  bool zone_context;
+  uint8_t fixes;
   const char* stub;
+  uint32_t wor_key;
 };
 // A skin of the zone that one of WoR's zones has its own copy of (re-exported for WoR: the crowd's), by its full
-// path's key, and that zone's file.
+// path's key, and that zone's file; `wor_full` the WoR skin put in its place (GH Van Halen's and GH Metallica's crowd
+// peds: wt_scene.wor_peds), 0 for WoR's copy of the same file.
 struct WorSkin {
   uint32_t full;
   const char* zone_file;
+  uint32_t wor_full;
+};
+struct KeyPair {
+  uint32_t from, to;
 };
 struct VenueRecipe {
   const char* id;        // the game's LevelZones entry (load_z_cairo): imported_venues_off's
@@ -60,6 +80,20 @@ struct VenueRecipe {
   std::span<const uint32_t> skeletons;  // the source's global .ske its objects name that WoR lacks (name keys)
   std::span<const uint32_t> images;     // the source's global .img its particles name that WoR lacks (name keys)
   std::span<const WorSkin> wor_skins;
+  const char* out_zone;                 // the zone's name in WoR when it is another (rename_zone), else null
+  std::span<const uint32_t> leave_out;  // the zone's files left out (full keys: GH Metallica's tutorials and guest)
+  std::span<const KeyPair> rename;      // rename_zone.key_map, when out_zone
+};
+// WoR's crowd sounds of a venue size (ghm_fixes.wor_crowd_sounds): each sample's name key in WoR's zone, and the key
+// it is written under (0: its own).
+struct CrowdSound {
+  uint32_t wor_name;
+  uint32_t out_key;
+};
+struct CrowdSet {
+  const char* size;
+  const char* wor_zone_file;
+  std::span<const CrowdSound> sounds;
 };
 
 #include "venue_recipes.inc"
@@ -67,6 +101,8 @@ struct VenueRecipe {
 std::span<const VenueRecipe> Recipes(SourceGame game) {
   if (game == SourceGame::kGh5) return k_gh5_venues;
   if (game == SourceGame::kBh) return k_bh_venues;
+  if (game == SourceGame::kGhm) return k_ghm_venues;
+  if (game == SourceGame::kGhvh) return k_ghvh_venues;
   return {};
 }
 
@@ -108,8 +144,9 @@ struct Entry {
 const uint32_t kLast = gh::Key(".last");
 
 // The entries up to ".last", each with its file; `data` of a full path that comes twice is the last one's (the
-// Python's dictionary by full key).
-std::vector<Entry> ReadPak(Span b) {
+// Python's dictionary by full key); with `last_data` false, each its own (the WoR zones the crowd's sounds come
+// from, read entry by entry).
+std::vector<Entry> ReadPak(Span b, bool last_data = true) {
   std::vector<Entry> out;
   std::unordered_map<uint32_t, size_t> last;
   for (size_t i = 0; i + 32 <= b.size(); i += 32) {
@@ -128,6 +165,7 @@ std::vector<Entry> ReadPak(Span b) {
     last[e.full] = out.size();
     out.push_back(std::move(e));
   }
+  if (!last_data) return out;
   for (Entry& e : out) {
     const size_t l = last[e.full];
     if (&out[l] != &e) e.data = out[l].data;
@@ -291,6 +329,15 @@ class QbGlobals {
     }
   }
   bool Has(uint32_t key) const { return items_.count(key) != 0; }
+  // The first item of that name and type's value, or null.
+  std::shared_ptr<qb::Value> FirstOfType(uint32_t key, uint8_t type) const {
+    auto it = items_.find(key);
+    if (it == items_.end()) return nullptr;
+    for (const Ref& r : it->second) {
+      if (r.item.type == type) return qb::DecodeValue(files_[r.file], r.item.type, r.item.word);
+    }
+    return nullptr;
+  }
   const std::vector<uint32_t>& order() const { return order_; }
   uint8_t TypeOf(uint32_t key) const { return First(key).item.type; }
   // The first item's value (its[0]).
@@ -324,19 +371,73 @@ class QbGlobals {
   std::vector<uint32_t> order_;
 };
 
-// The game's qb.pab: qb.pak's index of .qb files (their offsets absolute in the .pab).
+// The game's qb.pab: qb.pak's index of .qb files. Their offsets are absolute in the .pab in WoR, GH5 and Band Hero;
+// from each entry in the World Tour-era games, the .pab after an index area of the smallest one. The convention under
+// which more files start with a QB header (0x1C at +8) is taken (qbglob.Game).
 QbGlobals ReadQbPab(Span index, Span pab) {
   QbGlobals g;
   const uint32_t kQb = gh::Key(".qb");
+  struct Ix {
+    size_t pos, off, size;
+    uint32_t full;
+  };
+  std::vector<Ix> qbs;
   for (size_t i = 0; i + 32 <= index.size(); i += 32) {
     const uint32_t kind = W(index, i);
     if (kind == kLast || kind == 0) break;
-    if (kind != kQb) continue;
-    const size_t off = W(index, i + 4), size = W(index, i + 8);
-    if (off + size > pab.size()) throw Failure("qb.pak names a file past qb.pab's end");
-    g.AddFile(W(index, i + 16), Bytes(pab.begin() + off, pab.begin() + off + size));
+    if (kind == kQb) qbs.push_back({i, W(index, i + 4), W(index, i + 8), W(index, i + 16)});
+  }
+  if (qbs.empty()) return g;
+  size_t base = SIZE_MAX;
+  for (const Ix& e : qbs) base = std::min(base, e.pos + e.off);
+  auto header_at = [&](size_t at) { return at + 8 < pab.size() && pab[at + 8] == 0x1C; };
+  int rel = 0, abs = 0;
+  for (const Ix& e : qbs) {
+    rel += header_at(e.pos + e.off - base);
+    abs += header_at(e.off);
+  }
+  const bool use_rel = rel > abs;
+  for (const Ix& e : qbs) {
+    const size_t at = use_rel ? e.pos + e.off - base : e.off;
+    if (at + e.size > pab.size()) throw Failure("qb.pak names a file past qb.pab's end");
+    g.AddFile(e.full, Bytes(pab.begin() + at, pab.begin() + at + e.size));
   }
   return g;
+}
+
+// A pak whose files are in its .pab (the World Tour-era games' ZONES/global: each entry's offset from the smallest
+// one, as zone_extras.global_entries reads it): the entries up to ".last", each with its own file.
+std::vector<Entry> ReadSplitPak(Span index, Span pab) {
+  struct Ix {
+    Entry e;
+    size_t at, size;
+  };
+  std::vector<Ix> ix;
+  for (size_t i = 0; i + 32 <= index.size(); i += 32) {
+    const uint32_t kind = W(index, i);
+    if (kind == kLast) break;
+    Ix x;
+    x.e.kind = kind;
+    x.at = i + W(index, i + 4);
+    x.size = W(index, i + 8);
+    x.e.w3 = W(index, i + 12);
+    x.e.full = W(index, i + 16);
+    x.e.name = W(index, i + 20);
+    x.e.parent = W(index, i + 24);
+    x.e.flags = W(index, i + 28);
+    ix.push_back(std::move(x));
+    if (kind == 0) break;
+  }
+  size_t base = SIZE_MAX;
+  for (const Ix& x : ix) base = std::min(base, x.at);
+  std::vector<Entry> out;
+  for (Ix& x : ix) {
+    const size_t at = x.at - base;
+    if (at + x.size > pab.size()) throw Failure("a pak's file past its .pab's end");
+    x.e.data.assign(pab.begin() + at, pab.begin() + at + x.size);
+    out.push_back(std::move(x.e));
+  }
+  return out;
 }
 
 // An item to write: a value of `type`, or a script's body.
@@ -395,8 +496,11 @@ std::optional<Bytes> Compile(std::string_view text) {
 
 // GH5's and Band Hero's <zone>_sfx_Get_Venue_Size returns the venue's size as a string (struct{VenueSize=
 // "Medium_EXT"}); WoR's switches want a checksum, so every venue took the MD_INT crowd samples it lacks. The file
-// (scripts only) written again with the size as a checksum, its scripts uncompressed; nullopt when not that file.
-std::optional<Bytes> FixVenueSize(Span d, uint32_t file_key, const std::string& zone) {
+// (scripts only) written again with the size as a checksum, its scripts uncompressed, and the size; nullopt when not
+// that file. GH Metallica's crowd script plays the Ice Cave (its script says Cave) as Large_EXT: written so
+// (gh5_zone_to_wor.VENUE_SIZE_AS_SOURCE).
+std::optional<std::pair<Bytes, std::string>> FixVenueSize(Span d, uint32_t file_key, const std::string& zone,
+                                                          const std::string& game_id) {
   const uint32_t want = gh::Key(zone + "_sfx_Get_Venue_Size");
   std::vector<OutItem> items;
   bool found = false;
@@ -410,6 +514,7 @@ std::optional<Bytes> FixVenueSize(Span d, uint32_t file_key, const std::string& 
     items.push_back(std::move(o));
   }
   if (!found) return std::nullopt;
+  std::string chosen;
   for (OutItem& it : items) {
     if (it.key != want) continue;
     // VenueSize = "<word>" (the Python's regular expression on its text; the name written #XXXXXXXX here).
@@ -429,11 +534,13 @@ std::optional<Bytes> FixVenueSize(Span d, uint32_t file_key, const std::string& 
       size = text.substr(at + 1, end - at - 1);
     }
     if (!size) return std::nullopt;  // already a checksum (or another form): left as it is
+    if (game_id == "ghm" && Lower(zone) == "z_icecave") size = "Large_EXT";
     auto body = Compile("\nreturn struct{VenueSize=" + *size + "}\nendscript");
     if (!body) return std::nullopt;
     it.body = std::move(*body);
+    chosen = *size;
   }
-  return QbFile(file_key, items);
+  return std::make_pair(QbFile(file_key, items), chosen);
 }
 
 // --- LZSS (the games' own: a 4096-byte ring of spaces written from 4078, flag bytes LSB first, 1 a literal) -----------
@@ -966,8 +1073,33 @@ Bytes LightRecord(const Fields& e, const Fields* node) {
   return r;
 }
 
-Bytes HousingRecord(const Fields& e) {
+// A housing (snp_bake.housing_record). The World Tour-era snapshots carry only the cone's density, radii, range and
+// colours: an entry without the kind of cone, projector or smoke takes its node's (any game, as the Python); a flat
+// cone (volume2d) of GH Metallica or GH Van Halen made soft-edged (wt_particles.fix_housing's rule).
+Bytes HousingRecord(Fields e, const Fields* node, bool wt) {
   const uint32_t key = e.at(K("housingchecksum")).second->word;
+  if (node) {
+    for (const char* name : {"lightvolumetype", "projectortype"}) {
+      auto it = node->find(K(name));
+      if (!e.count(K(name)) && it != node->end()) e[K(name)] = it->second;
+    }
+    auto smoke = node->find(K("smokeeffect"));
+    if (!e.count(K("smoke")) && smoke != node->end()) {
+      const uint8_t t = smoke->second.first;
+      const uint32_t v = smoke->second.second->word;
+      auto on = std::make_shared<qb::Value>();
+      on->word = (t == 13 && v == K("true")) || (t == 1 && v) ? 1 : 0;
+      e[K("smoke")] = {1, on};
+    }
+  }
+  if (wt) {
+    auto it = e.find(K("lightvolumetype"));
+    if ((it == e.end() ? 0xE3E7F336u : it->second.second->word) == K("volume2d")) {
+      auto soft = std::make_shared<qb::Value>();
+      soft->word = K("volume2dsoftedge");
+      e[K("lightvolumetype")] = {13, soft};
+    }
+  }
   auto field = [&](const char* n) -> const std::pair<uint8_t, std::shared_ptr<qb::Value>>* {
     auto it = e.find(K(n));
     return it == e.end() ? nullptr : &it->second;
@@ -1058,7 +1190,7 @@ Fields FieldsOf(const std::vector<qb::Comp>& comps) {
 }
 
 // The zone's .snp from its QB snapshots and light nodes, or nullopt when it has no snapshots.
-std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone) {
+std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone, bool wt) {
   const uint32_t k_snaps = gh::Key(zone + "_snapshots");
   if (!zq.Has(k_snaps) || zq.TypeOf(k_snaps) != 0x0A) return std::nullopt;
   const uint32_t k_names = gh::Key(zone + "_snapshot_names");
@@ -1119,7 +1251,8 @@ std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone) {
           auto n = nodes.find(e.at(k_light).second->word);
           recs.push_back(LightRecord(e, n == nodes.end() ? nullptr : &n->second));
         } else if (e.count(k_housing)) {
-          recs.push_back(HousingRecord(e));
+          auto n = nodes.find(e.at(k_housing).second->word);
+          recs.push_back(HousingRecord(e, n == nodes.end() ? nullptr : &n->second, wt));
         }
       }
     }
@@ -1185,12 +1318,12 @@ void AppendLE32(Bytes& b, uint32_t v) {
   for (int i = 0; i < 4; ++i) b.push_back(uint8_t(v >> (8 * i)));
 }
 
-// The venues' "<zone>_encore" streams of the game's sixchannelfiles (FSB4, not encrypted) as a bank of their own and
-// its index; the names of the streams it holds (lower case), none when the game has none of them.
-std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::string& game_id,
+// The venues' "<zone>_encore" streams of the game's bank `path` (FSB4, not encrypted: GH5's and Band Hero's
+// sixchannelfiles, GH Metallica's streamall) as a bank of their own and its index; the names of the streams it holds
+// (lower case), none when the game has none of them.
+std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::string& path, const std::string& game_id,
                                          const std::vector<std::string>& zones, const std::filesystem::path& out_dir,
                                          uint64_t& bytes) {
-  const std::string path = "DATA/streams/sixchannelfiles.fsb.xen";
   auto head = files.ReadRange(path, 0, 48);
   if (!head || head->size() < 48 || std::memcmp(head->data(), "FSB4", 4) != 0) return {};
   const uint32_t n = LE32(*head, 4), shdr = LE32(*head, 8);
@@ -1268,18 +1401,783 @@ std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::st
   return names;
 }
 
+// --- the World Tour-era steps on QB values (wt_cameras.py, wt_particles.py, ghm_fixes.py, rename_zone.py) -------------
+
+using ValuePtr = std::shared_ptr<qb::Value>;
+
+// A component's value as the Python reads it into an int: not a string, vector, struct, array or a reference's struct.
+bool IsWord(uint8_t type, const qb::Value& v) {
+  return type != 0x03 && type != 0x05 && type != 0x06 && type != 0x0A && type != 0x0C && !v.ref;
+}
+const qb::Comp* FirstComp(const std::vector<qb::Comp>& comps, uint32_t name) {
+  for (const qb::Comp& c : comps) {
+    if (c.name == name) return &c;
+  }
+  return nullptr;
+}
+// The last component of that name (the Python's {name: ...} dictionaries).
+const qb::Comp* LastComp(const std::vector<qb::Comp>& comps, uint32_t name) {
+  const qb::Comp* out = nullptr;
+  for (const qb::Comp& c : comps) {
+    if (c.name == name) out = &c;
+  }
+  return out;
+}
+bool WordIs(const qb::Comp* c, uint32_t w) { return c && c->v && IsWord(c->type, *c->v) && c->v->word == w; }
+ValuePtr WordValue(uint32_t w) {
+  auto v = std::make_shared<qb::Value>();
+  v->word = w;
+  return v;
+}
+ValuePtr StructValue(std::vector<qb::Comp> comps) {
+  auto v = std::make_shared<qb::Value>();
+  v->comps = std::move(comps);
+  return v;
+}
+// Two values the same (the Python's ==: the same kind, the same contents).
+bool SameValue(uint8_t ta, const ValuePtr& a, uint8_t tb, const ValuePtr& b) {
+  if (!a || !b) return !a && !b;
+  if (IsWord(ta, *a) != IsWord(tb, *b)) return false;
+  if (IsWord(ta, *a)) return a->word == b->word;
+  if (a->ref != b->ref || a->str != b->str || a->words != b->words || a->comps.size() != b->comps.size() ||
+      a->array_type != b->array_type || a->array_f3 != b->array_f3 || a->extra != b->extra ||
+      a->elems.size() != b->elems.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a->comps.size(); ++i) {
+    const qb::Comp& x = a->comps[i];
+    const qb::Comp& y = b->comps[i];
+    if (x.type != y.type || x.name != y.name || !SameValue(x.type, x.v, y.type, y.v)) return false;
+  }
+  for (size_t i = 0; i < a->elems.size(); ++i) {
+    if (!SameValue(a->array_type, a->elems[i], b->array_type, b->elems[i])) return false;
+  }
+  return true;
+}
+
+// A QB file's items as the Python's rename_zone.read_qb: each value decoded, each script's body.
+std::vector<OutItem> ReadQbItems(Span d, uint32_t file_key) {
+  std::vector<OutItem> out;
+  for (const QbItem& it : QbItems(d, file_key)) {
+    OutItem o;
+    o.key = it.key;
+    o.type = it.type;
+    if (it.type == 0x07) {
+      o.body = ScriptBody(d, it.word);
+    } else {
+      o.value = qb::DecodeValue(d, it.type, it.word);
+    }
+    out.push_back(std::move(o));
+  }
+  return out;
+}
+
+// Each value of a QB file through `fn` (a script as it is); the file written again when `fn` counted a change.
+template <typename Fn>
+bool RewriteValues(Bytes& d, uint32_t file_key, Fn fn) {
+  std::vector<OutItem> items = ReadQbItems(d, file_key);
+  int count = 0;
+  for (OutItem& it : items) {
+    if (it.type != 0x07) it.value = fn(it.type, it.value, count);
+  }
+  if (!count) return false;
+  d = QbFile(file_key, items);
+  return true;
+}
+
+const uint32_t kKeyName = gh::Key("name"), kKeyClass = gh::Key("class"), kKeyQuickmaterial = gh::Key("quickmaterial"),
+               kKeyLightgroup = gh::Key("lightgroup"), kKeyNone = gh::Key("none"),
+               kKeyBlendmode = gh::Key("blendmode"), kKeyDiffusetexture = gh::Key("diffusetexture"),
+               kKeyScr = gh::Key("scr"), kKeyParams = gh::Key("params");
+
+// GH Van Halen's Solo_Guitar_Neck camera placed as WoR's (wt_cameras.fix_cameras): its pos, quat and fov written in
+// place (the file's layout stays) where a camera array's entry is that shot, locked to the guitarist's
+// Bone_Guitar_Body. Whether it changed.
+bool FixCameras(Bytes& d, uint32_t file_key) {
+  const Bytes in = d;
+  auto w = [&](size_t a) -> std::optional<uint32_t> {
+    if (a + 4 > in.size()) return std::nullopt;
+    return gh::BE32(in, a);
+  };
+  struct C {
+    uint8_t type;
+    uint32_t name, word;
+    size_t at;
+  };
+  // A struct's components at s, or nullopt.
+  auto comps = [&](size_t s) -> std::optional<std::vector<C>> {
+    if (w(s) != 0x100u) return std::nullopt;
+    std::vector<C> out;
+    uint32_t c = *w(s + 4);
+    for (int guard = 0; c; ++guard) {
+      if (guard > 100000 || size_t(c) + 16 > in.size() || in[c] != 0 || in[c + 1] != 1) return std::nullopt;
+      out.push_back({in[c + 2], *w(c + 4), *w(c + 8), c});
+      c = *w(c + 12);
+    }
+    return out;
+  };
+  auto by = [](const std::vector<C>& cs, uint32_t name) -> const C* {
+    const C* out = nullptr;
+    for (const C& c : cs) {
+      if (c.name == name) out = &c;
+    }
+    return out;
+  };
+  static const uint32_t k_lockto = gh::Key("lockto"), k_bone = gh::Key("locktobone"), k_pos = gh::Key("pos"),
+                        k_quat = gh::Key("quat"), k_fov = gh::Key("fov"), k_guitarist = gh::Key("guitarist"),
+                        k_body = gh::Key("bone_guitar_body"), k_neck = gh::Key("solo_guitar_neck");
+  const uint32_t pos[3] = {0x3F62EDDD, 0x3DFCCD11, 0x3CD06DD7};
+  const uint32_t quat[3] = {0xBE969707, 0xBF1E47CB, 0x3EE214CE};
+  const uint32_t fov = 0x42280000;
+  bool changed = false;
+  size_t at = 0x1C;
+  while (at + 20 <= in.size()) {
+    const uint32_t w0 = *w(at);
+    if ((w0 & 0xFFFF00FF) != 0x00200000 || *w(at + 8) != file_key) {
+      at += 4;
+      continue;
+    }
+    const uint32_t word = *w(at + 12);
+    at += 20;
+    if (((w0 >> 8) & 0xFF) != 0x0C) continue;
+    std::vector<size_t> structs;
+    if (size_t(word) + 12 <= in.size() && in[word] == 0 && in[word + 1] == 1 && in[word + 2] == 0x0A) {
+      const uint32_t n = *w(word + 4), first = *w(word + 8);
+      if (n == 1) structs.push_back(first);
+      for (uint32_t j = 0; n > 1 && j < n; ++j) {
+        auto s = w(first + 4 * size_t(j));
+        if (!s) break;
+        structs.push_back(*s);
+      }
+    }
+    for (size_t s : structs) {
+      auto cs = comps(s);
+      if (!cs || cs->empty()) continue;
+      const C* name = by(*cs, kKeyName);
+      const C* params = by(*cs, kKeyParams);
+      if (!name || name->word != k_neck || !params || params->type != 0x0A) continue;
+      auto ps = comps(params->word);
+      if (!ps) continue;
+      const C* lockto = by(*ps, k_lockto);
+      const C* bone = by(*ps, k_bone);
+      if (!lockto || lockto->word != k_guitarist || !bone || bone->word != k_body) continue;
+      const C* p = by(*ps, k_pos);
+      const C* q = by(*ps, k_quat);
+      const C* f = by(*ps, k_fov);
+      if (!p || !q || !f || p->type != 0x06 || q->type != 0x06 || f->type != 0x02) continue;
+      if (size_t(p->word) + 16 > d.size() || size_t(q->word) + 16 > d.size()) continue;
+      for (int i = 0; i < 3; ++i) {
+        changed |= gh::BE32(d, p->word + 4 + 4 * i) != pos[i];
+        PW(d, p->word + 4 + 4 * i, pos[i]);
+        changed |= gh::BE32(d, q->word + 4 + 4 * i) != quat[i];
+        PW(d, q->word + 4 + 4 * i, quat[i]);
+      }
+      changed |= gh::BE32(d, f->at + 8) != fov;
+      PW(d, f->at + 8, fov);
+    }
+  }
+  return changed;
+}
+
+// A quickmaterial lit ("lighting" in it) without a lightgroup given lightgroup=none (wt_particles.fix_material: WoR
+// reads a missing one as every light group); nullptr when unchanged.
+ValuePtr FixMaterial(const qb::Comp& q) {
+  if (q.type != 0x0A || !q.v) return nullptr;
+  static const uint32_t k_lighting = gh::Key("lighting");
+  bool lit = false;
+  for (const qb::Comp& c : q.v->comps) lit |= c.type == 0x0D && c.name == 0 && c.v->word == k_lighting;
+  if (!lit || FirstComp(q.v->comps, kKeyLightgroup)) return nullptr;
+  std::vector<qb::Comp> comps = q.v->comps;
+  comps.push_back({0x0D, kKeyLightgroup, WordValue(kKeyNone)});
+  return StructValue(std::move(comps));
+}
+
+// A particle node's smoke: its quickmaterial blended with one of the smoke textures (wt_particles._is_smoke).
+bool IsSmoke(const std::vector<qb::Comp>& fields) {
+  static const std::set<uint32_t> textures = {gh::Key("TA_smoke01"), gh::Key("TA_smoke_02"),
+                                              gh::Key("PH_Smoke_SinglePuff_Blend_02")};
+  static const uint32_t k_blend = gh::Key("blend");
+  const qb::Comp* q = FirstComp(fields, kKeyQuickmaterial);
+  if (!q || q->type != 0x0A) return false;
+  const qb::Comp* tex = FirstComp(q->v->comps, kKeyDiffusetexture);
+  const qb::Comp* blend = FirstComp(q->v->comps, kKeyBlendmode);
+  return tex && IsWord(tex->type, *tex->v) && textures.count(tex->v->word) && WordIs(blend, k_blend);
+}
+
+// One node of a World Tour-era zone's node array (wt_particles.fix_node): a light housing's flat cone made soft-edged;
+// a particle's material lit by none, GH Metallica's smoke burning half as much, the smoke's alpha halved. nullopt when
+// unchanged (a smoke's burn value and colour count as changed, as the Python's).
+std::optional<std::vector<qb::Comp>> FixNode(const std::vector<qb::Comp>& fields, bool ghm) {
+  static const uint32_t k_gameobject = gh::Key("gameobject"), k_particleobject = gh::Key("particleobject"),
+                        k_type = gh::Key("type"), k_volumetype = gh::Key("lightvolumetype"),
+                        k_volume2d = gh::Key("volume2d"), k_softedge = gh::Key("volume2dsoftedge"),
+                        k_burnvalue = gh::Key("burnvalue"), k_color = gh::Key("color");
+  static const std::set<uint32_t> housings = {gh::Key("GO_LightHousing01"), gh::Key("GO_LightHousing02"),
+                                              gh::Key("GO_LightHousing02_Small01"),
+                                              gh::Key("GO_LightHousing02_SmallFlare01")};
+  const qb::Comp* cls = LastComp(fields, kKeyClass);
+  std::vector<qb::Comp> out;
+  bool changed = false;
+  if (WordIs(cls, k_gameobject)) {
+    const qb::Comp* type = LastComp(fields, k_type);
+    if (!type || !IsWord(type->type, *type->v) || !housings.count(type->v->word)) return std::nullopt;
+    for (const qb::Comp& c : fields) {
+      qb::Comp o = c;
+      if (c.name == k_volumetype && WordIs(&c, k_volume2d)) {
+        o.v = WordValue(k_softedge);
+        changed = true;
+      }
+      out.push_back(std::move(o));
+    }
+    if (!changed) return std::nullopt;
+    return out;
+  }
+  if (!WordIs(cls, k_particleobject)) return std::nullopt;
+  const bool smoke = IsSmoke(fields);
+  for (const qb::Comp& c : fields) {
+    qb::Comp o = c;
+    if (c.name == kKeyQuickmaterial) {
+      if (ValuePtr q = FixMaterial(o)) {
+        o.v = q;
+        changed = true;
+      }
+      if (ghm && smoke && o.type == 0x0A) {
+        auto nv = std::make_shared<qb::Value>(*o.v);
+        for (qb::Comp& cc : nv->comps) {
+          if (cc.name != k_burnvalue || cc.type != 0x02) continue;
+          float f;
+          const uint32_t bits = cc.v->word;
+          std::memcpy(&f, &bits, 4);
+          const float g = float(double(f) * 0.5);
+          uint32_t gb;
+          std::memcpy(&gb, &g, 4);
+          cc.v = WordValue(gb);
+          changed = true;
+        }
+        o.v = nv;
+      }
+    }
+    if (c.name == k_color && c.type == 0x01 && smoke) {
+      const uint32_t cw = c.v->word;
+      const int a = std::max(1, std::min(255, int(std::nearbyint(double(cw & 0xFF) * 0.5))));
+      o.v = WordValue((cw & 0xFFFFFF00u) | uint32_t(a));
+      changed = true;
+    }
+    out.push_back(std::move(o));
+  }
+  if (!changed) return std::nullopt;
+  return out;
+}
+
+ValuePtr FixNqbWalk(uint8_t type, const ValuePtr& v, bool ghm, int& count) {
+  if (type == 0x0A) {
+    auto fixed = FixNode(v->comps, ghm);
+    if (fixed) ++count;
+    const std::vector<qb::Comp>& fields = fixed ? *fixed : v->comps;
+    auto out = std::make_shared<qb::Value>(*v);
+    out->comps.clear();
+    for (const qb::Comp& c : fields) out->comps.push_back({c.type, c.name, FixNqbWalk(c.type, c.v, ghm, count)});
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (auto& e : out->elems) e = FixNqbWalk(v->array_type, e, ghm, count);
+    return out;
+  }
+  return v;
+}
+
+// The light group None a real group, imported_none (ghm_fixes: in GH Metallica and GH Van Halen it lights only its own
+// group's geometry, in WoR everything). A quickmaterial's lightgroup none: GH Metallica's only when it burns, GH Van
+// Halen's always (ghm_fixes._material_group).
+ValuePtr MaterialGroup(const qb::Comp& q, bool ghm, int& count) {
+  static const uint32_t k_burn = gh::Key("burn"), k_imported_none = gh::Key("imported_none");
+  if (q.type != 0x0A || !q.v) return q.v;
+  if (ghm) {
+    bool burns = false;
+    for (const qb::Comp& c : q.v->comps) burns |= c.type == 0x0D && c.name == 0 && c.v->word == k_burn;
+    if (!burns) return q.v;
+  }
+  auto out = std::make_shared<qb::Value>(*q.v);
+  for (qb::Comp& c : out->comps) {
+    if (c.type == 0x0D && c.name == kKeyLightgroup && c.v->word == kKeyNone) {
+      c.v = WordValue(k_imported_none);
+      ++count;
+    }
+  }
+  return out;
+}
+
+ValuePtr NoneGroupWalk(uint8_t type, const ValuePtr& v, bool ghm, int& count) {
+  static const uint32_t k_imported_none = gh::Key("imported_none"), k_particleobject = gh::Key("particleobject");
+  static const std::set<uint32_t> classes = {gh::Key("levelgeometry"), gh::Key("LevelObject"), gh::Key("LevelLight")};
+  static const std::set<uint32_t> fields = {kKeyLightgroup, gh::Key("LightGroup2"), gh::Key("LightGroup3"),
+                                            gh::Key("LightGroup4")};
+  if (type == 0x0A) {
+    const qb::Comp* cls = FirstComp(v->comps, kKeyClass);
+    const bool word_cls = cls && IsWord(cls->type, *cls->v);
+    auto out = std::make_shared<qb::Value>(*v);
+    if (word_cls && classes.count(cls->v->word)) {
+      for (qb::Comp& c : out->comps) {
+        if (c.type == 0x0D && fields.count(c.name) && c.v->word == kKeyNone) {
+          c.v = WordValue(k_imported_none);
+          ++count;
+        }
+      }
+      return out;
+    }
+    if (word_cls && cls->v->word == k_particleobject) {
+      for (qb::Comp& c : out->comps) {
+        if (c.name == kKeyQuickmaterial) c.v = MaterialGroup(c, ghm, count);
+      }
+      return out;
+    }
+    for (qb::Comp& c : out->comps) c.v = NoneGroupWalk(c.type, c.v, ghm, count);
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (auto& e : out->elems) e = NoneGroupWalk(v->array_type, e, ghm, count);
+    return out;
+  }
+  return v;
+}
+
+// --- a particle definition copied into the zone (zone_extras.extras' fixes, in kFix* order) ---------------------------
+
+// A struct with every component named quickmaterial given `q`.
+ValuePtr WithQuickmaterial(const ValuePtr& v, const ValuePtr& q) {
+  auto out = std::make_shared<qb::Value>(*v);
+  for (qb::Comp& c : out->comps) {
+    if (c.name == kKeyQuickmaterial) c.v = q;
+  }
+  return out;
+}
+// The first quickmaterial that is a struct (ghm_fixes._quickmaterial).
+const qb::Comp* QuickMaterial(const ValuePtr& v) {
+  if (!v) return nullptr;
+  for (const qb::Comp& c : v->comps) {
+    if (c.name == kKeyQuickmaterial && c.type == 0x0A) return &c;
+  }
+  return nullptr;
+}
+
+// wt_particles.fix_definition: each quickmaterial lit without a lightgroup given none.
+ValuePtr FixDefinition(const ValuePtr& v) {
+  auto out = std::make_shared<qb::Value>(*v);
+  for (qb::Comp& c : out->comps) {
+    if (c.name != kKeyQuickmaterial) continue;
+    if (ValuePtr q = FixMaterial(c)) c.v = q;
+  }
+  return out;
+}
+// ghm_fixes.definition_group.
+ValuePtr DefinitionGroup(const ValuePtr& v, bool ghm) {
+  int count = 0;
+  auto out = std::make_shared<qb::Value>(*v);
+  for (qb::Comp& c : out->comps) {
+    if (c.name == kKeyQuickmaterial) c.v = MaterialGroup(c, ghm, count);
+  }
+  return out;
+}
+// ghm_fixes._with: the components named `key` replaced by `comp` (appended when none; removed when comp is null).
+std::vector<qb::Comp> WithComp(const std::vector<qb::Comp>& fields, uint32_t key, const qb::Comp* comp) {
+  std::vector<qb::Comp> out;
+  bool done = false;
+  for (const qb::Comp& f : fields) {
+    if (f.name == key) {
+      done = true;
+      if (comp) out.push_back(*comp);
+    } else {
+      out.push_back(f);
+    }
+  }
+  if (!done && comp) out.push_back(*comp);
+  return out;
+}
+// ghm_fixes.wor_look: WoR's namesake's colour, sizerange and burnvalue when both are additive with the same texture.
+// `wor` WoR's value when it is a struct, else null.
+ValuePtr WorLook(const ValuePtr& v, const ValuePtr& wor) {
+  static const uint32_t k_add = gh::Key("add"), k_color = gh::Key("color"), k_sizerange = gh::Key("sizerange"),
+                        k_burnvalue = gh::Key("burnvalue");
+  if (!wor) return v;
+  const qb::Comp* q = QuickMaterial(v);
+  const qb::Comp* wq = QuickMaterial(wor);
+  if (!q || !wq) return v;
+  if (!WordIs(FirstComp(q->v->comps, kKeyBlendmode), k_add) || !WordIs(FirstComp(wq->v->comps, kKeyBlendmode), k_add)) {
+    return v;
+  }
+  const qb::Comp* t = FirstComp(q->v->comps, kKeyDiffusetexture);
+  const qb::Comp* wt = FirstComp(wq->v->comps, kKeyDiffusetexture);
+  if (!t != !wt || (t && !SameValue(t->type, t->v, wt->type, wt->v))) return v;
+  std::vector<qb::Comp> fields = v->comps;
+  for (uint32_t key : {k_color, k_sizerange}) {
+    if (const qb::Comp* c = LastComp(wor->comps, key)) fields = WithComp(fields, key, c);
+  }
+  const ValuePtr q2 = StructValue(WithComp(q->v->comps, k_burnvalue, LastComp(wq->v->comps, k_burnvalue)));
+  for (qb::Comp& c : fields) {
+    if (c.name == kKeyQuickmaterial) c.v = q2;
+  }
+  return StructValue(std::move(fields));
+}
+// ghm_fixes.near_fade: WoR's namesake's fadeoutnearplane / fadeoutdistance (`wor_given`: it has one; `wor` its value
+// when a struct), or, without a namesake, 2 / 1 for an additive definition of 5 m or more.
+ValuePtr NearFade(const ValuePtr& v, bool wor_given, const ValuePtr& wor) {
+  static const uint32_t k_near = gh::Key("fadeoutnearplane"), k_dist = gh::Key("fadeoutdistance"),
+                        k_add = gh::Key("add"), k_sizerange = gh::Key("sizerange");
+  const qb::Comp* q = QuickMaterial(v);
+  if (!q) return v;
+  for (const qb::Comp& c : q->v->comps) {
+    if (c.name == k_near || c.name == k_dist) return v;
+  }
+  std::vector<qb::Comp> fade;
+  if (wor_given) {
+    const qb::Comp* wq = QuickMaterial(wor);
+    if (wq) {
+      for (const qb::Comp& c : wq->v->comps) {
+        if (c.name == k_near || c.name == k_dist) fade.push_back(c);
+      }
+    }
+    if (fade.size() != 2) return v;
+  } else {
+    bool additive = false;
+    for (const qb::Comp& c : q->v->comps) additive |= c.type == 0x0D && c.name == kKeyBlendmode && c.v->word == k_add;
+    double size = 0.0;
+    for (const qb::Comp& c : v->comps) {
+      if (c.name != k_sizerange || c.type != 0x0C || c.v->array_type != 5) continue;
+      double m = -INFINITY;
+      for (const auto& e : c.v->elems) {
+        if (e->words.size() >= 3) m = std::max({m, Bits(e->words[1]), Bits(e->words[2])});
+      }
+      size = c.v->elems.empty() ? 0.0 : m;
+      break;
+    }
+    if (!additive || size < 5.0) return v;
+    fade.push_back({0x02, k_near, WordValue(0x40000000)});  // 2.0
+    fade.push_back({0x02, k_dist, WordValue(0x3F800000)});  // 1.0
+  }
+  std::vector<qb::Comp> qc = q->v->comps;
+  qc.insert(qc.end(), fade.begin(), fade.end());
+  return WithQuickmaterial(v, StructValue(std::move(qc)));
+}
+// World Tour's object creation parameters in WoR's names (tree -> staticanimtree, AnimTargets ->
+// animnodeiddeclaration, composite_type=AnimPassGameObject added).
+ValuePtr Creation(const ValuePtr& v) {
+  static const uint32_t k_tree = gh::Key("tree"), k_targets = gh::Key("AnimTargets"),
+                        k_static = gh::Key("staticanimtree"), k_decl = gh::Key("animnodeiddeclaration"),
+                        k_ctype = gh::Key("composite_type"), k_pass = gh::Key("AnimPassGameObject");
+  auto out = std::make_shared<qb::Value>(*v);
+  bool has = false;
+  for (qb::Comp& c : out->comps) {
+    if (c.name == k_tree) c.name = k_static;
+    else if (c.name == k_targets) c.name = k_decl;
+    has |= c.name == k_ctype;
+  }
+  if (!has) out->comps.push_back({0x0D, k_ctype, WordValue(k_pass)});
+  return out;
+}
+
+// --- GH Metallica's encore (ghm_fixes: leave_out_transition_objects, band_clips) ---------------------------------------
+
+// A transition table's entry that plays an animation on a left-out object (Transition_PlayAnim, params.obj) runs
+// `noop` instead.
+ValuePtr LeaveOutWalk(uint8_t type, const ValuePtr& v, uint32_t object, uint32_t noop, int& count) {
+  static const uint32_t k_play = gh::Key("Transition_PlayAnim"), k_obj = gh::Key("obj");
+  if (type == 0x0A) {
+    const qb::Comp* scr = FirstComp(v->comps, kKeyScr);
+    const qb::Comp* params = FirstComp(v->comps, kKeyParams);
+    const qb::Comp* obj = params && params->type == 0x0A ? FirstComp(params->v->comps, k_obj) : nullptr;
+    auto out = std::make_shared<qb::Value>(*v);
+    if (WordIs(scr, k_play) && WordIs(obj, object)) {
+      ++count;
+      for (qb::Comp& c : out->comps) {
+        if (c.name == kKeyScr) c.v = WordValue(noop);
+      }
+      return out;
+    }
+    for (qb::Comp& c : out->comps) c.v = LeaveOutWalk(c.type, c.v, object, noop, count);
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (auto& e : out->elems) e = LeaveOutWalk(v->array_type, e, object, noop, count);
+    return out;
+  }
+  return v;
+}
+
+const char* const kRoles[] = {"guitarist", "bassist", "vocalist", "drummer"};
+
+// The clips of a zone's QB file: name -> [(role index, anim key)], in the order first met.
+using Clips = std::vector<std::pair<std::string, std::vector<std::pair<int, uint32_t>>>>;
+
+std::vector<std::pair<int, uint32_t>>* FindClip(Clips& clips, const std::string& name) {
+  for (auto& [n, members] : clips) {
+    if (n == name) return &members;
+  }
+  return nullptr;
+}
+
+// GH Metallica's old-format clip (anims = {guitarist = ...}): [(role, anim)] (ghm_fixes.old_clip).
+std::vector<std::pair<int, uint32_t>> OldClip(const QbGlobals& source, const char* name) {
+  std::vector<std::pair<int, uint32_t>> out;
+  ValuePtr v = source.FirstOfType(gh::Key(name), 0x0A);
+  if (!v) throw Failure(std::string("GH Metallica's ") + name + " not found");
+  const qb::Comp* anims = FirstComp(v->comps, gh::Key("anims"));
+  if (!anims || anims->type != 0x0A) throw Failure(std::string("GH Metallica's ") + name + " not understood");
+  for (int r = 0; r < 4; ++r) {
+    if (const qb::Comp* c = LastComp(anims->v->comps, gh::Key(kRoles[r]))) out.push_back({r, c->v->word});
+  }
+  return out;
+}
+
+// ghm_fixes._clip_steps: Band_PlayClip of GH Metallica's old clip and Meadowlands' Transition_PlaySimpleAnim steps
+// made clips of the zone's in WoR's format, called with imported_clip.
+ValuePtr ClipSteps(uint8_t type, const ValuePtr& v, const std::string& zone, Clips& clips, int& count,
+                   const QbGlobals& source) {
+  static const uint32_t k_band = gh::Key("Band_PlayClip"), k_simple = gh::Key("Transition_PlaySimpleAnim"),
+                        k_clip = gh::Key("clip"), k_imported = gh::Key("imported_clip"), k_anim = gh::Key("anim"),
+                        k_null = gh::Key("nullscript");
+  static const char* const old_clips[] = {"Song_Loading_Metallica", "Song_Loading_Metallica_Forum"};
+  if (type == 0x0A) {
+    const qb::Comp* scr = FirstComp(v->comps, kKeyScr);
+    const qb::Comp* params = FirstComp(v->comps, kKeyParams);
+    static const std::vector<qb::Comp> none;
+    const std::vector<qb::Comp>& pf = params && params->type == 0x0A ? params->v->comps : none;
+    if (WordIs(scr, k_band)) {
+      const qb::Comp* clip = FirstComp(pf, k_clip);
+      const char* src = nullptr;
+      for (const char* n : old_clips) {
+        if (WordIs(clip, gh::Key(n))) src = n;
+      }
+      if (src) {
+        // The Forum's: James hands his guitar to the guest the converter leaves out: the common clip's singer.
+        src = old_clips[0];
+        const std::string name = zone + "_imported_" + src;
+        if (!FindClip(clips, name)) clips.push_back({name, OldClip(source, src)});
+        ++count;
+        std::vector<qb::Comp> np;
+        for (const qb::Comp& c : pf) np.push_back(c.name == k_clip ? qb::Comp{c.type, c.name, WordValue(gh::Key(name))} : c);
+        np.push_back({0x0D, 0, WordValue(k_imported)});
+        const ValuePtr new_params = StructValue(std::move(np));
+        auto out = std::make_shared<qb::Value>(*v);
+        for (qb::Comp& c : out->comps) {
+          if (c.name == kKeyParams) c.v = new_params;
+        }
+        return out;
+      }
+    }
+    if (WordIs(scr, k_simple)) {
+      const qb::Comp* role = FirstComp(pf, kKeyName);
+      const qb::Comp* anim = FirstComp(pf, k_anim);
+      int r = -1;
+      for (int i = 0; i < 4; ++i) {
+        if (WordIs(role, gh::Key(kRoles[i]))) r = i;
+      }
+      if (r >= 0 && anim) {
+        const std::string name = zone + "_imported_Encore_Reactions";
+        ++count;
+        auto* members = FindClip(clips, name);
+        const bool first = !members;
+        if (first) {
+          clips.push_back({name, {}});
+          members = &clips.back().second;
+        }
+        members->push_back({r, anim->v->word});
+        auto out = std::make_shared<qb::Value>(*v);
+        if (first) {
+          const ValuePtr new_params =
+              StructValue({{0x0D, k_clip, WordValue(gh::Key(name))}, {0x0D, 0, WordValue(k_imported)}});
+          for (qb::Comp& c : out->comps) {
+            if (c.name == kKeyScr) c.v = WordValue(k_band);
+            if (c.name == kKeyParams) c.v = new_params;
+          }
+        } else {
+          for (qb::Comp& c : out->comps) {
+            if (c.name == kKeyScr) c.v = WordValue(k_null);
+          }
+        }
+        return out;
+      }
+    }
+    auto out = std::make_shared<qb::Value>(*v);
+    for (qb::Comp& c : out->comps) c.v = ClipSteps(c.type, c.v, zone, clips, count, source);
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (auto& e : out->elems) e = ClipSteps(v->array_type, e, zone, clips, count, source);
+    return out;
+  }
+  return v;
+}
+
+// A clip in WoR's format (ghm_fixes.clip_struct): each member from its own start node, the hands following the
+// animation.
+ValuePtr ClipStruct(const std::vector<std::pair<int, uint32_t>>& members,
+                    const std::function<int(uint32_t)>& frames_of) {
+  std::string chars;
+  for (const auto& [r, anim] : members) {
+    if (!chars.empty()) chars += ",";
+    const std::string role = kRoles[r];
+    chars += "{name=" + role + ",startnode=\"" + role + "_start\",anim=#" + Hex8(anim) +
+             ",startframe=0,endframe=" + std::to_string(frames_of(anim)) +
+             ",timefactor=1,ik_targetl=slave,ik_targetr=slave,strum=false,fret=false,chord=false}";
+  }
+  return qb::ParseStructText("{CharFlags=[n:NSBSafe],characters=[t:" + chars + "],Commands=[x00:]}");
+}
+
+// The zone's QB file with GH Metallica's band clips in WoR's format (ghm_fixes.band_clips); the clips, none when the
+// file has no such step.
+Clips BandClips(Bytes& d, uint32_t file_key, const std::string& zone, const QbGlobals& source,
+                const std::function<int(uint32_t)>& frames_of) {
+  std::vector<OutItem> items = ReadQbItems(d, file_key);
+  Clips clips;
+  int count = 0;
+  for (OutItem& it : items) {
+    if (it.type != 0x07) it.value = ClipSteps(it.type, it.value, zone, clips, count, source);
+  }
+  if (!count) return {};
+  for (const auto& [name, members] : clips) {
+    OutItem o;
+    o.key = gh::Key(name);
+    o.type = 0x0A;
+    o.value = ClipStruct(members, frames_of);
+    items.push_back(std::move(o));
+  }
+  d = QbFile(file_key, items);
+  return clips;
+}
+
+// --- a zone's other name (rename_zone.rename: GH Van Halen's Berlin is z_paris, as Band Hero's Paris) -----------------
+
+ValuePtr MapValue(uint8_t type, const ValuePtr& v, const std::unordered_map<uint32_t, uint32_t>& m) {
+  auto get = [&](uint32_t k) {
+    auto it = m.find(k);
+    return it == m.end() ? k : it->second;
+  };
+  if ((type == 0x0D || type == 0x1A) && !v->ref) {
+    auto it = m.find(v->word);
+    return it == m.end() ? v : WordValue(it->second);
+  }
+  if (type == 0x0A || (v->ref && type != 0x0C)) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (qb::Comp& c : out->comps) {
+      c.name = get(c.name);
+      c.v = MapValue(c.type, c.v, m);
+    }
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (auto& e : out->elems) e = MapValue(v->array_type, e, m);
+    return out;
+  }
+  return v;
+}
+
+// Every key of the map in the zone's entries (their full, name, parent and w3: the zone's asset context), its QB and
+// NQB files (items, names and references in their values, name tokens and struct literals in their scripts; written
+// again item by item) and the aligned words of its other files.
+void RenameZone(std::vector<Entry>& out, std::span<const KeyPair> pairs) {
+  std::unordered_map<uint32_t, uint32_t> m;
+  for (const KeyPair& p : pairs) m[p.from] = p.to;
+  auto get = [&](uint32_t k) {
+    auto it = m.find(k);
+    return it == m.end() ? k : it->second;
+  };
+  const std::function<std::optional<uint32_t>(uint32_t)> map = [&](uint32_t k) -> std::optional<uint32_t> {
+    auto it = m.find(k);
+    if (it == m.end()) return std::nullopt;
+    return it->second;
+  };
+  const uint32_t kQb = gh::Key(".qb"), kNqb = gh::Key(".nqb");
+  for (Entry& e : out) {
+    if (e.kind == kQb || e.kind == kNqb) {
+      std::vector<OutItem> items = ReadQbItems(e.data, e.full);
+      for (OutItem& it : items) {
+        it.key = get(it.key);
+        if (it.type == 0x07) {
+          qb::MapScriptKeys(it.body, map);
+        } else {
+          it.value = MapValue(it.type, it.value, m);
+        }
+      }
+      e.data = QbFile(get(e.full), items);
+    } else {
+      for (size_t a = 0; a + 3 < e.data.size(); a += 4) {
+        auto it = m.find(gh::BE32(e.data, a));
+        if (it != m.end()) PW(e.data, a, it->second);
+      }
+    }
+    e.full = get(e.full);
+    e.name = get(e.name);
+    e.parent = get(e.parent);
+    e.w3 = get(e.w3);
+  }
+}
+
+// --- WoR's crowd sounds (ghm_fixes.wor_crowd_sounds) -------------------------------------------------------------------
+
+// heap_zones (31 MB + 900 KB, and the 4 MiB the game adds: ghwor_zone_heap_extra_mb) less the 50 KB
+// memory_create_zone_maps keeps free and 512 KB of margin: a zone pak past it crashed the boot (local_docs/110 "The zone
+// slot"); the game leaves out a pak that does not fit.
+constexpr size_t kZonePakMax = 31 * 1024 * 1024 + 900 * 1024 + 4 * 1024 * 1024 - 50 * 1024 - 512 * 1024;
+
+// The WoR set a zone's size picks (as audio_crowd_setup_based_on_zone names its events), or null.
+const CrowdSet* CrowdSetFor(const std::string& size) {
+  auto find = [](const char* name) -> const CrowdSet* {
+    for (const CrowdSet& c : k_crowd_sets) {
+      if (std::strcmp(c.size, name) == 0) return &c;
+    }
+    return nullptr;
+  };
+  if (size.empty()) return find("Medium_EXT");
+  if (const CrowdSet* c = find(size.c_str())) return c;
+  if (size == "Large_INT" || size == "Small_EXT") return nullptr;
+  return find("Medium_INT");
+}
+
 // --- one venue (gh5_zone_to_wor.convert) ------------------------------------------------------------------------------
 
+std::vector<Entry> ReadSourcePak(const SourceFiles& files, const std::string& path) {
+  auto raw = files.Read(path);
+  if (!raw) throw Failure(path + " not found in " + files.Describe());
+  return ReadPak(gh::Inflate(*raw));
+}
+
+std::vector<Entry> ReadFilePak(const std::filesystem::path& path, bool last_data = true) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) throw Failure("WoR's " + path.filename().string() + " not found");
+  const Bytes raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  return ReadPak(gh::Inflate(raw), last_data);
+}
+
 // What every venue of a game shares: the source's globals and global.pak's skeletons and particle textures, WoR's
-// z_in_game (its LUTs), the skins WoR has its own copy of.
+// z_in_game (its LUTs), the skins WoR has its own copy of; for GH Metallica its band's animations and mic chain.
 struct Shared {
   QbGlobals source;
   std::unique_ptr<QbGlobals> wor;  // read when a recipe takes one of WoR's globals
   std::unordered_map<uint32_t, Entry> source_skeletons, source_images;  // by name key
   std::vector<Entry> wor_in_game, source_in_game;
   std::unordered_map<uint32_t, std::string> shared_luts;  // LUTs WoR's z_in_game has: key -> path
-  // WoR's copy of a skin, and its texture dictionary when WoR's zone has it (the skin's parent entry).
+  // WoR's copy of a skin, and its texture dictionary when WoR's zone has it (the skin's parent entry), by the key the
+  // recipe names (the skin's own full path's, or WoR's ped put in its place).
   std::unordered_map<uint32_t, std::pair<Bytes, std::optional<Bytes>>> wor_skins;
+  // GH Metallica's perm_anims_in_game (its band's clips loaded at its boot), by full path key; the mic chain's bind
+  // rotations and the shift from its band's skeleton to WoR's (ghm_fixes: mic_tracks, encore_mic_shift).
+  std::unordered_map<uint32_t, Entry> perm_anims;
+  venue_wt::MicRotations mic_rotations;
+  venue_wt::MicShift mic_shift;
+  // WoR's zones the crowd's sounds come from (ghm_fixes.wor_crowd_sounds), read the first time one is needed, each
+  // entry with its own file.
+  std::filesystem::path wor_zones;
+  mutable std::map<std::string, std::vector<Entry>> crowd_zones;
+  const std::vector<Entry>& CrowdZone(const std::string& file) const {
+    auto it = crowd_zones.find(file);
+    if (it == crowd_zones.end()) it = crowd_zones.emplace(file, ReadFilePak(wor_zones / file, false)).first;
+    return it->second;
+  }
 };
 
 void Insert(std::vector<Entry>& out, size_t at, Entry e) { out.insert(out.begin() + ptrdiff_t(at), std::move(e)); }
@@ -1299,21 +2197,77 @@ size_t AfterLastOf(const std::vector<Entry>& out, uint32_t kind) {
 
 struct VenueOut {
   Bytes pak;
+  std::string zone;  // its name in WoR (the source's, or rename_zone's)
   std::string tone_map;
+  bool encore_stage = false;  // encore=1: a stage the encore changes (HasEncoreStage)
+  bool encore_post2 = false;  // encore_flag=LS_ENCORE_POST2 (NamesPost2)
   std::vector<std::string> notes;  // the log
 };
 
+bool HasWord(const std::vector<Entry>& es, uint32_t kind, uint32_t k) {
+  const uint8_t word[4] = {uint8_t(k >> 24), uint8_t(k >> 16), uint8_t(k >> 8), uint8_t(k)};
+  for (const Entry& e : es) {
+    if (e.kind == kind && std::search(e.data.begin(), e.data.end(), word, word + 4) != e.data.end()) return true;
+  }
+  return false;
+}
+
+// Whether the encore changes the zone's stage: one of its .nqb files names a LevelObject flag of the encore
+// (LS_ENCORE_PRE / POST / POST2, as words anywhere in the file, as ghm_fixes.has_encore_stage). The game lists such a
+// venue twice in its venue menu, normal and encore (src/imported_scripts.cpp, local_docs/110); Band Hero's Award Show,
+// Easter Island and Paris have none.
+bool HasEncoreStage(const std::vector<Entry>& es) {
+  const uint32_t kNqb = gh::Key(".nqb");
+  for (const char* flag : {"LS_ENCORE_PRE", "LS_ENCORE_POST", "LS_ENCORE_POST2"}) {
+    if (HasWord(es, kNqb, gh::Key(flag))) return true;
+  }
+  return false;
+}
+
+// Whether the encore's stage is GH Metallica's LS_ENCORE_POST2 (Tushino's orchestra: one of its .nqb files names the
+// flag, ghm_fixes.encore_flag): encore_flag= in the definitions, the flag the game makes for it (local_docs/110).
+bool NamesPost2(const std::vector<Entry>& es) { return HasWord(es, gh::Key(".nqb"), gh::Key("LS_ENCORE_POST2")); }
+
+void ReplaceAll(std::string& s, const std::string& from, const std::string& to) {
+  if (from.empty()) return;
+  for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
+}
+
+// A statement as qb::Source writes it in a script's text (its line, without the indentation), so a plain search finds
+// it where the Python's regular expression did.
+std::string StatementText(const std::string& statement) {
+  auto body = Compile("\n" + statement + "\nendscript");
+  if (!body) throw Failure("a statement not compiled: " + statement);
+  std::string t = Source(*body);
+  const size_t a = t.find_first_not_of(" \t\r\n");
+  const size_t b = t.rfind("endscript");
+  if (a == std::string::npos || b == std::string::npos || b <= a) throw Failure("a statement not read: " + statement);
+  t = t.substr(a, b - a);
+  while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back()))) t.pop_back();
+  return t;
+}
+
 VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span src, const Shared& sh) {
   VenueOut result;
+  const bool ghm = game_id == "ghm", wt = ghm || game_id == "ghvh";
   const std::string zone = rc.zone, zl = Lower(zone);
   const std::vector<Entry> es = ReadPak(src);
   const uint32_t kQb = gh::Key(".qb"), kNqb = gh::Key(".nqb"), kScn = gh::Key(".scn"), kSkin = gh::Key(".skin"),
-                 kHkc = gh::Key(".hkc");
+                 kHkc = gh::Key(".hkc"), kSka = gh::Key(".ska"), kWav = gh::Key(".wav"), kSnp = gh::Key(".snp");
+  // Each file by its full path's key (the Python's `data`: a path that comes twice, its last copy).
+  std::unordered_map<uint32_t, const Bytes*> data;
+  for (const Entry& e : es) data[e.full] = &e.data;
+  // GH Van Halen's and GH Metallica's crowd peds: WoR's own in their place (wt_scene.wor_peds).
+  std::unordered_map<uint32_t, uint32_t> substitutes;
+  for (const WorSkin& s : rc.wor_skins) {
+    if (s.wor_full) substitutes[s.full] = s.wor_full;
+  }
   // A skin whose copy is WoR's takes WoR's texture dictionary too (the parent entry, re-exported with it).
   std::unordered_map<uint32_t, const Bytes*> replaced_tex;
   for (const Entry& e : es) {
     if (e.kind != kSkin) continue;
-    auto it = sh.wor_skins.find(e.full);
+    auto sub = substitutes.find(e.full);
+    auto it = sh.wor_skins.find(sub == substitutes.end() ? e.full : sub->second);
     if (it != sh.wor_skins.end() && it->second.second) replaced_tex[e.parent] = &*it->second.second;
   }
   // The zone's own globals (its .qb and .nqb files), for the lights.
@@ -1324,30 +2278,130 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
   std::unordered_map<uint32_t, uint32_t> fx;
   for (const char* name : rc.fx) fx[gh::Key(name)] = gh::Key(std::string(name) + "_" + game_id);
   const uint32_t snp_qb = gh::Key("zones\\" + zl + "\\" + zl + "_snp.qb");
+  const std::set<uint32_t> leave(rc.leave_out.begin(), rc.leave_out.end());
+  // The Forum's encore guest, Zach Harmon, left out (GH Metallica; his Create read a null pointer in WoR): his
+  // SafeCreate names a node no zone has, and the transition entry that plays his animation runs the zone's empty
+  // z_forum_Encore_Setup.
+  std::string guest_line, nobody_line;
+  if (ghm) {
+    guest_line = StatementText("SafeCreate struct{nodename=z_Forum_TRG_Zach}");
+    nobody_line = StatementText("SafeCreate struct{nodename=z_Forum_TRG_Left}");
+  }
+  const uint32_t k_guest = gh::Key("z_Forum_TRG_Zach"), k_noop = gh::Key("z_forum_Encore_Setup");
+  // An animation's length in frames: the zone's, else GH Metallica's perm_anims_in_game's.
+  const std::function<int(uint32_t)> frames_of = [&](uint32_t a) {
+    if (auto it = data.find(a); it != data.end()) return venue_wt::SkaFrames(*it->second);
+    if (auto it = sh.perm_anims.find(a); it != sh.perm_anims.end()) return venue_wt::SkaFrames(it->second.data);
+    return 0;
+  };
   std::vector<Entry> out;
-  int scenes = 0, own_skins = 0, skins = 0, rewritten = 0, luts_renamed = 0;
+  int scenes = 0, wt_scenes = 0, own_skins = 0, peds = 0, wt_skins = 0, skins = 0, rewritten = 0, luts_renamed = 0,
+      sounds_left = 0, files_left = 0, cameras = 0, nodes = 0, groups = 0, mic_tracks = 0, guest_steps = 0;
   std::vector<std::string> left;
+  std::string size_name;
+  bool sized = false;
+  std::vector<uint32_t> clip_anims;  // the band's encore clips' animations (ghm_fixes.band_clips), in order
+  std::unordered_map<uint32_t, std::set<int>> clip_roles;  // each one's roles
+  std::vector<std::string> clip_names;
   for (const Entry& e0 : es) {
+    // GH Van Halen's and GH Metallica's zones carry crowd sounds in World Tour's raw XMA under WoR's names (a song
+    // crashed when one played): left out, WoR's own play.
+    if (wt && e0.kind == kWav) {
+      ++sounds_left;
+      continue;
+    }
+    if (leave.count(e0.full)) {  // GH Metallica's tutorial screens and The Forum's guest
+      ++files_left;
+      continue;
+    }
     if (e0.full == snp_qb) continue;  // WoR's lightshow reads only the baked .snp
     Entry e = e0;
     if (e.kind == kScn) {
-      e.data = ConvertScene(e.data);
-      ++scenes;
+      if (venue_wt::IsWtScene(e.data)) {
+        e.data = venue_wt::WtSceneToWor(e.data);
+        ++wt_scenes;
+      } else {
+        e.data = ConvertScene(e.data);
+        ++scenes;
+      }
     } else if (e.kind == kSkin) {
+      auto sub = substitutes.find(e.full);
       auto it = sh.wor_skins.find(e.full);
-      if (it != sh.wor_skins.end()) {
+      if (sub != substitutes.end()) {
+        auto ped = sh.wor_skins.find(sub->second);
+        if (ped == sh.wor_skins.end()) throw Failure("WoR's ped " + Hex8(sub->second) + " not found");
+        e.data = ped->second.first;
+        ++peds;
+      } else if (it != sh.wor_skins.end()) {
         e.data = it->second.first;
         ++own_skins;
+      } else if (ghm && venue_wt::IsWtSkin(e.data)) {
+        e.data = venue_wt::WtZoneSkinToWor(e.data);  // GH Metallica's encore props
+        ++wt_skins;
       } else {
         e.data = gh::Gh5SkinToWor(e.data);
         ++skins;
       }
+    } else if (e.kind == kSka && ghm) {
+      // The zone's own band animations (Meadowlands' reactions): the mic chain's bind tracks, so the hand IK targets
+      // stay where the hands are.
+      if (e.data.size() >= 0x2E && W(e.data, 8) == 0x19A && gh::BE16(e.data, 0x2C) == 128) {
+        if (auto fixed = venue_wt::MicTracks(e.data, sh.mic_rotations)) {
+          e.data = std::move(*fixed);
+          ++mic_tracks;
+        }
+      }
     } else if (e.kind == kHkc) {
       e.data = {0xAD, 0xDE, 0xAD, 0xDE};
     } else if (e.kind == kQb) {
-      if (auto fixed = FixVenueSize(e.data, e.full, zone)) e.data = std::move(*fixed);
+      // GH Van Halen's Solo_Guitar_Neck camera placed as WoR's.
+      if (wt && FixCameras(e.data, e.full)) ++cameras;
+      if (auto fixed = FixVenueSize(e.data, e.full, zone, game_id)) {
+        e.data = std::move(fixed->first);
+        if (!sized) size_name = fixed->second;
+        sized = true;
+      }
       rewritten += RewriteScripts(
-          e.data, e.full, [&](const std::string& t) { return FxText(GodrayText(t), fx); }, left);
+          e.data, e.full,
+          [&](const std::string& t) {
+            std::string s = FxText(GodrayText(t), fx);
+            if (ghm) ReplaceAll(s, guest_line, nobody_line);
+            return s;
+          },
+          left);
+      if (ghm) {
+        RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
+          const int before = count;
+          ValuePtr r = LeaveOutWalk(type, v, k_guest, k_noop, count);
+          guest_steps += count - before;
+          return r;
+        });
+        // The band's encore clips in WoR's format, the hands following the animation.
+        const Clips clips = BandClips(e.data, e.full, zl, sh.source, frames_of);
+        for (const auto& [name, members] : clips) {
+          clip_names.push_back(name);
+          std::vector<uint32_t> fresh;
+          for (const auto& [r, a] : members) {
+            if (std::find(clip_anims.begin(), clip_anims.end(), a) == clip_anims.end()) fresh.push_back(a);
+          }
+          clip_anims.insert(clip_anims.end(), fresh.begin(), fresh.end());
+          for (const auto& [r, a] : members) clip_roles[a].insert(r);
+        }
+      }
+    } else if (e.kind == kNqb && wt) {
+      // The particle nodes read as in their game, then the light group None a real group.
+      RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
+        const int before = count;
+        ValuePtr r = FixNqbWalk(type, v, ghm, count);
+        nodes += count - before;
+        return r;
+      });
+      RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
+        const int before = count;
+        ValuePtr r = NoneGroupWalk(type, v, ghm, count);
+        groups += count - before;
+        return r;
+      });
     } else if (e.kind == kTex && replaced_tex.count(e.full)) {
       e.data = *replaced_tex.at(e.full);
     } else if (e.kind == kTex) {
@@ -1372,6 +2426,50 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       result.tone_map = rc.tone_map;
     } else {
       result.notes.push_back(std::string("its LUT not found: ") + rc.tone_map);
+    }
+  }
+  // GH Metallica's band encore anims on WoR's skeletons: the guitarist's, bassist's and vocalist's get the mic chain's
+  // tracks when they have none and GH Metallica's band's lengths (ghm_fixes.encore_mic_shift); the drummer's are left
+  // as they are (World Tour's drummer layout).
+  int shifted = 0, given_tracks = 0, drummer_left = 0;
+  auto encore_band_anim = [&](uint32_t a, Bytes d) -> Bytes {
+    auto it = clip_roles.find(a);
+    if (it == clip_roles.end() || it->second.empty()) return d;
+    for (int r : it->second) {
+      if (r > 2) {
+        ++drummer_left;
+        return d;
+      }
+    }
+    bool tracks = false;
+    auto got = venue_wt::EncoreMicShift(d, sh.mic_rotations, sh.mic_shift, &tracks);
+    if (!got) return d;
+    ++shifted;
+    given_tracks += tracks ? 1 : 0;
+    return std::move(*got);
+  };
+  for (Entry& o : out) {
+    if (o.kind == kSka && clip_roles.count(o.name)) o.data = encore_band_anim(o.name, std::move(o.data));
+  }
+  // The band clips' animations the zone lacks (GH Metallica's GSB_*_Metallica_NoTempo_01_short, in its
+  // perm_anims_in_game), before the zone's .qb files (each inserted at the same place: the last first).
+  if (!clip_anims.empty()) {
+    const size_t at = FirstOf(out, kQb);
+    for (uint32_t a : clip_anims) {
+      if (data.count(a)) continue;
+      auto pe = sh.perm_anims.find(a);
+      if (pe == sh.perm_anims.end()) {
+        result.notes.push_back("a band clip animation not found: " + Hex8(a));
+        continue;
+      }
+      Entry s;
+      s.kind = kSka;
+      s.full = pe->second.full;
+      s.name = pe->second.name;
+      s.flags = pe->second.flags;
+      s.w3 = w3;
+      s.data = encore_band_anim(a, pe->second.data);
+      Insert(out, at, std::move(s));
     }
   }
   // The skeletons its objects name and WoR's global.pak lacks, then the particle textures, before its .qb files (each
@@ -1439,14 +2537,23 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         continue;
       }
       it.type = g->TypeOf(x.source_key);
-      it.value = g->Value(x.source_key);
-      if (x.zone_context) {
-        auto copy = std::make_shared<qb::Value>(*it.value);
-        auto ctx = std::make_shared<qb::Value>();
-        ctx->word = gh::Key(zl);
-        copy->comps.push_back({0x0D, k_ctx, ctx});
-        it.value = copy;
+      ValuePtr v = g->Value(x.source_key);
+      // WoR's namesake (wor_look's and near_fade's): its value when a struct.
+      ValuePtr wor;
+      if (x.wor_key && sh.wor && sh.wor->Has(x.wor_key) && sh.wor->TypeOf(x.wor_key) == 0x0A) {
+        wor = sh.wor->Value(x.wor_key);
       }
+      if (x.fixes & kFixDefinition) v = FixDefinition(v);
+      if (x.fixes & kFixGroup) v = DefinitionGroup(v, ghm);
+      if (x.fixes & kFixWorLook) v = WorLook(v, wor);
+      if (x.fixes & kFixNearFade) v = NearFade(v, x.wor_key != 0, wor);
+      if (x.fixes & kFixCreation) v = Creation(v);
+      if (x.fixes & kFixContext) {
+        auto copy = std::make_shared<qb::Value>(*v);
+        copy->comps.push_back({0x0D, k_ctx, WordValue(gh::Key(zl))});
+        v = copy;
+      }
+      it.value = v;
     }
     items.push_back(std::move(it));
   }
@@ -1460,9 +2567,9 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
     Insert(out, AfterLastOf(out, kQb), std::move(q));
   }
   // The lighting snapshots baked for WoR, after the .qb files as in WoR's zones.
-  if (auto snp = BakeSnp(zq, zone)) {
+  if (auto snp = BakeSnp(zq, zone, wt)) {
     Entry s;
-    s.kind = gh::Key(".snp");
+    s.kind = kSnp;
     s.full = gh::Key("zones\\" + zl + "\\" + zl + "_snp.snp");
     s.name = gh::Key(zl + "_snp");
     s.w3 = w3;
@@ -1471,27 +2578,74 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
   } else {
     result.notes.push_back("no lighting snapshots");
   }
+  // GH Van Halen's Berlin is z_paris, as Band Hero's Paris: renamed (rename_zone.rename).
+  result.zone = zone;
+  if (rc.out_zone) {
+    RenameZone(out, rc.rename);
+    result.zone = rc.out_zone;
+    result.notes.push_back(zone + " renamed " + rc.out_zone);
+  }
   result.pak = WritePak(out);
-  char line[256];
+  // WoR's crowd sounds of the zone's size (ghm_fixes.wor_crowd_sounds): applause, claps and swells the World Tour games'
+  // zones carry in their own format. Left out when the zone would not fit the game's zone slot.
+  std::string crowd_note;
+  const std::string stem = Lower(result.zone);
+  if (wt && stem != "z_studio2" && stem != "z_soundcheck2") {
+    if (const CrowdSet* set = CrowdSetFor(size_name)) {
+      std::vector<Entry> sounds;
+      size_t next = 0;
+      for (const Entry& w : sh.CrowdZone(set->wor_zone_file)) {
+        if (next == set->sounds.size()) break;
+        if (w.kind != kWav || w.name != set->sounds[next].wor_name) continue;
+        Entry s = w;
+        if (const uint32_t k = set->sounds[next].out_key) s.full = s.name = k;
+        s.w3 = out.empty() ? 0 : out[0].w3;
+        sounds.push_back(std::move(s));
+        ++next;
+      }
+      if (next != set->sounds.size()) throw Failure(std::string("WoR's crowd sounds not found in ") + set->wor_zone_file);
+      std::vector<Entry> with = out;
+      size_t at = 0;
+      for (size_t i = 0; i < with.size(); ++i) {
+        if (with[i].kind == kQb || with[i].kind == kSnp) at = i + 1;
+      }
+      with.insert(with.begin() + ptrdiff_t(at), sounds.begin(), sounds.end());
+      Bytes p = WritePak(with);
+      const std::string size_text = size_name.empty() ? "no size: Medium_EXT" : size_name;
+      if (gh::Align(p.size(), 4096) <= kZonePakMax) {
+        result.pak = std::move(p);
+        out = std::move(with);
+        crowd_note = "WoR's crowd sounds added (" + size_text + "): " + std::to_string(sounds.size());
+      } else {
+        crowd_note = "WoR's crowd sounds left out (" + size_text + "): over the zone slot";
+      }
+    }
+  }
+  result.encore_stage = HasEncoreStage(out);
+  result.encore_post2 = NamesPost2(out);
+  char line[512];
   std::snprintf(line, sizeof line,
-                "%d scenes, %d skins (%d WoR's own), %d scripts rewritten, %d LUTs renamed, %zu globals added",
-                scenes, skins + own_skins, own_skins, rewritten, luts_renamed, items.size());
+                "%d scenes (%d World Tour's), %d skins (%d WoR's own, %d WoR's peds, %d World Tour props), %d scripts "
+                "rewritten, %d LUTs renamed, %zu globals added",
+                scenes + wt_scenes, wt_scenes, skins + own_skins + peds + wt_skins, own_skins, peds, wt_skins, rewritten,
+                luts_renamed, items.size());
   result.notes.insert(result.notes.begin(), line);
+  if (wt) {
+    std::snprintf(line, sizeof line,
+                  "World Tour: %d sounds and %d files left out, %d cameras placed, %d particle nodes, %d light groups",
+                  sounds_left, files_left, cameras, nodes, groups);
+    result.notes.push_back(line);
+  }
+  if (ghm) {
+    std::snprintf(line, sizeof line,
+                  "GH Metallica: %d anims given the mic chain's tracks, %zu encore clips (%zu anims; %d shifted, %d "
+                  "given tracks first, %d drummer's left), %d guest steps made empty",
+                  mic_tracks, clip_names.size(), clip_anims.size(), shifted, given_tracks, drummer_left, guest_steps);
+    result.notes.push_back(line);
+  }
+  if (!crowd_note.empty()) result.notes.push_back(crowd_note);
   for (const std::string& l : left) result.notes.push_back("a script left as it is: " + l);
   return result;
-}
-
-std::vector<Entry> ReadSourcePak(const SourceFiles& files, const std::string& path) {
-  auto raw = files.Read(path);
-  if (!raw) throw Failure(path + " not found in " + files.Describe());
-  return ReadPak(gh::Inflate(*raw));
-}
-
-std::vector<Entry> ReadFilePak(const std::filesystem::path& path) {
-  std::ifstream f(path, std::ios::binary);
-  if (!f) throw Failure("WoR's " + path.filename().string() + " not found");
-  const Bytes raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-  return ReadPak(gh::Inflate(raw));
 }
 
 }  // namespace
@@ -1503,46 +2657,95 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
                   const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
   const std::span<const VenueRecipe> recipes = Recipes(game);
   if (recipes.empty()) return;
-  const std::string game_id = game == SourceGame::kBh ? "bh" : "gh5";
+  const bool ghm = game == SourceGame::kGhm, wt = ghm || game == SourceGame::kGhvh;
+  const std::string game_id = game == SourceGame::kBh ? "bh" : ghm ? "ghm" : wt ? "ghvh" : "gh5";
   const std::filesystem::path wor_zones = wor_data / "compressed" / "ZONES";
   const int total = int(recipes.size());
   if (progress) progress(0, total);
   Shared sh;
+  sh.wor_zones = wor_zones;
   {
     auto index = files.Read("DATA/compressed/PAK/qb.pak.xen");
     auto pab = files.Read("DATA/compressed/PAK/qb.pab.xen");
     if (!index || !pab) throw Failure("qb.pak / qb.pab not found in " + files.Describe());
     sh.source = ReadQbPab(gh::Inflate(*index), gh::Inflate(*pab));
   }
+  // WoR's own globals: the ones a recipe takes, and the namesakes wor_look and near_fade read.
+  bool need_wor = false, need_source_lut = false;
   for (const VenueRecipe& rc : recipes) {
+    need_source_lut |= rc.tone_map != nullptr;
     for (const VenueExtra& x : rc.extras) {
-      if (x.from == 'T' && !sh.wor) {
-        std::ifstream fi(wor_data / "compressed" / "PAK" / "qb.pak.xen", std::ios::binary);
-        std::ifstream fp(wor_data / "compressed" / "PAK" / "qb.pab.xen", std::ios::binary);
-        const Bytes i((std::istreambuf_iterator<char>(fi)), std::istreambuf_iterator<char>());
-        const Bytes p((std::istreambuf_iterator<char>(fp)), std::istreambuf_iterator<char>());
-        sh.wor = std::make_unique<QbGlobals>(ReadQbPab(gh::Inflate(i), gh::Inflate(p)));
-      }
+      need_wor |= x.from == 'T' || (x.wor_key && (x.fixes & (kFixWorLook | kFixNearFade)));
     }
   }
-  const uint32_t kSke = gh::Key(".ske"), kImg = gh::Key(".img");
-  for (Entry& e : ReadSourcePak(files, "DATA/compressed/ZONES/global.pak.xen")) {
+  if (need_wor) {
+    std::ifstream fi(wor_data / "compressed" / "PAK" / "qb.pak.xen", std::ios::binary);
+    std::ifstream fp(wor_data / "compressed" / "PAK" / "qb.pab.xen", std::ios::binary);
+    const Bytes i((std::istreambuf_iterator<char>(fi)), std::istreambuf_iterator<char>());
+    const Bytes p((std::istreambuf_iterator<char>(fp)), std::istreambuf_iterator<char>());
+    if (i.empty() || p.empty()) throw Failure("WoR's qb.pak / qb.pab not found");
+    sh.wor = std::make_unique<QbGlobals>(ReadQbPab(gh::Inflate(i), gh::Inflate(p)));
+  }
+  // The source's global zone: one pak in GH5 and Band Hero, an index and its .pab in the World Tour-era games.
+  const uint32_t kSke = gh::Key(".ske"), kImg = gh::Key(".img"), kSka = gh::Key(".ska");
+  std::vector<Entry> global;
+  if (wt && files.Exists("DATA/COMPRESSED/ZONES/global.pab.xen")) {
+    auto index = files.Read("DATA/COMPRESSED/ZONES/global.pak.xen");
+    auto pab = files.Read("DATA/COMPRESSED/ZONES/global.pab.xen");
+    if (!index || !pab) throw Failure("global.pak / global.pab not found in " + files.Describe());
+    global = ReadSplitPak(gh::Inflate(*index), gh::Inflate(*pab));
+  } else {
+    global = ReadSourcePak(files, "DATA/compressed/ZONES/global.pak.xen");
+  }
+  for (Entry& e : global) {
     if (e.kind == kSke) sh.source_skeletons[e.name] = e;
     if (e.kind == kImg) sh.source_images[e.name] = e;
   }
-  sh.source_in_game = ReadSourcePak(files, "DATA/compressed/ZONES/z_in_game.pak.xen");
+  global.clear();
+  if (need_source_lut) sh.source_in_game = ReadSourcePak(files, "DATA/compressed/ZONES/z_in_game.pak.xen");
   sh.wor_in_game = ReadFilePak(wor_zones / "z_in_game.pak.xen");
   // Every LUT path the games' Venue_ScreenFX name, WoR's default and GH5's others (luts._known_luts).
-  {
-    for (const char* n : k_known_luts) {
-      if (FindTexture(sh.wor_in_game, gh::Key(n))) sh.shared_luts[gh::Key(n)] = n;
-    }
+  for (const char* n : k_known_luts) {
+    if (FindTexture(sh.wor_in_game, gh::Key(n))) sh.shared_luts[gh::Key(n)] = n;
   }
-  // WoR's own copies of the crowd's skins, each of WoR's zones read once.
+  // GH Metallica's band: its perm_anims_in_game, the mic chain's bind rotations (GSB_S_Metallica_NoTempo_01_short) and
+  // the shift from James's skeleton to WoR's GH_Rocker_Axel_1.
+  if (ghm) {
+    for (Entry& e : ReadSourcePak(files, "DATA/COMPRESSED/PAK/perm_anims_in_game.pak.xen")) {
+      if (e.kind == kSka) sh.perm_anims[e.full] = std::move(e);
+    }
+    auto gsb = sh.perm_anims.find(gh::Key("GSB_S_Metallica_NoTempo_01_short"));
+    if (gsb == sh.perm_anims.end()) throw Failure("GH Metallica's GSB_S_Metallica_NoTempo_01_short not found");
+    sh.mic_rotations = venue_wt::MicBindRotations(gsb->second.data);
+    std::optional<Bytes> james;
+    {
+      auto raw = files.Read("DATA/COMPRESSED/PAK/global_rag_skel.pak.xen");
+      if (!raw) throw Failure("global_rag_skel not found in " + files.Describe());
+      const Bytes pak = gh::Inflate(*raw);
+      const uint32_t want = gh::Key("skeletons\\gh_rocker_male_james.ske");
+      for (const gh::PakEntry& e : gh::PakEntries(pak)) {
+        if (e.full == want) james = gh::Unwrap(Span(pak).subspan(e.at, e.size));
+      }
+    }
+    if (!james) throw Failure("GH Metallica's James skeleton not found");
+    std::optional<Bytes> axel;
+    const std::filesystem::path archives = wor_data / "pak" / "archive";
+    for (const char* name : {"cas_pieces", "cas_globalarchive"}) {
+      gh::ArchiveReader a;
+      if (axel || !a.Open(archives / (std::string(name) + ".pak.xen"), archives / (std::string(name) + ".pab.xen"))) {
+        continue;
+      }
+      if (auto d = a.Read("skeletons\\GH_Rocker_Axel_1.ske")) axel = std::move(*d);
+    }
+    if (!axel) throw Failure("WoR's GH_Rocker_Axel_1 skeleton not found");
+    sh.mic_shift = venue_wt::MicShiftFrom(*james, *axel);
+  }
+  // WoR's own copies of the crowd's skins (the zone's own, or WoR's peds put in place of the World Tour games'), each
+  // of WoR's zones read once.
   {
     std::map<std::string, std::set<uint32_t>> by_file;
     for (const VenueRecipe& rc : recipes) {
-      for (const WorSkin& s : rc.wor_skins) by_file[s.zone_file].insert(s.full);
+      for (const WorSkin& s : rc.wor_skins) by_file[s.zone_file].insert(s.wor_full ? s.wor_full : s.full);
     }
     const uint32_t kSkin = gh::Key(".skin");
     for (const auto& [file, fulls] : by_file) {
@@ -1562,9 +2765,13 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
   const std::unordered_map<uint32_t, std::string> names = ReadGameTexts(files, texts.language);
   const std::filesystem::path zones_dir = out_dir / "files" / "data" / "zones";
   std::filesystem::create_directories(zones_dir);
+  // GH Metallica's and GH Van Halen's jumbotron texture (each game's jumbotron_viewport_params.textureasset): a zone
+  // whose pak holds it gets jumbotron= (the game's imported_venue_jumbotrons).
+  const char* jumbotron = ghm ? "tex\\zones\\Z_Justice\\RMM_Jumbotron.dds" : wt ? "tex\\JumboTronScreen_D.dds" : nullptr;
   struct Written {
     const VenueRecipe* rc;
-    std::string tone_map;
+    std::string zone, tone_map;
+    bool encore_stage, encore_post2, jumbotron;
   };
   std::vector<Written> written;
   int done = 0;
@@ -1585,33 +2792,52 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
       result.skipped.push_back(std::string(rc.zone) + ": " + e.what());
       continue;
     }
-    std::ofstream f(zones_dir / (std::string(rc.zone) + ".pak.xen"), std::ios::binary);
+    std::ofstream f(zones_dir / (v.zone + ".pak.xen"), std::ios::binary);
     f.write(reinterpret_cast<const char*>(v.pak.data()), std::streamsize(v.pak.size()));
-    if (!f) throw Failure(std::string(rc.zone) + " not written");
+    if (!f) throw Failure(v.zone + " not written");
     result.bytes += v.pak.size();
-    for (const std::string& n : v.notes) result.notes.push_back(std::string(rc.zone) + ": " + n);
-    written.push_back({&rc, v.tone_map});
+    for (const std::string& n : v.notes) result.notes.push_back(v.zone + ": " + n);
+    bool has_jumbotron = false;
+    if (jumbotron) {
+      const uint32_t k = gh::Key(jumbotron);
+      const uint8_t word[4] = {uint8_t(k >> 24), uint8_t(k >> 16), uint8_t(k >> 8), uint8_t(k)};
+      has_jumbotron = std::search(v.pak.begin(), v.pak.end(), word, word + 4) != v.pak.end();
+    }
+    written.push_back({&rc, v.zone, v.tone_map, v.encore_stage, v.encore_post2, has_jumbotron});
   }
   if (progress) progress(total, total);
-  // The encores' sounds, then the definitions.
+  // The encores' sounds (GH5's and Band Hero's sixchannelfiles, GH Metallica's streamall; GH Van Halen's encores have
+  // none), then the definitions.
   std::vector<std::string> zones;
-  for (const Written& w : written) zones.push_back(w.rc->zone);
-  const std::vector<std::string> streams = WriteEncoreBank(files, game_id, zones, out_dir, result.bytes);
+  for (const Written& w : written) zones.push_back(w.zone);
+  const char* bank = ghm ? "DATA/STREAMS/streamall.fsb.xen" : wt ? nullptr : "DATA/streams/sixchannelfiles.fsb.xen";
+  const std::vector<std::string> streams =
+      bank ? WriteEncoreBank(files, bank, game_id, zones, out_dir, result.bytes) : std::vector<std::string>{};
   const std::set<std::string> with_stream(streams.begin(), streams.end());
   std::string defs = "# " + game_id + "'s venues, imported by the launcher from " + files.Describe() + "\n";
   for (const Written& w : written) {
     const VenueRecipe& rc = *w.rc;
     auto name = names.find(rc.title);
-    defs += "\n[venue]\nid=" + std::string(rc.id) + "\nzone=" + rc.zone + "\n";
-    if (with_stream.count(Lower(rc.zone) + "_encore")) {
+    defs += "\n[venue]\nid=" + std::string(rc.id) + "\nzone=" + w.zone + "\n";
+    if (with_stream.count(Lower(w.zone) + "_encore")) {
       defs += "encore_stream=1\n";
       ++result.encores;
     }
-    defs += "name=" + (name != names.end() ? name->second : std::string(rc.zone)) + "\n";
+    defs += "name=" + (name != names.end() ? name->second : w.zone) + "\n";
     if (rc.title_in_wor) defs += "title_qs=" + Hex8(rc.title) + "\n";
-    defs += "game=" + game_id + "\ncrowd_config=crowd_config_nojiggle_2x_1536_xenon\n";
+    defs += "game=" + game_id + "\n";
+    if (wt) {
+      // 6 peds in every crowd: WoR's own 6-ped config. Their look: the screen at 0.6 saturation (their
+      // Default_TOD_Manager's), which their lightshows' coloured ambient lights were made for, and no tone map LUT.
+      defs += "crowd_config=crowd_config_nojiggle_1536_xenon\nsaturation=0.6\ntone_map=none\n";
+    } else {
+      defs += "crowd_config=crowd_config_nojiggle_2x_1536_xenon\n";
+    }
     if (rc.visualizer) defs += "visualizer=1\n";
     if (!w.tone_map.empty()) defs += "tone_map=" + w.tone_map + "\n";
+    if (w.jumbotron) defs += std::string("jumbotron=") + jumbotron + "\n";
+    defs += std::string("encore=") + (w.encore_stage ? "1" : "0") + "\n";
+    if (ghm && w.encore_post2) defs += "encore_flag=LS_ENCORE_POST2\n";
     ++result.venues;
   }
   std::ofstream f(zones_dir / ("imported_venues_" + game_id + ".txt"), std::ios::binary);

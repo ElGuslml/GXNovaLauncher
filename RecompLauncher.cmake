@@ -58,6 +58,8 @@ function(recomp_launcher_add target)
       "${dir}/hair_cloth.cpp"
       "${dir}/highway_import.cpp"
       "${dir}/venue_import.cpp"
+      "${dir}/venue_wt_anims.cpp"
+      "${dir}/venue_wt_models.cpp"
       "${dir}/qb_script.cpp"
       "${dir}/page_pipelines.cpp"
       "${dir}/pipelines.cpp"

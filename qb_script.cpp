@@ -1049,6 +1049,45 @@ std::shared_ptr<Value> DecodeValue(std::span<const uint8_t> b, uint8_t ty, uint3
 
 uint32_t EncodeData(std::vector<uint8_t>& o, uint8_t ty, const Value& v) { return EncData(o, ty, v); }
 
+std::shared_ptr<Value> ParseStructText(std::string_view text) {
+  try {
+    Parser p{text};
+    auto v = std::make_shared<Value>();
+    v->comps = ParseStruct(p);
+    if (p.i != text.size()) throw Error("text after the struct");
+    return v;
+  } catch (const Error& e) {
+    throw std::runtime_error(e.what());
+  }
+}
+
+size_t MapScriptKeys(std::vector<uint8_t>& body, const std::function<std::optional<uint32_t>(uint32_t)>& map) {
+  std::vector<Tok> toks;
+  try {
+    toks = Walk(body);
+  } catch (const Error& e) {
+    throw std::runtime_error(e.what());
+  }
+  size_t count = 0;
+  for (const Tok& k : toks) {
+    if (k.t == 0x16) {
+      if (auto to = map(k.v)) {
+        SetLE32(body, k.s + 1, *to);
+        ++count;
+      }
+    } else if (k.t == 0x4A) {
+      const size_t at = k.e - k.bytes.size();
+      for (size_t i = 0; i + 3 < k.bytes.size(); i += 4) {
+        if (auto to = map(BE32(k.bytes, i))) {
+          SetBE32(body, at + i, *to);
+          ++count;
+        }
+      }
+    }
+  }
+  return count;
+}
+
 uint32_t Crc(std::span<const uint8_t> bytes, uint32_t crc) {
   const uint32_t* t = CrcTable();
   for (uint8_t b : bytes) crc = t[(crc ^ b) & 0xFF] ^ (crc >> 8);

@@ -66,6 +66,20 @@ GH5's and Band Hero's **venues** (GHWoRRecomp 2026-12-02, its local_docs/99; Imp
   13 venues, switched on."); Delete names the whole pack (characters, instruments and venues); a venue in two packs
   is listed once.
 
+GH Metallica's and GH Van Halen's **venues** (GHWoRRecomp 2026-12-05, its local_docs/99 last section, 102, 104 and
+110; Import's Venues tick for both games):
+- `ImportVenues` takes `SourceGame::kGhm` (10 venues) and `kGhvh` (8), written as GHWoRRecomp's Python converter
+  writes them, byte for byte (all 18 zones, GH Metallica's encore bank and both games' definitions checked; GH5's and
+  Band Hero's unchanged): World Tour's scenes and props in the GH5 layout first (`venue_wt.h`,
+  `venue_wt_models.cpp`), WoR's crowd peds in place of the games' own, the zones' particles and light groups read as
+  in their games (`imported_none`, their own definitions under `<name>_<game>`, WoR's near fade and look for the big
+  additive glows), `saturation=0.6` and `tone_map=none`, GH Metallica's band encore clips in WoR's format with the mic
+  chain's tracks (`venue_wt_anims.cpp`), a venue whose encore changes the stage listed twice (`encore=1`), Tushino's
+  `encore_flag=LS_ENCORE_POST2`, Berlin as `z_ghvh_berlin` (Band Hero's Paris is also `z_paris`).
+- WoR's crowd sounds by the venue's size (Z_Festival's, Z_PunkStage's or Z_Barbarian's `.wav`), left out of a zone
+  that would not fit the game's zone heap (37,046,272 bytes: GHWoRRecomp's heap_zones with its 4 MiB more).
+- The zones' scripts printed with their own game's names too, so every effect only that game names gets its fix.
+
 GH Metallica's and GH Van Halen's **highways** (GHWoRRecomp 2026-12-02, its local_docs/100; Import's Highways tick,
 ticked at first; games with the Highway gallery):
 - `highway_import.cpp` (`ImportHighways`, `ImportWhat::highways` / `highway_folder`): each game's highways

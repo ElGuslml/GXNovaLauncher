@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -70,5 +71,11 @@ std::shared_ptr<Value> DecodeValue(std::span<const uint8_t> b, uint8_t ty, uint3
 // A value's out-of-line data written at the end of `o` (as the games' compiler lays it out); the word for its item or
 // component (the value itself for the inline types).
 uint32_t EncodeData(std::vector<uint8_t>& o, uint8_t ty, const Value& v);
+// A struct's value from its text in qbstruct.py's form ({name=value,...}: [t:...] arrays, #XXXXXXXX keys); throws
+// std::runtime_error when the text does not follow it.
+std::shared_ptr<Value> ParseStructText(std::string_view text);
+// Each name token (0x16) of a body and each word of its struct literals (0x4A) that `map` gives another value
+// replaced in place (rename_zone._map_script); how many were replaced.
+size_t MapScriptKeys(std::vector<uint8_t>& body, const std::function<std::optional<uint32_t>(uint32_t)>& map);
 
 }  // namespace qb

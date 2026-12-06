@@ -1424,7 +1424,9 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         break;
       case SourceGame::kGhm:
       case SourceGame::kGhvh: {
-        // Its characters and instruments, then its highways (highway_import.h), one bar for both.
+        // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h), one
+        // bar for all.
+        const int venues = what.venues ? VenueCount(game) : 0;
         const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
         int looks = 0;
         if (what.characters || what.instruments) {
@@ -1432,15 +1434,24 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
               game == SourceGame::kGhm ? kGhm : kGhvh, files, wor_archives, work, texts,
               [&](int done, int total) {
                 looks = total;
-                if (progress) progress(done, total + highways);
+                if (progress) progress(done, total + venues + highways);
               },
               cancel, what);
+        }
+        if (venues) {
+          // WoR's DATA folder (wor_archives is its pak\archive).
+          ImportVenues(
+              game, files, wor_archives.parent_path().parent_path(), work, texts, result,
+              [&](int done, int total) {
+                if (progress) progress(looks + done, looks + total + highways);
+              },
+              cancel);
         }
         if (highways) {
           ImportHighways(
               game, files, what.highway_folder, work, texts, result,
               [&](int done, int total) {
-                if (progress) progress(looks + done, looks + total);
+                if (progress) progress(looks + venues + done, looks + venues + total);
               },
               cancel);
         }

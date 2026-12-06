@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -1015,6 +1016,34 @@ std::vector<uint8_t> WtInstrumentTex(Span tex) {
 }
 
 std::vector<uint8_t> Gh5MaterialToWor(Span material) { return ConvertMaterial(material); }
+
+const std::map<uint32_t, uint32_t>& WtCharacterTemplates() {
+  // Exactly ghm_to_wor.PARAMS's keys: WtTemplates' instrument templates (GH Van Halen's guitars, added for
+  // WtInstrumentToGh5) are venue-like shaders to the venues' converter, never re-laid there.
+  static const std::map<uint32_t, uint32_t> t = [] {
+    static const uint32_t kCharacter[] = {0x852105C8, 0xACD09A98, 0x4EC03414, 0xDB49C07A,
+                                          0x6F3F03F3, 0x96A8D9B5, 0x9C2D3C81, 0x15DAE507};
+    std::map<uint32_t, uint32_t> m;
+    for (const auto& [key, keep] : WtTemplates()) {
+      if (std::find(std::begin(kCharacter), std::end(kCharacter), key) != std::end(kCharacter)) {
+        m[key] = uint32_t(keep.size());
+      }
+    }
+    return m;
+  }();
+  return t;
+}
+
+std::vector<uint8_t> WtMaterialToGh5(Span material) { return ConvertWtMaterial(material); }
+
+const std::set<uint32_t>& Gh5MaterialRuleTemplates() {
+  static const std::set<uint32_t> t = [] {
+    std::set<uint32_t> s;
+    for (const MaterialRule& r : MaterialRules()) s.insert(r.key);
+    return s;
+  }();
+  return t;
+}
 
 std::vector<uint8_t> Gh5SkinToWor(Span g, Span extra_nodes) {
   const uint32_t mb = W(g, 0x84);

@@ -69,6 +69,17 @@ std::vector<uint8_t> WtInstrumentToGh5(std::span<const uint8_t> part);
 // diffuse) read with its alpha a constant 1 (the fetch constant's swizzle 0x60A -> 0xA0A, as all 631 of WoR's), since
 // WoR's instrument shaders use that alpha and GH Van Halen's 1-bit alpha is mostly 0 (a black guitar otherwise).
 std::vector<uint8_t> WtInstrumentTex(std::span<const uint8_t> tex);
+// The World Tour-era character templates (the prototype's ghm_to_wor.PARAMS: SkinShader, HairShader, the eyes' ...;
+// not the instrument templates WtInstrumentToGh5 also maps) and how many float4 parameters WoR's version of each has.
+// The venues' converter (venue_wt_models.cpp) tells a character's material from a venue's by these, and re-lays a
+// material only where its count differs.
+const std::map<uint32_t, uint32_t>& WtCharacterTemplates();
+// One World Tour-era material entry (GH5's layout, from its start) with WoR's float4 parameters (ghm_to_wor.material):
+// WtSkinToGh5's and WtInstrumentToGh5's own step, for the venues' scenes and props. Throws for a template it does not
+// map (one of WtCharacterTemplates or GH Van Halen's instrument templates).
+std::vector<uint8_t> WtMaterialToGh5(std::span<const uint8_t> material);
+// The templates Gh5MaterialToWor re-lays (skin_gh5_to_wor.MATERIAL_RULES's keys): character shaders too.
+const std::set<uint32_t>& Gh5MaterialRuleTemplates();
 // A .skin in the GH5 layout (GH5's, Band Hero's, Gh3SkinToGh5's or WtSkinToGh5's) in WoR's; `extra_nodes` WoR node
 // records (0x60 each) after the skin's own (a cloth's control nodes).
 std::vector<uint8_t> Gh5SkinToWor(std::span<const uint8_t> skin, std::span<const uint8_t> extra_nodes = {});
