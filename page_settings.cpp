@@ -1680,16 +1680,30 @@ void App::SettingsPage(const ImRect& rect) {
   // reads and writes.
   if (category == kCategoryCharacters) {
     CharactersCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rows_right, foot_top - Px(8.0f))));
+    // The looks on against the game's cap (game::kCharacterImportMaxLooks), at the intro line's right; past it the
+    // foot says how many the game leaves out instead of its note.
+    const int max_looks = game::kCharacterImportMaxLooks;
+    const bool over = max_looks > 0 && characters_looks_on_ > max_looks;
+    if (max_looks > 0 && characters_looks_on_ > 0) {
+      constexpr Type kCount{Font::kSemiBold, 15};
+      char count[128];
+      std::snprintf(count, sizeof(count), t_.characters_looks_count, characters_looks_on_, max_looks);
+      DrawLabel(kCount, ImVec2(rows_right - MeasureText(kCount, count).x, intro_y + Px(1.0f)),
+                over ? col::kError : col::kTextDim, count);
+    }
     ImRect foot(ImVec2(rows_left, foot_top), ImVec2(rows_right, foot_top + Px(52.0f)));
     FillRect(ImRect(foot.Min, ImVec2(foot.Max.x, foot.Min.y + Snap(Px(1.0f)))), col::kHairline);
     constexpr Type kNote{Font::kRegular, 14};
+    char over_text[512] = {};
+    if (over) std::snprintf(over_text, sizeof(over_text), t_.characters_looks_over, max_looks, characters_looks_on_ - max_looks);
+    const char* note = over ? over_text : t_.characters_note;
     const float note_x = foot.Min.x + Px(28.0f);
     const float note_width = foot.Max.x - note_x;
     const float note_y =
-        foot.GetCenter().y - DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.4f, 0, t_.characters_note, false) * 0.5f;
-    DrawIcon(Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f), 18.0f, col::kTextDim,
-             1.9f);
-    DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, t_.characters_note);
+        foot.GetCenter().y - DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.4f, 0, note, false) * 0.5f;
+    DrawIcon(over ? Icon::kAlert : Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f),
+             18.0f, over ? col::kError : col::kTextDim, 1.9f);
+    DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, over ? col::kError : col::kTextMuted, note);
     return;
   }
   // The Highway section's preview or gallery (launcher 3.30), at the rows' right.

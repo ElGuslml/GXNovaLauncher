@@ -327,6 +327,9 @@ inline constexpr bool kHasModPacks = false;
 // (Mods\imported-<game>), every character and look switched on or off (imported_characters_off). Needs kHasModPacks.
 // False: no section, and the options file gains no key.
 inline constexpr bool kCharacterImport = false;
+// The looks the game takes switched on at once (its cap; GHWoRRecomp's local_docs/112). Mods > Characters counts the
+// looks on in the packs that are on against it, and says past it how many the game leaves out. 0: no count.
+inline constexpr int kCharacterImportMaxLooks = 0;
 }  // namespace defaults
 using namespace defaults;
 

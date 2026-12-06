@@ -954,6 +954,8 @@ struct Texts {
   const char* characters_remove_text;
   const char* characters_removed;       // %s: the game
   const char* characters_group_on;      // %d on, %d in all
+  const char* characters_looks_count;   // %d looks on (in packs that are on), %d at most (kCharacterImportMaxLooks)
+  const char* characters_looks_over;    // %d at most, %d left out by the game
   const char* characters_outfit;        // a look's name: "Outfit 1 · Style 2"
   const char* characters_style;
   const char* characters_zombie;        // GH Metallica's zombie looks

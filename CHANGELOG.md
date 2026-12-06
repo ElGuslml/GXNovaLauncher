@@ -22,6 +22,9 @@ The Characters section (GH Warriors of Rock):
   Kurt Cobain is not imported: WoR lacks GH5's left-handed strums and he was not drawn.
 - Johnny Cash's and Matt Bellamy's mic stand as WoR's (`gh::TakeLocalBones`): GH5 sets it lower and tilted for them,
   the hands' IK slaves hang from its mic, and in the band lobby their left hand reached for it.
+- The count of looks switched on (2026-12-06, `game::kCharacterImportMaxLooks`, 0 = none; GH Warriors of Rock
+  1,024): the section's foot counts the looks on in the packs that are on against the game's cap ("152 of 1024
+  looks on"), and past it says how many the game leaves out, in red, five languages.
 
 The Mods tab's **Import** section and the imported things' places (GHWoRRecomp 2026-12-02, Gustavo's plan; games
 with `game::kCharacterImport`; the others' Mods tab opens on its first section with rows, as before):

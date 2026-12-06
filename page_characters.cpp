@@ -385,6 +385,7 @@ void App::CharactersCategory(const ImRect& rect) {
   std::optional<std::pair<std::string, std::string>> band_changed;  // a game's band: its cvar, its new value
   bool to_import = false;  // nothing imported: the button to Mods > Import
   int games_shown = 0;
+  characters_looks_on_ = 0;
 
   ImRect area(ImVec2(x, rect.Min.y + Px(12.0f)), ImVec2(right + Px(16.0f), rect.Max.y));
   BeginScroll("##characters", area);
@@ -430,6 +431,7 @@ void App::CharactersCategory(const ImRect& rect) {
     }
     const bool has_looks = !groups.empty();
     if (!has_looks) continue;  // Mods > Import imports it (GHWoRRecomp 2026-12-02)
+    if (pack_on) characters_looks_on_ += int(looks_on_count);  // the game's count (game::kCharacterImportMaxLooks)
     ++games_shown;
     const std::string game_key = std::string("game:") + info.id;
     const bool open = has_looks && character_group_open_[game_key];
