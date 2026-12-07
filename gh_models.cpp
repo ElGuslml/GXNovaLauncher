@@ -541,6 +541,12 @@ const std::vector<std::pair<uint32_t, std::vector<int>>>& WtTemplates() {
       {0x67AA2AE2, {0, 1, 2, 3}},
       {0xF4E6DB51, {0, 1, 2, 3, 4}},
       {0xE0AB9772, {0}},
+      // GH Metallica's instruments' other three (GHWoRRecomp's local_docs/121): 97631405 with GH5's 14 parameters
+      // (Gh5SkinToWor's rule then takes out 3, 4, 12 and 13, as for GH5's skins); 295D9C09 and 9893D156 one
+      // parameter, as WoR's own skins that use them.
+      {0x97631405, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
+      {0x295D9C09, {0}},
+      {0x9893D156, {0}},
   };
   return t;
 }
@@ -998,6 +1004,70 @@ Bytes WtToGh5(Span g, uint32_t node_key, bool instrument) {
 std::vector<uint8_t> WtSkinToGh5(Span g, uint32_t node_key) { return WtToGh5(g, node_key, false); }
 
 std::vector<uint8_t> WtInstrumentToGh5(Span g) { return WtToGh5(g, 0, true); }
+
+std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bones) {
+  Bytes g(src.begin(), src.end());
+  const uint32_t nmat = BE16(g, 0x22);
+  size_t a = 0x30;
+  for (uint32_t i = 0; i < nmat; ++i) {
+    const uint32_t size = W(g, a + 0x94);
+    if (size == 0 || a + size > g.size()) Fail("a material's size not understood");
+    a += size;
+  }
+  static const uint8_t kWord[4] = {0x00, 0x0E, 0x00, 0x90};
+  const auto found = std::search(g.begin() + a, g.end(), kWord, kWord + 4);
+  if (found == g.end() || size_t(found - g.begin()) < 0x30) Fail("no scene header after the materials");
+  const size_t s0 = size_t(found - g.begin()) - 0x30, base = s0 + 0x20;
+  const uint32_t n = W(g, s0 + 0x4C);
+  const size_t rec0 = s0 + W(g, s0 + 0x80);
+  if (rec0 + 0x90 * size_t(n) > g.size()) Fail("a record table past the file's end");
+  static const uint8_t kCafe[16] = {0xCA, 0xFE, 0xBA, 0xB4, 0xCA, 0xFE, 0xBA, 0xB4,
+                                    0xCA, 0xFE, 0xBA, 0xB4, 0xCA, 0xFE, 0xBA, 0xB4};
+  std::vector<Bytes> keep;
+  for (uint32_t i = 0; i < n; ++i) {
+    const size_t r = rec0 + 0x90 * size_t(i);
+    const uint32_t C = W(g, r + 0x7C), vcount = W(g, r + 0x5C) & 0xFFFF;
+    bool all_in = true;
+    if (C && base + C >= 0x20 && base + C <= g.size() &&
+        std::memcmp(g.data() + base + C - 0x20, kCafe, 16) == 0) {
+      size_t q = base + C;
+      uint32_t total = 0;
+      while (total < vcount) {
+        if (q + 16 > g.size()) Fail("a skinning group past the file's end");
+        const uint32_t count = W(g, q);
+        if (count == 0) Fail("an empty skinning group");
+        if (!bones.count(g[q + 4])) all_in = false;
+        total += count;
+        q += 16 + 32 * size_t(count);
+      }
+    }
+    if (!all_in) keep.emplace_back(g.begin() + r, g.begin() + r + 0x90);
+  }
+  for (size_t i = 0; i < keep.size(); ++i) std::copy(keep[i].begin(), keep[i].end(), g.begin() + rec0 + 0x90 * i);
+  PutBE32(g, s0 + 0x4C, uint32_t(keep.size()));
+  return g;
+}
+
+std::vector<uint8_t> TakeKitBones(Span drummer, Span kit_bytes, int first, int last) {
+  const Skeleton ours = ReadSkeleton(drummer), kit = ReadSkeleton(kit_bytes);
+  if (last >= ours.count || last >= kit.count) Fail("a kit bone past a skeleton's bones");
+  Bytes out(drummer.begin(), drummer.end());
+  for (int i = first; i <= last; ++i) {
+    if (ours.names[i] != kit.names[i]) Fail("a kit bone of another name");
+    if (ours.parents[i] != ours.names[0] || kit.parents[i] != ours.names[0]) Fail("a kit bone not Control_Root's child");
+    for (int k = 0; k < 4; ++k) {
+      PutBEF(out, ours.offsets[6] + 16 * size_t(i) + 4 * k, float(kit.t[i][k]));
+      PutBEF(out, ours.offsets[7] + 16 * size_t(i) + 4 * k, float(kit.q[i][k]));
+    }
+  }
+  const std::vector<Mat4> w = Worlds(ReadSkeleton(out));
+  for (int i = first; i <= last; ++i) {
+    const Mat4 inv = w[i].Inverse();
+    for (int r = 0; r < 4; ++r)
+      for (int c = 0; c < 4; ++c) PutBEF(out, ours.offsets[5] + 64 * size_t(i) + 16 * r + 4 * c, float(inv.m[r][c]));
+  }
+  return out;
+}
 
 std::vector<uint8_t> WtInstrumentTex(Span tex) {
   std::vector<uint8_t> out(tex.begin(), tex.end());

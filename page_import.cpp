@@ -39,7 +39,7 @@ struct Kind {
 };
 std::vector<Kind> KindsOf(SourceGame game) {
   std::vector<Kind> kinds = {{"characters", true}};
-  if (game == SourceGame::kGhvh) kinds.push_back({"instruments", true});
+  if (game == SourceGame::kGhvh || game == SourceGame::kGhm) kinds.push_back({"instruments", true});
   if (VenueCount(game)) kinds.push_back({"venues", true});  // GH5's, Band Hero's, GH Metallica's, GH Van Halen's
   // GH Metallica's and GH Van Halen's highways, as pictures for Mods > Highway's gallery (highway_import.h); GH5's
   // and Band Hero's only highway is Warriors of Rock's own.
@@ -75,7 +75,7 @@ bool App::ImportTicked(SourceGame game, const char* kind) {
 void App::StartImport(SourceGame game, const std::filesystem::path& source) {
   ImportWhat what;
   what.characters = ImportTicked(game, "characters");
-  what.instruments = game == SourceGame::kGhvh && ImportTicked(game, "instruments");
+  what.instruments = (game == SourceGame::kGhvh || game == SourceGame::kGhm) && ImportTicked(game, "instruments");
   what.venues = VenueCount(game) && ImportTicked(game, "venues");
   what.highways = HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar &&
                   ImportTicked(game, "highways") && !settings_.o.highway_folder.empty();

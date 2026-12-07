@@ -25,6 +25,18 @@ GH Metallica's songs (GH Warriors of Rock, 2026-12-07; GHWoRRecomp's local_docs/
 - `gh_qb_files.cpp` / `.h`: the paks' and QB files' helpers moved out of `venue_import.cpp` for both importers (the
   venues' packs unchanged, checked byte for byte).
 
+GH Metallica's instruments and Lars Ulrich's kit (GH Warriors of Rock, 2026-12-07; GHWoRRecomp's local_docs/121 and
+local_docs/114 section 2):
+- Mods > Import's Instruments tick for GH Metallica: the 42 guitars and basses James, Kirk and Rob play in its songs
+  and four of its profiles' own (`kGhmParts`, `kGhmPresets`, made by `121_ghm_instruments/build_ghm_instruments.py`):
+  174 parts WoR lacks (a part WoR has by its id stays WoR's), each look's guitar and bass by its character
+  (`WtLookInstruments`). The presets keep their parts only: GH Metallica's fretboard inlays (cap) and hardware colours
+  (chosen_materials) are left out. `WtTemplates`: 97631405 (GH5's 14 parameters, then Gh5SkinToWor's rule), 295D9C09
+  and 9893D156 (one parameter). A preset is whole when every part of the game's table it names came out.
+- Lars Ulrich's own kit, with the characters (`WtKit`, `kGhmKit`): his `lars_drumkit` without the sticks' records
+  (`gh::WtSkinWithoutRecords`), a hidden `CAS_Drums` part, and each Lars look's drummer skeleton with the kit's bones
+  from GH Metallica's own (`gh::TakeKitBones`, `kit=` / `kit_skeleton=`).
+
 The Characters section (GH Warriors of Rock):
 - GH5 and Band Hero (2026-12-01, `SourceGame::kGh5` / `kBh`, `ImportGh5`): every full body WoR lacks or replaced (its
   WoR twin lacks some of the look's material names), one per mesh: GH5 21 looks, Band Hero 37 (`kGh5Looks` /

@@ -65,6 +65,14 @@ std::vector<uint8_t> WtSkinToGh5(std::span<const uint8_t> skin, uint32_t node_ke
 // WoR's own skinned instrument parts: the source node's key, the vertex colours kept (WoR's instrument shaders multiply
 // by them), a chrome (4D7335F8) record's two UV sets too (GHWoRRecomp's local_docs/94, vh_to_wor.skinned).
 std::vector<uint8_t> WtInstrumentToGh5(std::span<const uint8_t> part);
+// A World Tour-era skin with the mesh records whose every skinning group's first bone is in `bones` (or that have
+// none) taken out of its record table, their streams left where they are, unreferenced: Lars Ulrich's kit without
+// his sticks, which WoR draws as their own part (GHWoRRecomp's local_docs/114, kit_to_wor.without_records).
+std::vector<uint8_t> WtSkinWithoutRecords(std::span<const uint8_t> skin, const std::set<uint32_t>& bones);
+// `drummer` (a WoR drummer .ske) with the local translation and rotation of bones [first, last] (Control_Root's
+// children, the same names in both) as `kit` has them, and their inverse world matrices made again: a drummer at his
+// own kit's layout (kit_to_wor.kit_skeleton).
+std::vector<uint8_t> TakeKitBones(std::span<const uint8_t> drummer, std::span<const uint8_t> kit, int first, int last);
 // A World Tour-era instrument part's .tex as WoR's instruments have theirs: each 1_5_5_5 texture (the painted
 // diffuse) read with its alpha a constant 1 (the fetch constant's swizzle 0x60A -> 0xA0A, as all 631 of WoR's), since
 // WoR's instrument shaders use that alpha and GH Van Halen's 1-bit alpha is mostly 0 (a black guitar otherwise).
