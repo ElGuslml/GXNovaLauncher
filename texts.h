@@ -986,6 +986,7 @@ struct Texts {
   const char* import_kind_instruments;
   const char* import_kind_venues;
   const char* import_kind_highways;
+  const char* import_kind_songs;
   const char* import_soon;
   const char* import_all;
   const char* import_queued;
@@ -994,6 +995,7 @@ struct Texts {
   const char* import_count_instruments;  // %d instruments
   const char* import_count_venues;       // %d venues
   const char* import_count_highways;     // %d highways (their pictures in the gallery's folder)
+  const char* import_count_songs;        // %d songs (song_import.h)
   const char* import_done;               // %s: the seconds, %s: what ("21 characters · 13 venues")
   const char* import_help;
   const char* import_help_kinds;

@@ -1,0 +1,90 @@
+// Songs imported from GH Metallica into Warriors of Rock (game::kCharacterImport; GHWoRRecomp's local_docs/108 and
+// 118): WoR's disc already defines every GH Metallica song under its own name (dlc351 .. dlc399); the player's own
+// files of GH Metallica (an installed recomp, a disc image or a folder) are read and each song written under that
+// name into a content folder of its own, imported-songs-<game> (dlc.h's imported folders), as Activision's imports
+// are laid out, so the game and online play take it as the official song:
+//   cmanifest_<package key>.pak.xen   the dlc_manifest (format gh6_dlc, the songs' numbers)
+//   cdl<N>.pak.xen, cdl<N>_text.pak.xen   the empty QB file and the songs' list entries with their texts (WoR's own)
+//   b<dlc>_song.pak.xen               the chart (.note, .perf, .mid.qb, .qs), the song scripts, GH Metallica's motion
+//                                     capture and clips (the mic chain and the drummer's sticks made for WoR's
+//                                     skeletons), its band loops
+//   a<dlc>_1/_2/_3/_preview.fsb.xen   the disc's banks, decrypted with their name's key and encrypted with the new one
+//   songs.txt, loops.txt              the game's notes on the songs and GH Metallica's loop sets (GHWoRRecomp's
+//                                     src/imported_characters.cpp)
+// Our own reading of the formats: song_import.cpp follows the Python prototype in GHWoRRecomp's
+// local_docs/evidence/118_ghm_songs (ghm_package.py, ghm_song.py) and 108_song_import (build_mocap_test.py) step by
+// step, and its folder is the prototype's byte for byte. What the converter takes from the games' debug names and from
+// files the player may lack is in song_recipes.inc (names, keys and four bones' bind translations, written by
+// 118_ghm_songs/gen_song_recipe.py). Nothing of the games is in the launcher.
+
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "character_import.h"
+
+namespace launcher {
+
+// The songs an import of the game brings (0 for a game without).
+int SongCount(SourceGame game);
+// The content folder's name (imported-songs-<game id>).
+std::string SongFolderName(SourceGame game);
+
+// What the official import has that the game's disc lacks or has otherwise, per song (local_docs/120): the vocal star
+// power and band moments whole, some vocal sections whole, the instrument notes' elements to take away and to add, and
+// the lyric syllables and vocal marker lines as pieces of the disc's own (no text). Where a song has no entry its
+// vocal star power is made by rule (vocal_star_rule).
+struct OfficialSong {
+  struct Whole {
+    std::string section;     // vocalstarpower, bandmoment, vocals, vocalphrase, vocalfreeform, guitarmarkers
+    std::vector<uint8_t> data;  // its elements, encoded as the .note writes them
+  };
+  struct Notes {
+    std::string section;     // <part><difficulty>instrument
+    std::vector<uint8_t> remove, add;  // 8-byte elements (time, length, bits, accent)
+  };
+  // [start, end) of the text of the disc's element `index`: source 'l' its lyric syllables, 'm' its vocal markers.
+  struct Piece {
+    char source;
+    uint16_t index, start, end;
+  };
+  struct TextRow {
+    uint32_t time;
+    std::vector<Piece> pieces;
+  };
+  struct Text {
+    std::string section;     // vocallyrics, vocalsmarkers: the whole section
+    std::vector<TextRow> rows;
+  };
+  std::vector<Whole> whole;
+  std::vector<Notes> notes;
+  std::vector<Text> texts;
+};
+// {dlc: its entry}.
+using OfficialTable = std::vector<std::pair<std::string, OfficialSong>>;
+// GH Metallica's (song_official.inc).
+const OfficialTable& GhmOfficialTable();
+
+struct SongImportResult {
+  int songs = 0;
+  int loop_sets = 0;
+  uint64_t bytes = 0;
+  std::vector<std::string> notes;  // per song, for the log
+};
+
+// Converts the game's songs into `out_dir` (the content folder itself, written whole). `wor_data`: WoR's own DATA
+// folder (its qb.pab, texts and skeletons are the references). `only`: the dlc names to convert (empty: all). Throws
+// std::runtime_error when a file cannot be read. The game's official table (GhmOfficialTable) is applied. `progress` is
+// told the songs done; `cancel` stops the work.
+SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_data,
+                             const std::filesystem::path& out_dir, const std::set<std::string>& only = {},
+                             const std::function<void(int done, int total)>& progress = {},
+                             const std::atomic<bool>* cancel = nullptr);
+
+}  // namespace launcher

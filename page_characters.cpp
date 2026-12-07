@@ -25,12 +25,14 @@
 #include <imgui_internal.h>
 
 #include "app.h"
+#include "dlc.h"
 #include "game.h"
 #include "highway_import.h"
 #include "install.h"
 #include "launcher_log.h"
 #include "pages.h"
 #include "profile_store.h"
+#include "song_import.h"
 
 namespace launcher {
 
@@ -153,7 +155,20 @@ void App::ReadCharacterSources() {
         ++source.own_highways;
         source.bytes += size;
       }
-      if (source.own_venues || source.own_highways) source.imported = true;
+      // Its songs in the DLC folder (song_import.h): their song paks counted, the folder's files sized.
+      if (SongCount(info.game)) {
+        for (const auto& entry : std::filesystem::directory_iterator(DlcFolder(exe_dir) / SongFolderName(info.game), ec)) {
+          const std::wstring name = entry.path().filename().wstring();
+          if (name.size() > 18 && name.rfind(L"b", 0) == 0 && name.find(L"_song.pak.xen") == name.size() - 13) {
+            ++source.songs;
+          }
+          const uint64_t size = entry.file_size(ec);
+          if (!ec) source.bytes += size;
+          ec.clear();
+        }
+        ec.clear();
+      }
+      if (source.own_venues || source.own_highways || source.songs) source.imported = true;
       out.push_back(std::move(source));
     }
     return out;
@@ -211,7 +226,8 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
   });
   std::string kinds;
   for (const auto& [on, kind] : {std::pair{what.characters, "characters"}, std::pair{what.instruments, "instruments"},
-                                 std::pair{what.venues, "venues"}, std::pair{what.highways, "highways"}}) {
+                                 std::pair{what.venues, "venues"}, std::pair{what.highways, "highways"},
+                                 std::pair{what.songs, "songs"}}) {
     if (on) kinds += (kinds.empty() ? "" : ", ") + std::string(kind);
   }
   Log("characters: importing %s's %s from %s%s%s", info.name, kinds.c_str(), job->source.c_str(),
@@ -225,16 +241,33 @@ void App::RemoveImportedCharacters(SourceGame game) {
   const std::string name = info.name;
   AskConfirm(Formatted(t_.characters_remove_title, name), t_.characters_remove_text, t_.mod_packs_remove,
              [this, folder, name, game] {
-               if (!mod_packs_) return;
-               for (size_t i = 0; i < mod_packs_->packs.size(); ++i) {
-                 if (mod_packs_->packs[i].folder != folder) continue;
-                 RemoveModPackAt(i);
-                 characters_notice_ = Formatted(t_.characters_removed, name);
-                 characters_notice_error_ = false;
-                 characters_notice_game_ = game;
-                 ReadCharacterSources();
-                 return;
+               // Its songs (song_import.h): the folder renamed out of the DLC folder first, then deleted.
+               bool removed = false;
+               if (SongCount(game)) {
+                 std::error_code ec;
+                 const std::filesystem::path songs = DlcFolder(exe_dir_) / SongFolderName(game);
+                 if (std::filesystem::exists(songs, ec)) {
+                   const std::filesystem::path old = songs.parent_path().parent_path() / (".removing " + SongFolderName(game));
+                   std::filesystem::remove_all(old, ec);
+                   std::filesystem::rename(songs, old, ec);
+                   std::filesystem::remove_all(ec ? songs : old, ec);
+                   removed = true;
+                   Log("characters: %s's songs removed", name.c_str());
+                 }
                }
+               if (mod_packs_) {
+                 for (size_t i = 0; i < mod_packs_->packs.size(); ++i) {
+                   if (mod_packs_->packs[i].folder != folder) continue;
+                   RemoveModPackAt(i);
+                   removed = true;
+                   break;
+                 }
+               }
+               if (!removed) return;
+               characters_notice_ = Formatted(t_.characters_removed, name);
+               characters_notice_error_ = false;
+               characters_notice_game_ = game;
+               ReadCharacterSources();
              });
 }
 
@@ -294,7 +327,7 @@ void App::PollCharacters() {
       char time[32];
       std::snprintf(time, sizeof(time), "%.0f", seconds);
       char text[512];
-      if (r.venues || r.highways) {
+      if (r.venues || r.highways || r.songs) {
         // "Done in 12 s: 21 characters · 13 venues, switched on."
         std::string what;
         auto count = [&](const char* format, int n) {
@@ -305,6 +338,7 @@ void App::PollCharacters() {
         count(t_.import_count_characters, r.characters);
         count(t_.import_count_venues, r.venues);
         count(t_.import_count_highways, r.highways);
+        count(t_.import_count_songs, r.songs);
         std::snprintf(text, sizeof(text), t_.import_done, time, what.c_str());
       } else {
         std::snprintf(text, sizeof(text), t_.characters_done, r.characters, time);
@@ -314,10 +348,10 @@ void App::PollCharacters() {
         std::snprintf(text, sizeof(text), t_.characters_skipped, int(r.skipped.size()));
         characters_notice_ += std::string(" ") + text;
       }
-      Log("characters: %s: %d looks, %d venues (%d with their encore's sound) and %d highways imported in %.1f s "
-          "(%llu bytes), %d with moving hair, %d left out",
-          info.name, r.characters, r.venues, r.encores, r.highways, seconds, (unsigned long long)r.bytes, r.with_hair,
-          int(r.skipped.size()));
+      Log("characters: %s: %d looks, %d venues (%d with their encore's sound), %d highways and %d songs imported in "
+          "%.1f s (%llu bytes), %d with moving hair, %d left out",
+          info.name, r.characters, r.venues, r.encores, r.highways, r.songs, seconds, (unsigned long long)r.bytes,
+          r.with_hair, int(r.skipped.size()));
       character_pack_to_enable_ = PackFolderName(info.game);
     } else if (r.error == "cancelled") {
       characters_notice_ = t_.characters_cancelled;

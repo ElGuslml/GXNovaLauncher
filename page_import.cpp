@@ -16,11 +16,13 @@
 #include <imgui_internal.h>
 
 #include "app.h"
+#include "dlc.h"
 #include "game.h"
 #include "highway.h"
 #include "highway_import.h"
 #include "launcher_log.h"
 #include "pages.h"
+#include "song_import.h"
 #include "venue_import.h"
 
 namespace launcher {
@@ -44,6 +46,7 @@ std::vector<Kind> KindsOf(SourceGame game) {
   if (HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar) {
     kinds.push_back({"highways", true});
   }
+  if (SongCount(game)) kinds.push_back({"songs", true});  // GH Metallica's (song_import.h)
   return kinds;
 }
 
@@ -77,7 +80,9 @@ void App::StartImport(SourceGame game, const std::filesystem::path& source) {
   what.highways = HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar &&
                   ImportTicked(game, "highways") && !settings_.o.highway_folder.empty();
   if (what.highways) what.highway_folder = highway::PathFromUtf8(settings_.o.highway_folder);
-  if (!what.characters && !what.instruments && !what.venues && !what.highways) return;
+  what.songs = SongCount(game) && ImportTicked(game, "songs");
+  if (what.songs) what.songs_folder = DlcFolder(exe_dir_);
+  if (!what.characters && !what.instruments && !what.venues && !what.highways && !what.songs) return;
   StartCharacterImport(game, source, what);
 }
 
@@ -258,6 +263,7 @@ void App::ImportCategory(const ImRect& rect) {
       count(t_.import_count_instruments, source->instruments.size());
       count(t_.import_count_venues, source->own_venues);
       count(t_.import_count_highways, source->own_highways);
+      count(t_.import_count_songs, source->songs);
       sub += (sub.empty() ? "" : " \xC2\xB7 ") + SizeText(source->bytes, t_.decimal_separator);
       sub_color = col::kTextMuted;
     } else if (!ticked) {
@@ -285,6 +291,7 @@ void App::ImportCategory(const ImRect& rect) {
       const char* name = std::string_view(kind.key) == "characters"    ? t_.import_kind_characters
                          : std::string_view(kind.key) == "instruments" ? t_.import_kind_instruments
                          : std::string_view(kind.key) == "venues"      ? t_.import_kind_venues
+                         : std::string_view(kind.key) == "songs"       ? t_.import_kind_songs
                                                                        : t_.import_kind_highways;
       const std::string label = kind.ready ? std::string(name) : std::string(name) + " \xC2\xB7 " + t_.import_soon;
       const float label_width = MeasureText(kKind, label).x;

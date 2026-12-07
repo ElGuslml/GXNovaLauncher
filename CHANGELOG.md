@@ -4,6 +4,27 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH Metallica's songs (GH Warriors of Rock, 2026-12-07; GHWoRRecomp's local_docs/118 step 3):
+- `song_import.cpp` / `.h`: the 49 songs WoR's disc defines (dlc351 .. dlc399) converted from the player's own GH
+  Metallica (a recomp, a disc image or a folder) into the DLC folder's `imported-songs-ghm` (dlc.h's imported
+  folders), as GHWoRRecomp's Python prototype (`118_ghm_songs/ghm_package.py`) writes it, byte for byte: the chart
+  (`.note`, `.perf`, `.mid.qb`, the section names in five languages), the song scripts, GH Metallica's motion capture
+  and clips (the mic chain shifted by who played each anim, the drummer's sticks made for WoR's drummer skeleton), its
+  band loops (`loops.txt`), the clips' cameras and moments, the kit notes, the round stage's flags, the banks
+  re-keyed, the list entries and texts, the manifest, `songs.txt`. `song_recipes.inc` (written by
+  `118_ghm_songs/gen_song_recipe.py`): the songs' names, the band loop sets' anims and names, the World Tour-era
+  drummer skeleton's four bind translations (GH Metallica ships no drummer skeleton). `song_official.inc` (written by
+  `118_ghm_songs/gen_song_official.py`, `GhmOfficialTable`): what the official import has otherwise, as numbers only,
+  so the 39 official songs' `.note` is the official import's byte for byte (online play takes them alike): the vocal
+  star power, band moments, note corrections and vocal timings, and the lyric syllables and vocal marker lines as
+  pieces of the player's own disc (no text). The 9 songs of AddyMills's "GHM Missing Exports" take his vocal star
+  power and band moments, All Nightmare Long the rule.
+- Mods > Import: a Songs tick for GH Metallica (`ImportWhat::songs` / `songs_folder`, `ImportResult::songs`); the
+  game's row counts them, Delete removes them with its pack; only Songs ticked leaves the pack as it is. Texts in five
+  languages.
+- `gh_qb_files.cpp` / `.h`: the paks' and QB files' helpers moved out of `venue_import.cpp` for both importers (the
+  venues' packs unchanged, checked byte for byte).
+
 The Characters section (GH Warriors of Rock):
 - GH5 and Band Hero (2026-12-01, `SourceGame::kGh5` / `kBh`, `ImportGh5`): every full body WoR lacks or replaced (its
   WoR twin lacks some of the look's material names), one per mesh: GH5 21 looks, Band Hero 37 (`kGh5Looks` /

@@ -626,6 +626,7 @@ class App {
     std::vector<ImportedVenue> venues;            // the Mods folder's venues of this game
     size_t own_venues = 0;                        // of them in its own pack (venue_import.h)
     size_t own_highways = 0;                      // its pack's highways in the gallery's folder (highway_import.h)
+    size_t songs = 0;                             // its songs in the DLC folder (song_import.h)
   };
   struct CharacterImportJob {
     SourceGame game = SourceGame::kGh3;

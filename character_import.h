@@ -102,6 +102,10 @@ struct ImportWhat {
   // when the folder is empty.
   bool highways = true;
   std::filesystem::path highway_folder;
+  // GH Metallica's songs into the game's DLC folder (dlc.h's DlcFolder), a content folder of their own
+  // (song_import.h); none when the folder is empty.
+  bool songs = true;
+  std::filesystem::path songs_folder;
 };
 
 // The words of the variants' names, in the launcher's language ("Outfit", "Style": GH III's own terms, 2026-11-30;
@@ -125,6 +129,7 @@ struct ImportResult {
   int encores = 0;                   // of them with their encore's sound
   int highways = 0;                  // the highways' pictures written (highway_import.h)
   std::vector<std::filesystem::path> highway_files;  // where
+  int songs = 0;                     // the songs written (song_import.h)
   std::vector<std::string> skipped;  // a look not converted and why (the log)
   std::vector<std::string> notes;    // what was done, for the log (each venue's summary)
   uint64_t bytes = 0;                // the pack's size

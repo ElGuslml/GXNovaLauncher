@@ -19,6 +19,7 @@
 #include "hair_cloth.h"
 #include "iso.h"
 #include "highway_import.h"
+#include "song_import.h"
 #include "venue_import.h"
 
 namespace launcher {
@@ -1416,6 +1417,14 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
   const std::vector<std::filesystem::path> old_highways = ReadImportedHighways(pack_dir);
   std::error_code ec;
   std::filesystem::remove_all(work, ec);
+  // Its songs (song_import.h) written beside the DLC folder (the game lists every folder in it), then put in their
+  // place once whole, after the pack.
+  const bool songs = what.songs && !what.songs_folder.empty() && SongCount(game) > 0;
+  const std::filesystem::path songs_dir = songs ? what.songs_folder / SongFolderName(game) : std::filesystem::path();
+  const std::filesystem::path songs_work =
+      songs ? what.songs_folder.parent_path() / (".importing " + SongFolderName(game)) : std::filesystem::path();
+  if (songs) std::filesystem::remove_all(songs_work, ec);
+  bool write_pack = true;
   try {
     std::filesystem::create_directories(work);
     switch (game) {
@@ -1424,17 +1433,18 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         break;
       case SourceGame::kGhm:
       case SourceGame::kGhvh: {
-        // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h), one
-        // bar for all.
+        // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h),
+        // then its songs (song_import.h), one bar for all.
         const int venues = what.venues ? VenueCount(game) : 0;
         const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
+        const int song_count = songs ? SongCount(game) : 0;
         int looks = 0;
         if (what.characters || what.instruments) {
           result = ImportWt(
               game == SourceGame::kGhm ? kGhm : kGhvh, files, wor_archives, work, texts,
               [&](int done, int total) {
                 looks = total;
-                if (progress) progress(done, total + venues + highways);
+                if (progress) progress(done, total + venues + highways + song_count);
               },
               cancel, what);
         }
@@ -1443,7 +1453,7 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
           ImportVenues(
               game, files, wor_archives.parent_path().parent_path(), work, texts, result,
               [&](int done, int total) {
-                if (progress) progress(looks + done, looks + total + highways);
+                if (progress) progress(looks + done, looks + total + highways + song_count);
               },
               cancel);
         }
@@ -1451,10 +1461,22 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
           ImportHighways(
               game, files, what.highway_folder, work, texts, result,
               [&](int done, int total) {
-                if (progress) progress(looks + venues + done, looks + venues + total);
+                if (progress) progress(looks + venues + done, looks + venues + total + song_count);
               },
               cancel);
         }
+        if (song_count) {
+          const SongImportResult s = ImportSongs(
+              game, files, wor_archives.parent_path().parent_path(), songs_work, {},
+              [&](int done, int total) {
+                if (progress) progress(looks + venues + highways + done, looks + venues + highways + total);
+              },
+              cancel);
+          result.songs = s.songs;
+          for (const std::string& n : s.notes) result.notes.push_back(n);
+        }
+        // Only its songs ticked: the pack stays as it is.
+        write_pack = what.characters || what.instruments || venues || highways;
         break;
       }
       case SourceGame::kGh5:
@@ -1483,32 +1505,47 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         break;
       }
     }
-    // "characters", "characters and venues", "characters, venues and highways".
-    std::vector<std::string> parts;
-    if (result.characters > 0 || result.instruments > 0) parts.push_back("characters");
-    if (result.venues > 0) parts.push_back("venues");
-    if (result.highways > 0) parts.push_back("highways");
-    if (parts.empty()) parts.push_back("characters");
-    std::string what_name;
-    for (size_t i = 0; i < parts.size(); ++i) {
-      what_name += (i == 0 ? "" : i + 1 == parts.size() ? " and " : ", ") + parts[i];
+    if (write_pack) {
+      // "characters", "characters and venues", "characters, venues and highways".
+      std::vector<std::string> parts;
+      if (result.characters > 0 || result.instruments > 0) parts.push_back("characters");
+      if (result.venues > 0) parts.push_back("venues");
+      if (result.highways > 0) parts.push_back("highways");
+      if (parts.empty()) parts.push_back("characters");
+      std::string what_name;
+      for (size_t i = 0; i < parts.size(); ++i) {
+        what_name += (i == 0 ? "" : i + 1 == parts.size() ? " and " : ", ") + parts[i];
+      }
+      std::string what_text = what_name;
+      what_text[0] = char(std::toupper(static_cast<unsigned char>(what_text[0])));
+      const std::string toml =
+          std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name + ": " + what_name +
+          "\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
+          "description = \"" + what_text + " imported from the player's own copy of " + info->name +
+          ".\"\ntitle_id = \"41560883\"\n";
+      WriteFile(work / "mod.toml", toml);
+      // The old pack out of the way first (renamed, as mod_packs.cpp removes one), then the new one in its place.
+      if (std::filesystem::exists(pack_dir)) {
+        const std::filesystem::path old = parent / (".removing " + Utf8(pack_dir.filename()));
+        std::filesystem::remove_all(old, ec);
+        std::filesystem::rename(pack_dir, old);
+        std::filesystem::remove_all(old, ec);
+      }
+      std::filesystem::rename(work, pack_dir);
+    } else {
+      std::filesystem::remove_all(work, ec);
     }
-    std::string what_text = what_name;
-    what_text[0] = char(std::toupper(static_cast<unsigned char>(what_text[0])));
-    const std::string toml =
-        std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name + ": " + what_name +
-        "\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
-        "description = \"" + what_text + " imported from the player's own copy of " + info->name +
-        ".\"\ntitle_id = \"41560883\"\n";
-    WriteFile(work / "mod.toml", toml);
-    // The old pack out of the way first (renamed, as mod_packs.cpp removes one), then the new one in its place.
-    if (std::filesystem::exists(pack_dir)) {
-      const std::filesystem::path old = parent / (".removing " + Utf8(pack_dir.filename()));
-      std::filesystem::remove_all(old, ec);
-      std::filesystem::rename(pack_dir, old);
-      std::filesystem::remove_all(old, ec);
+    if (songs) {
+      // The old songs out of the way first, then the new ones in their place.
+      if (std::filesystem::exists(songs_dir)) {
+        const std::filesystem::path old = what.songs_folder.parent_path() / (".removing " + SongFolderName(game));
+        std::filesystem::remove_all(old, ec);
+        std::filesystem::rename(songs_dir, old);
+        std::filesystem::remove_all(old, ec);
+      }
+      std::filesystem::create_directories(what.songs_folder);
+      std::filesystem::rename(songs_work, songs_dir);
     }
-    std::filesystem::rename(work, pack_dir);
     result.ok = true;
     // The highways' pictures the pack had before and this import did not write again (another language's names,
     // the tick off) out of the gallery, but those another pack lists.
@@ -1517,6 +1554,8 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
     result.ok = false;
     result.error = e.what();
     std::filesystem::remove_all(work, ec);
+    if (songs) std::filesystem::remove_all(songs_work, ec);
+    result.songs = 0;
     // The pictures this import wrote, but those the pack there had or another pack lists.
     RemoveHighwayPictures(result.highway_files, parent, pack_dir, old_highways);
     result.highway_files.clear();

@@ -57,6 +57,8 @@ function(recomp_launcher_add target)
       "${dir}/gh_models.cpp"
       "${dir}/hair_cloth.cpp"
       "${dir}/highway_import.cpp"
+      "${dir}/gh_qb_files.cpp"
+      "${dir}/song_import.cpp"
       "${dir}/venue_import.cpp"
       "${dir}/venue_wt_anims.cpp"
       "${dir}/venue_wt_models.cpp"

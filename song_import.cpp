@@ -1,0 +1,2635 @@
+// song_import.h. Follows GHWoRRecomp's local_docs/evidence/118_ghm_songs/ghm_package.py and ghm_song.py, and
+// 108_song_import/build_mocap_test.py (with 104_ghm_venues/ghm_fixes.py, ska19a.py and 108_song_import/fsb.py,
+// gh5_song.py, build_package.py), step by step; each function names its Python twin. 118_ghm_songs/compare_song_packs.py
+// compares the two folders file by file.
+
+#include "song_import.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "gh_formats.h"
+#include "gh_models.h"
+#include "gh_qb_files.h"
+#include "qb_script.h"
+#include "venue_wt.h"
+
+#pragma clang fp contract(off)
+
+namespace launcher {
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+using Span = std::span<const uint8_t>;
+using ValuePtr = std::shared_ptr<qb::Value>;
+using ghqb::Entry;
+using ghqb::OutItem;
+using ghqb::QbGlobals;
+using ghqb::QbItem;
+
+struct Failure : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+// --- the recipe (song_recipes.inc) ------------------------------------------------------------------------------------
+
+struct GhmSong {
+  const char* dlc;   // WoR's name (dlc351)
+  const char* key;   // GH Metallica's song key (aceofspades)
+  const char* stem;  // its disc files' stem (AceOfSpades)
+};
+struct KeyName {
+  uint32_t key;
+  const char* name;
+};
+#include "song_recipes.inc"
+
+// --- small helpers ----------------------------------------------------------------------------------------------------
+
+// A name's key as the Python's qbasm.qbkey (lower case, '/' as '\'); a text's key from its Latin-1 bytes.
+uint32_t K(std::string_view s) { return qb::Key(s); }
+
+std::string Hex8(uint32_t v) {
+  char s[16];
+  std::snprintf(s, sizeof s, "%08X", v);
+  return s;
+}
+
+uint32_t W(Span b, size_t at) {
+  if (at > b.size() || b.size() - at < 4) throw Failure("a read past a file's end");
+  return gh::BE32(b, at);
+}
+uint16_t H(Span b, size_t at) {
+  if (at > b.size() || b.size() - at < 2) throw Failure("a read past a file's end");
+  return gh::BE16(b, at);
+}
+float F(Span b, size_t at) {
+  const uint32_t u = W(b, at);
+  float f;
+  std::memcpy(&f, &u, 4);
+  return f;
+}
+void Put32(Bytes& b, size_t at, uint32_t v) {
+  if (at > b.size() || b.size() - at < 4) throw Failure("a write past a file's end");
+  gh::PutBE32(b, at, v);
+}
+void Put16(Bytes& b, size_t at, uint32_t v) {
+  if (v > 0xFFFF) throw Failure("a 16-bit field out of range");
+  if (at > b.size() || b.size() - at < 2) throw Failure("a write past a file's end");
+  b[at] = uint8_t(v >> 8);
+  b[at + 1] = uint8_t(v);
+}
+void A32(Bytes& b, uint32_t v) { gh::AppendBE32(b, v); }
+void A16(Bytes& b, uint32_t v) {
+  if (v > 0xFFFF) throw Failure("a 16-bit field out of range");
+  b.push_back(uint8_t(v >> 8));
+  b.push_back(uint8_t(v));
+}
+void A8(Bytes& b, uint32_t v) {
+  if (v > 0xFF) throw Failure("an 8-bit field out of range");
+  b.push_back(uint8_t(v));
+}
+void Append(Bytes& out, Span b) { out.insert(out.end(), b.begin(), b.end()); }
+
+std::string Lower(std::string_view s) {
+  std::string out(s);
+  for (char& c : out) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return out;
+}
+
+// UTF-16 texts (the .qs files): the Python's str.
+using U16 = std::u16string;
+
+U16 FromAscii(std::string_view s) { return U16(s.begin(), s.end()); }
+
+// A text's Latin-1 bytes (qbasm.qbkey encodes with latin-1; a character past it would fail there).
+std::string Latin1(const U16& t) {
+  std::string out;
+  for (char16_t c : t) {
+    if (c > 0xFF) throw Failure("a text's key of a character past Latin-1");
+    out += char(c);
+  }
+  return out;
+}
+
+Bytes Utf16(const U16& t, bool big_endian) {
+  Bytes out;
+  out.reserve(t.size() * 2);
+  for (char16_t c : t) {
+    if (big_endian) {
+      out.push_back(uint8_t(c >> 8));
+      out.push_back(uint8_t(c));
+    } else {
+      out.push_back(uint8_t(c));
+      out.push_back(uint8_t(c >> 8));
+    }
+  }
+  return out;
+}
+
+// ghm_song.qs_key: the CRC of the text in UTF-16LE without the final inversion.
+uint32_t QsKey(const U16& text) { return qb::Crc(Utf16(text, false)); }
+
+bool IsSpace16(char16_t c) {
+  // str.strip()'s whitespace (the characters the texts can hold).
+  return c == u' ' || c == u'\t' || c == u'\n' || c == u'\r' || c == 0x0B || c == 0x0C || c == 0x1C || c == 0x1D ||
+         c == 0x1E || c == 0x1F || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) ||
+         c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+}
+U16 Strip(const U16& t) {
+  size_t a = 0, b = t.size();
+  while (a < b && IsSpace16(t[a])) ++a;
+  while (b > a && IsSpace16(t[b - 1])) --b;
+  return t.substr(a, b - a);
+}
+bool StartsWith(const U16& t, const char16_t* p) { return t.rfind(p, 0) == 0; }
+
+// The bytes as UTF-16LE (bytes.decode("utf-16-le"): a lone surrogate or an odd byte fails there).
+U16 DecodeUtf16Le(Span b) {
+  if (b.size() % 2) throw Failure("a text file of an odd size");
+  U16 t(b.size() / 2, u'\0');
+  for (size_t i = 0; i < t.size(); ++i) t[i] = char16_t(b[2 * i] | b[2 * i + 1] << 8);
+  for (size_t i = 0; i < t.size(); ++i) {
+    if (t[i] >= 0xD800 && t[i] < 0xDC00) {
+      if (i + 1 >= t.size() || t[i + 1] < 0xDC00 || t[i + 1] >= 0xE000) throw Failure("a text with a lone surrogate");
+      ++i;
+    } else if (t[i] >= 0xDC00 && t[i] < 0xE000) {
+      throw Failure("a text with a lone surrogate");
+    }
+  }
+  return t;
+}
+
+// An ordered {key: text} (the Python's dict: insertion order, a later value of a key in the first one's place).
+struct Texts {
+  std::vector<std::pair<uint32_t, U16>> list;
+  std::unordered_map<uint32_t, size_t> at;
+  void Set(uint32_t k, U16 v) {
+    auto it = at.find(k);
+    if (it != at.end()) {
+      list[it->second].second = std::move(v);
+    } else {
+      at[k] = list.size();
+      list.emplace_back(k, std::move(v));
+    }
+  }
+  const U16* Get(uint32_t k) const {
+    auto it = at.find(k);
+    return it == at.end() ? nullptr : &list[it->second].second;
+  }
+};
+
+bool IsHex16(char16_t c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f') || (c >= u'A' && c <= u'F'); }
+
+// ghm_song.qs_texts: a .qs file's lines `xxxxxxxx "text"` -> {key: text}.
+Texts QsTexts(Span qs) {
+  if (qs.size() >= 2 && qs[0] == 0xFF && qs[1] == 0xFE) qs = qs.subspan(2);
+  const U16 all = DecodeUtf16Le(qs);
+  Texts out;
+  size_t start = 0;
+  while (start <= all.size()) {
+    size_t end = all.find(u'\n', start);
+    if (end == U16::npos) end = all.size();
+    U16 line = all.substr(start, end - start);
+    while (!line.empty() && line.back() == u'\r') line.pop_back();
+    if (line.size() > 10 && line[8] == u' ' && line[9] == u'"') {
+      // int(line[:8], 16): hex digits (with an optional sign or underscores the Python would take; none in the files)
+      uint32_t k = 0;
+      bool ok = true;
+      for (int i = 0; i < 8; ++i) {
+        if (!IsHex16(line[i])) ok = false;
+        const char16_t c = line[i];
+        k = k << 4 | uint32_t(c <= u'9' ? c - u'0' : (c | 0x20) - u'a' + 10);
+      }
+      if (!ok) throw Failure("a .qs line whose key is not hex");
+      out.Set(k, line.back() == u'"' ? line.substr(10, line.size() - 11) : line.substr(10));
+    }
+    if (end == all.size()) break;
+    start = end + 1;
+  }
+  return out;
+}
+
+// qstext.build: a game's English texts (qs.pak.xen), the first of a key kept, an optional \L dropped.
+std::unordered_map<uint32_t, U16> GameTexts16(Span pak) {
+  std::unordered_map<uint32_t, U16> out;
+  for (const Entry& e : ghqb::ReadPak(pak, false)) {
+    U16 t;
+    bool found = false;
+    for (int be = 0; be < 2 && !found; ++be) {
+      // raw.decode(enc, "ignore"): an odd byte left out; surrogates kept as they come (the regex works on them).
+      t.assign(e.data.size() / 2, u'\0');
+      for (size_t i = 0; i < t.size(); ++i) {
+        t[i] = be ? char16_t(e.data[2 * i] << 8 | e.data[2 * i + 1]) : char16_t(e.data[2 * i] | e.data[2 * i + 1] << 8);
+      }
+      // "ignore" drops lone surrogates.
+      U16 clean;
+      for (size_t i = 0; i < t.size(); ++i) {
+        const char16_t c = t[i];
+        if (c >= 0xD800 && c < 0xDC00) {
+          if (i + 1 < t.size() && t[i + 1] >= 0xDC00 && t[i + 1] < 0xE000) {
+            clean += c;
+            clean += t[++i];
+          }
+        } else if (!(c >= 0xDC00 && c < 0xE000)) {
+          clean += c;
+        }
+      }
+      t = std::move(clean);
+      size_t from = 0;
+      while (from < t.size() && t[from] == 0xFEFF) ++from;
+      t = t.substr(from);
+      // re.findall(r'([0-9a-fA-F]{8}) "(?:\\L)?([^"\r\n]*)"', t): left to right, without overlaps.
+      size_t i = 0;
+      std::vector<std::pair<uint32_t, U16>> got;
+      while (i + 11 <= t.size()) {
+        bool hex = true;
+        for (int k = 0; k < 8 && hex; ++k) hex = IsHex16(t[i + k]);
+        if (!hex || t[i + 8] != u' ' || t[i + 9] != u'"') {
+          ++i;
+          continue;
+        }
+        auto close_at = [&](size_t s) -> size_t {
+          size_t j = s;
+          while (j < t.size() && t[j] != u'"' && t[j] != u'\r' && t[j] != u'\n') ++j;
+          return j < t.size() && t[j] == u'"' ? j : U16::npos;
+        };
+        size_t s = i + 10, end = U16::npos;
+        // The optional \L is greedy: taken when the rest still matches, else the text starts at once.
+        if (s + 1 < t.size() && t[s] == u'\\' && t[s + 1] == u'L') {
+          end = close_at(s + 2);
+          if (end != U16::npos) s += 2;
+        }
+        if (end == U16::npos) end = close_at(s);
+        if (end == U16::npos) {
+          ++i;
+          continue;
+        }
+        uint32_t k = 0;
+        for (int d = 0; d < 8; ++d) {
+          const char16_t c = t[i + d];
+          k = k << 4 | uint32_t(c <= u'9' ? c - u'0' : (c | 0x20) - u'a' + 10);
+        }
+        got.emplace_back(k, t.substr(s, end - s));
+        i = end + 1;
+      }
+      if (!got.empty()) {
+        found = true;
+        for (auto& [k, s2] : got) out.emplace(k, std::move(s2));
+      }
+    }
+  }
+  return out;
+}
+
+// bp.qs_file: "﻿" + `%08x "%s"\n` lines + "\n\n", UTF-16LE.
+Bytes QsFile(const std::vector<std::pair<uint32_t, U16>>& lines) {
+  U16 t = u"﻿";
+  for (const auto& [k, s] : lines) {
+    char h[16];
+    std::snprintf(h, sizeof h, "%08x", k);
+    t += FromAscii(h) + u" \"" + s + u"\"\n";
+  }
+  t += u"\n\n";
+  return Utf16(t, false);
+}
+
+// --- paks and QB values -----------------------------------------------------------------------------------------------
+
+const uint32_t kQb = gh::Key(".qb"), kSka = gh::Key(".ska"), kPerf = gh::Key(".perf"), kNote = gh::Key(".note"),
+               kQs = gh::Key(".qs");
+
+// An entry as the Python's pak.entries gives it (each its own file, up to ".last").
+std::vector<Entry> Entries(Span pak) { return ghqb::ReadPak(pak, false); }
+
+// build_mocap_test.file_of: the first entry with that full key's file.
+const Bytes* FileOf(const std::vector<Entry>& es, uint32_t full) {
+  for (const Entry& e : es) {
+    if (e.full == full) return &e.data;
+  }
+  return nullptr;
+}
+
+// build_mocap_test.qb_items: the file's key from its first item, its items.
+uint32_t FileKey(Span fb) { return W(fb, 0x1C + 8); }
+std::vector<QbItem> Items(Span fb) { return ghqb::QbItems(fb, FileKey(fb)); }
+
+ValuePtr Decode(Span fb, const QbItem& it) { return qb::DecodeValue(fb, it.type, it.word); }
+
+bool IsWord(uint8_t type, const qb::Value& v) {
+  return type != 0x03 && type != 0x05 && type != 0x06 && type != 0x0A && type != 0x0C && !v.ref;
+}
+
+// The first component of that name (build_mocap_test's field()), or null.
+const qb::Comp* First(const std::vector<qb::Comp>& comps, uint32_t name) {
+  for (const qb::Comp& c : comps) {
+    if (c.name == name) return &c;
+  }
+  return nullptr;
+}
+// The last (the Python's {name: value} dictionaries).
+const qb::Comp* Last(const std::vector<qb::Comp>& comps, uint32_t name) {
+  const qb::Comp* out = nullptr;
+  for (const qb::Comp& c : comps) {
+    if (c.name == name) out = &c;
+  }
+  return out;
+}
+// A component's value as an int (the Python's isinstance(v, int)), or nullopt.
+std::optional<uint32_t> WordOf(const qb::Comp* c) {
+  if (!c || !c->v || !IsWord(c->type, *c->v)) return std::nullopt;
+  return c->v->word;
+}
+
+ValuePtr WordV(uint32_t w) {
+  auto v = std::make_shared<qb::Value>();
+  v->word = w;
+  return v;
+}
+ValuePtr StructV(std::vector<qb::Comp> comps) {
+  auto v = std::make_shared<qb::Value>();
+  v->comps = std::move(comps);
+  return v;
+}
+ValuePtr ArrayV(uint8_t type, std::vector<ValuePtr> elems, std::optional<uint32_t> extra = std::nullopt) {
+  auto v = std::make_shared<qb::Value>();
+  v->array_type = type;
+  v->elems = std::move(elems);
+  v->extra = extra;
+  return v;
+}
+ValuePtr WordsV(uint8_t type, const std::vector<uint32_t>& words) {
+  std::vector<ValuePtr> e;
+  for (uint32_t w : words) e.push_back(WordV(w));
+  return ArrayV(type, std::move(e));
+}
+qb::Comp C(uint8_t type, uint32_t name, ValuePtr v) { return {type, name, std::move(v)}; }
+
+Bytes MakeQb(uint32_t key, std::vector<OutItem> items) { return ghqb::QbFile(key, items); }
+OutItem Item(uint32_t key, uint8_t type, ValuePtr v) {
+  OutItem o;
+  o.key = key;
+  o.type = type;
+  o.value = std::move(v);
+  return o;
+}
+
+Entry MakeEntry(uint32_t kind, uint32_t full, uint32_t name, Bytes data, uint32_t w3 = 0) {
+  Entry e;
+  e.kind = kind;
+  e.full = full;
+  e.name = name;
+  e.w3 = w3;
+  e.data = std::move(data);
+  return e;
+}
+
+// A Python value of a QB file as a key, for its parameters' comparison (build_mocap_test.params_of: words compared by
+// value, whatever their type).
+std::string Canon(uint8_t type, const ValuePtr& v) {
+  if (!v) return "n";
+  if (IsWord(type, *v)) return "w" + std::to_string(v->word);
+  std::string s = "t" + std::to_string(type) + (v->ref ? "r" : "") + "s" + std::string(v->str.begin(), v->str.end());
+  for (uint32_t w : v->words) s += "," + std::to_string(w);
+  s += "{";
+  for (const qb::Comp& c : v->comps) s += std::to_string(c.name) + ":" + Canon(c.type, c.v) + ";";
+  s += "}[" + std::to_string(v->array_type) + "/" + std::to_string(v->array_f3) + "/" +
+       (v->extra ? std::to_string(*v->extra) : "-") + ":";
+  for (const ValuePtr& e : v->elems) s += Canon(v->array_type, e) + ";";
+  return s + "]";
+}
+
+// --- the game's files -------------------------------------------------------------------------------------------------
+
+Bytes ReadSource(const SourceFiles& files, const std::string& path) {
+  auto d = files.Read(path);
+  if (!d) throw Failure(path + " not found in " + files.Describe());
+  return std::move(*d);
+}
+Bytes ReadFileBytes(const std::filesystem::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  if (!f) throw Failure("not found: " + p.string());
+  return Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+// A game's globals as 108_song_import/qbitems.Game reads its qb.pab: every .qb file of at least 0x30 bytes with the
+// file's own key (from its first item), the .pab's offsets absolute or from the index as more files' sizes agree.
+QbGlobals ReadGlobals(Span index, Span pab) {
+  struct Ix {
+    size_t pos, off, size;
+  };
+  std::vector<Ix> es;
+  for (const auto& [i, kind] : [&] {
+         std::vector<std::pair<size_t, uint32_t>> v;
+         for (size_t i = 0; i + 32 <= index.size(); i += 32) {
+           const uint32_t kind = W(index, i);
+           if (kind == ghqb::kLast || kind == 0) break;
+           v.emplace_back(i, kind);
+         }
+         return v;
+       }()) {
+    if (kind == kQb) es.push_back({i, W(index, i + 4), W(index, i + 8)});
+  }
+  QbGlobals g;
+  if (es.empty()) return g;
+  size_t base = SIZE_MAX;
+  for (const Ix& e : es) base = std::min(base, e.pos + e.off);
+  auto head = [&](size_t at, const Ix& e) {
+    return at + 8 <= pab.size() && W(pab, at) == 0 && W(pab, at + 4) == e.size;
+  };
+  int rel = 0, abs = 0;
+  for (const Ix& e : es) {
+    rel += head(e.pos + e.off - base, e);
+    abs += head(e.off, e);
+  }
+  for (const Ix& e : es) {
+    const size_t at = rel > abs ? e.pos + e.off - base : e.off;
+    if (at >= pab.size()) continue;
+    const size_t n = std::min(e.size, pab.size() - at);
+    if (n < 0x30) continue;
+    Bytes fb(pab.begin() + at, pab.begin() + at + n);
+    const uint32_t fk = W(fb, 0x1C + 8);
+    g.AddFile(fk, std::move(fb));
+  }
+  return g;
+}
+
+struct GameData {
+  QbGlobals g;
+  std::unordered_map<uint32_t, U16> texts;  // English (qstext)
+};
+
+// --- ghm_song: the chart ----------------------------------------------------------------------------------------------
+
+struct Section {
+  std::string type;
+  uint32_t size = 0;
+  Bytes data;
+  uint32_t n = 0;
+};
+using Sections = std::map<std::string, Section>;
+
+// ghm_song.mid_arrays, by key: the .mid.qb's items, the last of a name winning (the Python's dict by name).
+class Mid {
+ public:
+  explicit Mid(Span m) : m_(m.begin(), m.end()) {
+    for (const QbItem& it : Items(m_)) by_[it.key] = it;
+  }
+  ValuePtr Get(uint32_t key, uint8_t* type = nullptr) const {
+    auto it = by_.find(key);
+    if (it == by_.end()) return nullptr;
+    if (type) *type = it->second.type;
+    return Decode(m_, it->second);
+  }
+  // _list: an array's elements, or none.
+  std::vector<ValuePtr> List(const std::string& name) const {
+    uint8_t ty = 0;
+    ValuePtr v = Get(K(name), &ty);
+    if (!v || ty != 0x0C) return {};
+    return v->elems;
+  }
+  std::vector<uint32_t> Words(const std::string& name) const {
+    std::vector<uint32_t> out;
+    for (const ValuePtr& e : List(name)) out.push_back(e->word);
+    return out;
+  }
+  // _rows: an array of arrays -> their words.
+  std::vector<std::vector<uint32_t>> Rows(const std::string& name) const {
+    std::vector<std::vector<uint32_t>> out;
+    for (const ValuePtr& e : List(name)) {
+      std::vector<uint32_t> r;
+      for (const ValuePtr& x : e->elems) r.push_back(x->word);
+      out.push_back(std::move(r));
+    }
+    return out;
+  }
+  const Bytes& bytes() const { return m_; }
+
+ private:
+  Bytes m_;
+  std::unordered_map<uint32_t, QbItem> by_;
+};
+
+constexpr const char* kParts[3][2] = {{"guitar", ""}, {"bass", "rhythm_"}, {"drums", "drum_"}};
+constexpr const char* kDiffs[] = {"easy", "medium", "hard", "expert"};
+
+struct Note {
+  uint32_t t, length, bits, accent;
+};
+
+// ghm_song.instrument.
+std::vector<Note> Instrument(const std::vector<uint32_t>& words, bool drums) {
+  std::vector<Note> out;
+  for (size_t i = 0; i + 1 < words.size() + (words.size() % 2 ? 1 : 0) && i + 1 < words.size() + 1; i += 2) {
+    if (i + 1 >= words.size()) throw Failure("an instrument array of an odd length");
+    const uint32_t t = words[i], w = words[i + 1];
+    const uint32_t b2 = (w >> 16) & 0xFF, b3 = (w >> 24) & 0xFF;
+    const uint32_t bits = (b2 & 0x7F) | ((b3 & 0x20) << 1);
+    const uint32_t accent = (b3 & 0xF) ? (((b3 & 0xF) << 1) | 1) : 0;
+    if (!out.empty() && out.back().t == t) continue;
+    out.push_back({t, w & 0xFFFF, bits, accent});
+  }
+  if (!drums) {
+    int64_t held = -1;
+    for (Note& n : out) {
+      const uint32_t green = n.bits & 1;
+      if (held > int64_t(n.t)) n.accent &= ~1u;
+      if (green) held = std::max<int64_t>(held, int64_t(n.t) + n.length);
+    }
+  }
+  return out;
+}
+
+U16 Lyric(const U16& text) { return StartsWith(text, u"\\L") ? text.substr(2) : text; }
+
+Bytes TextField(uint32_t t, const U16& text, size_t bytes) {
+  Bytes out;
+  A32(out, t);
+  Bytes s = Utf16(text, true);
+  if (s.size() > bytes) s.resize(bytes);
+  s.resize(bytes, 0);
+  Append(out, s);
+  return out;
+}
+
+void Put(Sections& sec, const std::string& name, const std::string& type, uint32_t size,
+         const std::vector<Bytes>& elems) {
+  Section s;
+  s.type = type;
+  s.size = size;
+  for (const Bytes& e : elems) Append(s.data, e);
+  s.n = uint32_t(elems.size());
+  sec[name] = std::move(s);
+}
+
+std::vector<Bytes> Split(const Bytes& data, size_t size) {
+  std::vector<Bytes> out;
+  for (size_t i = 0; i < data.size(); i += size) out.emplace_back(data.begin() + i, data.begin() + std::min(data.size(), i + size));
+  return out;
+}
+
+// ghm_song.vocal_star_rule.
+std::vector<Bytes> VocalStarRule(const Sections& sec) {
+  const Bytes& phd = sec.at("vocalphrase").data;
+  const Bytes& vod = sec.at("vocals").data;
+  std::vector<uint32_t> ph;
+  for (size_t i = 0; i < phd.size(); i += 4) ph.push_back(W(phd, i));
+  struct V {
+    uint32_t t, l;
+  };
+  std::vector<V> vo;
+  for (size_t i = 0; i < vod.size(); i += 7) vo.push_back({W(vod, i), H(vod, i + 4)});
+  std::vector<Bytes> out;
+  int sung = 0;
+  const int first = 3, every = 6, tail = 100;
+  for (size_t i = 0; i < ph.size(); ++i) {
+    const uint32_t start = ph[i];
+    const bool has_next = i + 1 < ph.size();
+    const uint32_t nxt = has_next ? ph[i + 1] : 0;
+    std::vector<V> notes;
+    for (const V& v : vo) {
+      if (v.t >= start && (!has_next || v.t < nxt)) notes.push_back(v);
+    }
+    if (notes.empty()) continue;
+    if (sung >= first && (sung - first) % every == 0) {
+      const int64_t st = notes.front().t;
+      int64_t end = 0;
+      for (const V& v : notes) end = std::max<int64_t>(end, int64_t(v.t) + v.l);
+      end += tail;
+      if (has_next) end = std::min<int64_t>(end, int64_t(nxt) - 1);
+      Bytes e;
+      A32(e, uint32_t(st));
+      const int64_t len = std::min<int64_t>(end - st, 0xFFFF);
+      if (len < 0) throw Failure("a vocal star power of a negative length");
+      A16(e, uint32_t(len));
+      out.push_back(std::move(e));
+    }
+    ++sung;
+  }
+  return out;
+}
+
+// ghm_song._note_from_mid: every section of WoR's .note.
+Sections NoteFromMid(const Mid& a, const std::string& key, const Texts& texts, const Texts* section_texts) {
+  Sections sec;
+  for (const auto& part : kParts) {
+    const std::string p = part[0], pre = part[1];
+    for (const char* d : kDiffs) {
+      const std::vector<Note> notes = Instrument(a.Words(key + "_song_" + pre + d), p == "drums");
+      std::vector<Bytes> el;
+      for (const Note& n : notes) {
+        Bytes e;
+        A32(e, n.t);
+        A16(e, n.length);
+        A8(e, n.bits);
+        A8(e, n.accent);
+        el.push_back(std::move(e));
+      }
+      Put(sec, p + d + "instrument", "gh5_instrument_note", 8, el);
+      auto star = a.Rows(key + "_" + pre + d + "_star");
+      if (star.empty()) star = a.Rows(key + "_" + pre + "expert" + "_star");
+      el.clear();
+      for (const auto& r : star) {
+        if (r.size() < 2) throw Failure("a star power row too short");
+        Bytes e;
+        A32(e, r[0]);
+        A16(e, r[1]);
+        el.push_back(std::move(e));
+      }
+      Put(sec, p + d + "starpower", "gh5_star_note", 6, el);
+      if (p != "drums") {
+        el.clear();
+        for (const auto& r : a.Rows(key + "_" + pre + d + "_tapping")) {
+          if (r.size() < 2) throw Failure("a tapping row too short");
+          Bytes e;
+          A32(e, r[0]);
+          A32(e, r[1]);
+          el.push_back(std::move(e));
+        }
+        Put(sec, p + d + "tapping", "gh5_tapping_note", 8, el);
+      }
+    }
+  }
+  for (const char* d : kDiffs) {
+    std::vector<Bytes> el;
+    for (const auto& r : a.Rows(key + "_" + d + "_drumfill")) {
+      if (r.size() < 2) throw Failure("a drum fill row too short");
+      Bytes e;
+      A32(e, r[0]);
+      A32(e, r[1]);
+      el.push_back(std::move(e));
+    }
+    Put(sec, std::string(d) + "drumfill", "gh5_drumfill_note", 8, el);
+  }
+  {
+    std::vector<Bytes> el;
+    for (uint32_t t : a.Words(key + "_fretbars")) {
+      Bytes e;
+      A32(e, t);
+      el.push_back(std::move(e));
+    }
+    Put(sec, "fretbar", "gh5_fretbar_note", 4, el);
+  }
+  {
+    std::vector<Bytes> el;
+    for (const auto& r : a.Rows(key + "_timesig")) {
+      if (r.size() < 3) throw Failure("a time signature row too short");
+      Bytes e;
+      A32(e, r[0]);
+      A8(e, r[1]);
+      A8(e, r[2]);
+      el.push_back(std::move(e));
+    }
+    Put(sec, "timesig", "gh5_timesig_note", 6, el);
+  }
+  const uint32_t kHold = K("time"), kText = K("marker");
+  {
+    std::unordered_map<uint32_t, U16> names_of;
+    if (section_texts) {
+      for (const auto& [k, t] : section_texts->list) {
+        names_of[K(key + "_guitar_markers_text_" + Lower(Hex8(K(Latin1(t)))))] = t;
+      }
+    }
+    std::vector<Bytes> el;
+    for (const ValuePtr& s : a.List(key + "_guitar_markers")) {
+      const qb::Comp* tc = Last(s->comps, kText);
+      U16 text;
+      if (auto w = WordOf(tc)) {
+        auto it = names_of.find(*w);
+        if (it != names_of.end()) text = it->second;
+      }
+      text = Strip(text);
+      if (!text.empty() && !StartsWith(text, u"\\")) text = u"\\u[m]" + text;
+      const auto hold = WordOf(Last(s->comps, kHold));
+      if (!hold) throw Failure("a guitar marker without a time");
+      Bytes e;
+      A32(e, *hold);
+      A32(e, text.empty() ? 0 : QsKey(text));
+      el.push_back(std::move(e));
+    }
+    Put(sec, "guitarmarkers", "gh5_marker_note", 8, el);
+  }
+  {
+    const auto v = a.Words(key + "_song_vocals");
+    std::vector<Bytes> el;
+    for (size_t i = 0; i < v.size(); i += 3) {
+      if (i + 2 >= v.size()) throw Failure("a vocals array of a length not a multiple of 3");
+      Bytes e;
+      A32(e, v[i]);
+      A16(e, v[i + 1]);
+      A8(e, v[i + 2]);
+      el.push_back(std::move(e));
+    }
+    Put(sec, "vocals", "gh5_vocal_note", 7, el);
+  }
+  {
+    const auto ph = a.Words(key + "_vocals_phrases");
+    std::vector<Bytes> el;
+    for (size_t i = 0; i < ph.size(); i += 2) {
+      Bytes e;
+      A32(e, ph[i]);
+      el.push_back(std::move(e));
+    }
+    Put(sec, "vocalphrase", "gh5_vocal_phrase", 4, el);
+  }
+  {
+    std::vector<Bytes> el;
+    for (const ValuePtr& s : a.List(key + "_lyrics")) {
+      U16 text;
+      if (auto w = WordOf(Last(s->comps, K("text")))) {
+        if (const U16* t = texts.Get(*w)) text = *t;
+      } else if (Last(s->comps, K("text"))) {
+        throw Failure("a lyric whose text is not a key");
+      }
+      const auto hold = WordOf(Last(s->comps, kHold));
+      if (!hold) throw Failure("a lyric without a time");
+      el.push_back(TextField(*hold, Lyric(text), 64));
+    }
+    Put(sec, "vocallyrics", "gh5_vocal_lyric", 68, el);
+  }
+  Put(sec, "vocalstarpower", "gh5_star_note", 6, {});
+  {
+    std::vector<Bytes> el;
+    for (const auto& r : a.Rows(key + "_vocals_freeform")) {
+      if (r.size() < 3) throw Failure("a freeform row too short");
+      Bytes e;
+      A32(e, r[0]);
+      A32(e, r[1]);
+      A16(e, r[2] & 0xFFFF);
+      el.push_back(std::move(e));
+    }
+    Put(sec, "vocalfreeform", "gh5_vocal_freeform_note", 10, el);
+  }
+  {
+    std::vector<Bytes> el;
+    for (const ValuePtr& s : a.List(key + "_vocals_markers")) {
+      U16 text;
+      if (auto w = WordOf(Last(s->comps, kText))) {
+        if (const U16* t = texts.Get(*w)) text = *t;
+      }
+      const auto hold = WordOf(Last(s->comps, kHold));
+      if (!hold) throw Failure("a vocal marker without a time");
+      el.push_back(TextField(*hold, Lyric(text), 256));
+    }
+    Put(sec, "vocalsmarkers", "gh5_vocal_marker_note", 260, el);
+  }
+  Put(sec, "bandmoment", "gh5_band_moment_note", 8, {});
+  return sec;
+}
+
+// ghm_song.note_from_mid: the official import's table applied, or the vocal star power by rule.
+Sections NoteSections(const Mid& a, const std::string& key, const std::string& dlc, const Texts& texts,
+                      const Texts* section_texts, const OfficialSong* fix) {
+  Sections sec = NoteFromMid(a, key, texts, section_texts);
+  if (!fix || (fix->whole.empty() && fix->notes.empty() && fix->texts.empty())) {
+    const std::vector<Bytes> el = VocalStarRule(sec);
+    Section& s = sec["vocalstarpower"];
+    s.data.clear();
+    for (const Bytes& e : el) Append(s.data, e);
+    s.n = uint32_t(el.size());
+    return sec;
+  }
+  // The disc's lyric syllables and vocal marker lines (before the table), the pieces' sources: each element's text up
+  // to its first NUL (ghm_song.decode_elem).
+  std::map<char, std::vector<U16>> disc;
+  for (const auto& [source, name] : {std::pair<char, const char*>{'l', "vocallyrics"}, {'m', "vocalsmarkers"}}) {
+    const Section& s = sec.at(name);
+    for (const Bytes& e : Split(s.data, s.size)) {
+      U16 t;
+      for (size_t i = 4; i + 1 < e.size(); i += 2) {
+        const char16_t c = char16_t((e[i] << 8) | e[i + 1]);
+        if (c == 0) break;
+        t.push_back(c);
+      }
+      disc[source].push_back(std::move(t));
+    }
+  }
+  for (const OfficialSong::Text& tx : fix->texts) {
+    Section& s = sec.at(tx.section);
+    const size_t field = s.size - 4;
+    std::vector<Bytes> el;
+    for (const OfficialSong::TextRow& row : tx.rows) {
+      U16 text;
+      for (const OfficialSong::Piece& p : row.pieces) {
+        const std::vector<U16>& from = disc.at(p.source);
+        if (p.index >= from.size()) throw Failure("an official text piece past the disc's elements");
+        const U16& whole = from[p.index];
+        if (p.start > p.end || p.end > whole.size()) throw Failure("an official text piece past its element's text");
+        text += whole.substr(p.start, p.end - p.start);
+      }
+      el.push_back(TextField(row.time, text, field));
+    }
+    s.data.clear();
+    for (const Bytes& e : el) Append(s.data, e);
+    s.n = uint32_t(el.size());
+  }
+  for (const OfficialSong::Whole& w : fix->whole) {
+    Section& s = sec.at(w.section);
+    if (w.data.size() % s.size) throw Failure("an official section of a size not its elements'");
+    s.data = w.data;
+    s.n = uint32_t(w.data.size() / s.size);
+  }
+  for (const OfficialSong::Notes& n : fix->notes) {
+    Section& s = sec.at(n.section);
+    std::vector<Bytes> gone = Split(n.remove, 8);
+    std::vector<Bytes> el;
+    for (Bytes& e : Split(s.data, s.size)) {
+      if (std::find(gone.begin(), gone.end(), e) == gone.end()) el.push_back(std::move(e));
+    }
+    for (Bytes& e : Split(n.add, 8)) el.push_back(std::move(e));
+    std::stable_sort(el.begin(), el.end(), [](const Bytes& x, const Bytes& y) { return W(x, 0) < W(y, 0); });
+    s.data.clear();
+    for (const Bytes& e : el) Append(s.data, e);
+    s.n = uint32_t(el.size());
+  }
+  return sec;
+}
+
+// ghm_song.NOTE_ORDER.
+constexpr const char* kNoteOrder[] = {
+    "drumshardstarpower", "bassmediumstarpower", "vocalsmarkers", "drumsexpertstarpower", "guitarhardinstrument",
+    "guitarhardtapping", "mediumdrumfill", "guitarmediumtapping", "guitarexperttapping", "basshardstarpower",
+    "vocalstarpower", "vocalphrase", "guitarhardstarpower", "guitarmarkers", "fretbar", "vocals", "harddrumfill",
+    "drumseasyinstrument", "guitareasytapping", "guitarmediumstarpower", "basseasyinstrument", "guitarexpertinstrument",
+    "guitarexpertstarpower", "drumsexpertinstrument", "bassmediumtapping", "vocalfreeform", "basseasystarpower",
+    "drumsmediuminstrument", "basshardinstrument", "vocallyrics", "timesig", "basseasytapping", "drumseasystarpower",
+    "bassmediuminstrument", "guitarmediuminstrument", "bassexperttapping", "drumsmediumstarpower", "easydrumfill",
+    "bandmoment", "bassexpertinstrument", "drumshardinstrument", "expertdrumfill", "basshardtapping",
+    "bassexpertstarpower", "guitareasystarpower", "guitareasyinstrument"};
+
+// ghm_song.note_file.
+Bytes NoteFile(const std::string& dlc, const Sections& sec) {
+  Bytes out;
+  A32(out, 0x40A000D2);
+  A32(out, K(dlc));
+  A32(out, uint32_t(std::size(kNoteOrder)));
+  A32(out, K("note"));
+  out.resize(out.size() + 12, 0);
+  for (const char* name : kNoteOrder) {
+    const Section& s = sec.at(name);
+    A32(out, K(name));
+    A32(out, s.n);
+    A32(out, K(s.type));
+    A32(out, s.size);
+    Append(out, s.data);
+  }
+  return out;
+}
+
+constexpr const char* kMidItems[] = {"_anim_notes", "_anim", "_drums_notes", "_scripts", "_cameras_notes",
+                                     "_cameras", "_performance", "_crowd_notes", "_crowd", "_lightshow_notes",
+                                     "_lightshow", "_facial"};
+constexpr const char* kLangs[5][2] = {{"en", ""}, {"fr", "_f"}, {"it", "_i"}, {"de", "_g"}, {"es", "_s"}};
+
+U16 SectionName(const U16& text) {
+  const U16 t = Strip(text);
+  return StartsWith(t, u"\\") ? t : u"\\u[m]" + t;
+}
+
+struct Row {
+  uint32_t key;
+  U16 by_lang[5];  // kLangs' order
+};
+
+using Translations = std::array<const Texts*, 5>;  // per language, the song's section names (null: none)
+
+const U16& Translated(const Translations& tr, int lang, uint32_t k, const U16& en) {
+  if (tr[lang]) {
+    if (const U16* t = tr[lang]->Get(k)) return *t;
+  }
+  return en;
+}
+
+void SortRows(std::vector<Row>& rows) {
+  std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.by_lang[0] < b.by_lang[0]; });
+}
+
+// ghm_song.localized.
+std::vector<Row> Localized(const Texts* section_texts, const Translations& tr) {
+  std::vector<Row> rows;
+  if (!section_texts) return rows;
+  for (const auto& [k, en] : section_texts->list) {
+    Row r;
+    const U16 name = SectionName(en);
+    r.key = QsKey(name);
+    for (int l = 0; l < 5; ++l) r.by_lang[l] = l == 0 ? name : SectionName(Translated(tr, l, k, en));
+    rows.push_back(std::move(r));
+  }
+  SortRows(rows);
+  return rows;
+}
+
+// ghm_song.marker_rows.
+std::vector<Row> MarkerRows(std::vector<Row> rows, const Sections& sec, const Texts* section_texts,
+                            const Translations& tr) {
+  std::unordered_set<uint32_t> have;
+  for (const Row& r : rows) have.insert(r.key);
+  const Section& gm = sec.at("guitarmarkers");
+  std::set<uint32_t> want;
+  for (size_t i = 0; i < gm.data.size(); i += gm.size) {
+    const uint32_t k = W(gm.data, i + 4);
+    if (k && !have.count(k)) want.insert(k);
+  }
+  std::vector<Row> extra;
+  std::unordered_set<uint32_t> replaced;
+  auto form = [](int f, const U16& t) -> U16 {
+    if (f == 0) return u"\\u[m] " + Strip(t);
+    if (f == 1) return u"\\u[m]" + t;
+    return t;
+  };
+  if (section_texts) {
+    for (const auto& [k, en] : section_texts->list) {
+      for (int f = 0; f < 3; ++f) {
+        const uint32_t q = QsKey(form(f, en));
+        if (want.count(q)) {
+          want.erase(q);
+          replaced.insert(QsKey(SectionName(en)));
+          Row r;
+          r.key = q;
+          for (int l = 0; l < 5; ++l) r.by_lang[l] = l == 0 ? form(f, en) : form(f, Translated(tr, l, k, en));
+          extra.push_back(std::move(r));
+        }
+      }
+    }
+  }
+  if (!want.empty()) {
+    std::string s;
+    for (uint32_t k : want) s += (s.empty() ? "" : ", ") + Hex8(k);
+    throw Failure("guitar markers without a text: " + s);
+  }
+  std::vector<Row> out;
+  for (Row& r : rows) {
+    if (!replaced.count(r.key)) out.push_back(std::move(r));
+  }
+  for (Row& r : extra) out.push_back(std::move(r));
+  SortRows(out);
+  return out;
+}
+
+// ghm_song.mid_qb.
+Bytes MidQb(const Mid& a, const std::string& key, const std::string& dlc, const std::vector<Row>& rows) {
+  std::vector<OutItem> items;
+  for (const char* suf : kMidItems) {
+    uint8_t ty = 0;
+    ValuePtr v = a.Get(K(key + suf), &ty);
+    if (!v) {
+      ty = 0x0C;
+      v = ArrayV(0, {}, 0u);
+    }
+    items.push_back(Item(K(dlc + suf), ty, v));
+  }
+  std::vector<uint32_t> keys;
+  for (const Row& r : rows) keys.push_back(r.key);
+  items.push_back(Item(K(dlc + "_localized_strings"), 0x0C, WordsV(0x1C, keys)));
+  return MakeQb(K("songs\\" + dlc + ".mid.qb"), items);
+}
+
+// ghm_song.qs_files: English ends with two empty lines, the others with one.
+std::array<Bytes, 5> QsFiles(const std::vector<Row>& rows) {
+  std::array<Bytes, 5> out;
+  for (int l = 0; l < 5; ++l) {
+    std::vector<std::pair<uint32_t, U16>> lines;
+    for (const Row& r : rows) lines.emplace_back(r.key, r.by_lang[l]);
+    Bytes d = QsFile(lines);
+    if (l != 0) d.resize(d.size() - 2);
+    out[l] = std::move(d);
+  }
+  return out;
+}
+
+// gh5_song.key_map and swap_words.
+constexpr const char* kSuffixes[] = {"_song_scripts", "_scriptevents", "_anim_notes", "_anim", "_drums_notes",
+                                     "_scripts", "_cameras_notes", "_cameras", "_performance", "_crowd_notes", "_crowd",
+                                     "_lightshow_notes", "_lightshow", "_facial", "_localized_strings",
+                                     "_song_startup"};
+constexpr const char* kPrefixes[] = {"car_male_anim_struct_", "car_male_alt_anim_struct_", "car_female_anim_struct_",
+                                     "car_female_alt_anim_struct_"};
+
+std::string ReplaceAll(std::string s, const std::string& from, const std::string& to) {
+  if (from.empty()) return s;
+  for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size())) s.replace(at, from.size(), to);
+  return s;
+}
+
+std::unordered_map<uint32_t, uint32_t> KeyMap(const std::string& internal, const std::string& dlc) {
+  std::vector<std::string> strings{internal};
+  for (const char* x : kSuffixes) strings.push_back(internal + x);
+  for (const char* x : kPrefixes) strings.push_back(x + internal);
+  for (const char* x : {".mid.qb", ".mid.qs", ".note", ".perf", ".perf.xml.qb", "_song_scripts.qb"}) {
+    strings.push_back("songs/" + internal + x);
+  }
+  std::unordered_map<uint32_t, uint32_t> m;
+  for (const std::string& s : strings) m[K(s)] = K(ReplaceAll(s, internal, dlc));
+  return m;
+}
+
+Bytes SwapWords(Span data, const std::unordered_map<uint32_t, uint32_t>& m) {
+  Bytes b(data.begin(), data.end());
+  for (size_t at = 0; at + 4 <= b.size(); at += 4) {
+    auto it = m.find(gh::BE32(b, at));
+    if (it != m.end()) gh::PutBE32(b, at, it->second);
+  }
+  return b;
+}
+
+// ghm_song.song_scripts.
+Bytes SongScripts(Span data, const std::string& key, const std::string& dlc) {
+  auto m = KeyMap(key, dlc);
+  for (const char* sex : {"male", "female"}) {
+    m[K(std::string("car_") + sex + "_anim_struct_" + key + "_alt")] =
+        K(std::string("car_") + sex + "_anim_struct_" + dlc + "_alt");
+  }
+  Bytes out = SwapWords(data, m);
+  if (out.size() < 0x1C) throw Failure("a song scripts file too short");
+  Bytes head(20, 0);
+  gh::PutBE32(head, 0, 0x1C000000);
+  gh::PutBE32(head, 8, uint32_t(out.size() - 0x1C));
+  Bytes r(out.begin(), out.begin() + 8);
+  Append(r, head);
+  r.insert(r.end(), out.begin() + 0x1C, out.end());
+  return r;
+}
+
+// ghm_song.perf_xml.
+Bytes PerfXml(const std::string& dlc) {
+  return MakeQb(K("songs\\" + dlc + ".perf.xml.qb"), {Item(K(dlc + "_scriptevents"), 0x0C, ArrayV(0x0A, {}))});
+}
+
+bool InSet(uint32_t n, std::initializer_list<uint32_t> s) { return std::find(s.begin(), s.end(), n) != s.end(); }
+bool AutocutKeep(uint32_t n) { return (n >= 8 && n < 32) || InSet(n, {38, 43, 45, 46, 48, 57, 60, 74, 75}); }
+bool MomentNote(uint32_t n) { return (n >= 3 && n < 7) || (n >= 33 && n < 37) || (n >= 90 && n < 100); }
+constexpr uint32_t kStandIns[] = {15, 60, 61, 10, 13, 8};
+
+int64_t FrameMs(int64_t t) {
+  const int64_t f = (t * 30) / 1000;  // t * 30 // 1000 (times are positive)
+  return int64_t(double(f * 1000) / 30.0 + 0.5);
+}
+
+struct Cam {
+  uint32_t t, length, note;
+};
+
+// ghm_song.autocut.
+std::vector<Cam> Autocut(std::vector<Cam> notes) {
+  std::sort(notes.begin(), notes.end(), [](const Cam& a, const Cam& b) {
+    return std::tie(a.t, a.length, a.note) < std::tie(b.t, b.length, b.note);
+  });
+  std::map<int64_t, std::pair<uint32_t, uint32_t>> at;
+  for (const Cam& c : notes) at[FrameMs(c.t)] = {c.length, c.note};
+  struct Cut {
+    int64_t t, length;
+    uint32_t n;
+  };
+  std::vector<Cut> cuts;
+  size_t si = 0;
+  for (const auto& [t, ln] : at) {
+    auto [length, n] = ln;
+    if (MomentNote(n)) {
+      const std::optional<uint32_t> prev = cuts.empty() ? std::nullopt : std::optional<uint32_t>(cuts.back().n);
+      n = kStandIns[si % std::size(kStandIns)];
+      ++si;
+      if (prev && n == *prev) {
+        n = kStandIns[si % std::size(kStandIns)];
+        ++si;
+      }
+    } else if (!AutocutKeep(n)) {
+      continue;
+    }
+    cuts.push_back({t, length, n});
+  }
+  std::vector<Cam> out;
+  for (size_t i = 0; i < cuts.size(); ++i) {
+    const int64_t l = i + 1 < cuts.size() ? cuts[i + 1].t - cuts[i].t : FrameMs(cuts[i].length);
+    out.push_back({uint32_t(cuts[i].t), uint32_t(std::min<int64_t>(l, 0xFFFF)), cuts[i].n});
+  }
+  return out;
+}
+
+const uint32_t kCamNote = K("gh5_camera_note"), kActorLoops = K("gh5_actor_loops");
+
+// ghm_song._actor_loops.
+Bytes ActorLoops(const std::string& sex) {
+  std::vector<uint32_t> w;
+  auto member = [&](const char* pak, const char* st) {
+    for (uint32_t x : {K(pak), K(st), K("guitarist_finger_anims_car_" + sex), K("fret_anims_rocker"),
+                       K("CAR_" + sex + "_normal"), K("facial_anims_" + sex + "_rocker")}) {
+      w.push_back(x);
+    }
+  };
+  member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
+  member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
+  member("l_sing_jeffs_lowkey_anims", "L_SING_JeffS_Lowkey_anims_set");
+  member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
+  for (uint32_t x : {K("L_DRUM_Loops_Standard_anims"), 0xFD6E3D97u, K("facial_anims_" + sex + "_rocker")}) w.push_back(x);
+  Bytes out;
+  for (uint32_t x : w) A32(out, x);
+  return out;
+}
+
+void AppendCam(Bytes& out, const Cam& c) {
+  A32(out, c.t);
+  A16(out, c.length);
+  A8(out, c.note);
+}
+
+// ghm_song.perf_file.
+Bytes PerfFile(const Mid& a, const std::string& key, const std::string& dlc) {
+  const auto v = a.Words(key + "_cameras_notes");
+  std::vector<Cam> notes;
+  for (size_t i = 0; i + 1 < v.size(); i += 2) notes.push_back({v[i], v[i + 1] & 0xFFFF, (v[i + 1] >> 16) & 0xFF});
+  if (v.size() % 2) throw Failure("a camera notes array of an odd length");
+  const std::vector<Cam> cuts = Autocut(notes);
+  Bytes out;
+  for (uint32_t x : {0x40A001A3u, K(dlc), 6u, K("perf"), 0x0930B9AEu, 0x6Cu, 0u}) A32(out, x);
+  A32(out, K("autocutcameras"));
+  A32(out, uint32_t(cuts.size()));
+  A32(out, kCamNote);
+  for (const Cam& c : cuts) AppendCam(out, c);
+  A32(out, K("momentcameras"));
+  A32(out, 0);
+  A32(out, kCamNote);
+  for (auto [sex, alt] : {std::pair{"female", ""}, std::pair{"female", "alt_"}, std::pair{"male", ""},
+                          std::pair{"male", "alt_"}}) {
+    A32(out, K(std::string("car_") + sex + "_" + alt + "anim_struct_" + dlc));
+    A32(out, 1);
+    A32(out, kActorLoops);
+    Append(out, ActorLoops(sex));
+  }
+  return out;
+}
+
+// --- the anims (ska19a.py, build_mocap_test.drum_to_wor) --------------------------------------------------------------
+
+struct RotKey {
+  uint32_t t;
+  double q[4];
+};
+struct TransKey {
+  double t;  // a float32's value
+  double v[3];
+};
+struct SkaKeys {
+  int bones = 0;
+  std::map<int, std::vector<RotKey>> rot;
+  std::map<int, std::vector<TransKey>> trans;
+  std::map<int, size_t> qoff, toff;
+};
+
+// ska19a.read.
+SkaKeys ReadSkaKeys(Span d) {
+  SkaKeys a;
+  const int nb = H(d, 0x2C);
+  a.bones = nb;
+  const uint32_t q0 = W(d, 0x78), t0 = W(d, 0x7C), qs = W(d, 0x80), ts = W(d, 0x84);
+  std::vector<uint16_t> qsz(nb), tsz(nb);
+  for (int i = 0; i < nb; ++i) qsz[i] = H(d, qs + 2 * size_t(i));
+  for (int i = 0; i < nb; ++i) tsz[i] = H(d, ts + 2 * size_t(i));
+  size_t at = q0;
+  for (int i = 0; i < nb; ++i) {
+    if (!qsz[i]) continue;
+    a.qoff[i] = at;
+    auto& keys = a.rot[i];
+    for (size_t j = 0; j < qsz[i] / 8u; ++j) {
+      const size_t k = at + 8 * j;
+      RotKey r;
+      r.t = H(d, k);
+      const double x = int16_t(H(d, k + 2)) / 32767.0, y = int16_t(H(d, k + 4)) / 32767.0,
+                   z = int16_t(H(d, k + 6)) / 32767.0;
+      r.q[0] = x;
+      r.q[1] = y;
+      r.q[2] = z;
+      r.q[3] = std::sqrt(std::max(0.0, 1.0 - x * x - y * y - z * z));
+      keys.push_back(r);
+    }
+    at += (size_t(qsz[i]) + 15) & ~size_t(15);
+  }
+  at = t0;
+  for (int i = 0; i < nb; ++i) {
+    if (!tsz[i]) continue;
+    a.toff[i] = at;
+    auto& keys = a.trans[i];
+    for (size_t j = 0; j < tsz[i] / 16u; ++j) {
+      const size_t k = at + 16 * j;
+      keys.push_back({double(F(d, k)), {double(F(d, k + 4)), double(F(d, k + 8)), double(F(d, k + 12))}});
+    }
+    at += tsz[i];
+  }
+  return a;
+}
+
+// ska19a.at_time: linear between keys, rotations nlerp.
+std::array<double, 4> AtTime(const std::vector<RotKey>& keys, double t) {
+  auto get = [](const RotKey& k) { return std::array<double, 4>{k.q[0], k.q[1], k.q[2], k.q[3]}; };
+  if (t <= keys.front().t) return get(keys.front());
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    const double ta = keys[i].t, tb = keys[i + 1].t;
+    if (ta <= t && t <= tb) {
+      const double f = tb == ta ? 0.0 : (t - ta) / (tb - ta);
+      auto a = get(keys[i]), b = get(keys[i + 1]);
+      double dot = 0;
+      for (int k = 0; k < 4; ++k) dot += a[k] * b[k];
+      if (dot < 0)
+        for (double& x : b) x = -x;
+      std::array<double, 4> v;
+      for (int k = 0; k < 4; ++k) v[k] = a[k] + (b[k] - a[k]) * f;
+      double s = 0;
+      for (double x : v) s += x * x;
+      double n = std::sqrt(s);
+      if (n == 0) n = 1.0;
+      for (double& x : v) x /= n;
+      return v;
+    }
+  }
+  return get(keys.back());
+}
+std::array<double, 3> AtTime(const std::vector<TransKey>& keys, double t) {
+  auto get = [](const TransKey& k) { return std::array<double, 3>{k.v[0], k.v[1], k.v[2]}; };
+  if (t <= keys.front().t) return get(keys.front());
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    const double ta = keys[i].t, tb = keys[i + 1].t;
+    if (ta <= t && t <= tb) {
+      const double f = tb == ta ? 0.0 : (t - ta) / (tb - ta);
+      std::array<double, 3> v;
+      for (int k = 0; k < 3; ++k) v[k] = keys[i].v[k] + (keys[i + 1].v[k] - keys[i].v[k]) * f;
+      return v;
+    }
+  }
+  return get(keys.back());
+}
+
+using M3 = std::array<std::array<double, 3>, 3>;
+
+// gh3_to_wor.qmat.
+M3 QMat(const std::array<double, 4>& q) {
+  const double x = q[0], y = q[1], z = q[2], w = q[3];
+  return {{{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+           {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+           {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}}};
+}
+M3 Mul(const M3& a, const M3& b) {
+  M3 r{};
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+  return r;
+}
+// A row vector times a matrix.
+std::array<double, 3> RowMul(const std::array<double, 3>& v, const M3& m) {
+  std::array<double, 3> r;
+  for (int j = 0; j < 3; ++j) r[j] = v[0] * m[0][j] + v[1] * m[1][j] + v[2] * m[2][j];
+  return r;
+}
+// gh3_to_wor.mat_q.
+std::array<double, 4> MatQ(const M3& R) {
+  const double t = R[0][0] + R[1][1] + R[2][2];
+  double s, w, x, y, z;
+  if (t > 0) {
+    s = std::sqrt(t + 1) * 2;
+    w = s / 4;
+    x = (R[2][1] - R[1][2]) / s;
+    y = (R[0][2] - R[2][0]) / s;
+    z = (R[1][0] - R[0][1]) / s;
+  } else if (R[0][0] > R[1][1] && R[0][0] > R[2][2]) {
+    s = std::sqrt(1 + R[0][0] - R[1][1] - R[2][2]) * 2;
+    w = (R[2][1] - R[1][2]) / s;
+    x = s / 4;
+    y = (R[0][1] + R[1][0]) / s;
+    z = (R[0][2] + R[2][0]) / s;
+  } else if (R[1][1] > R[2][2]) {
+    s = std::sqrt(1 + R[1][1] - R[0][0] - R[2][2]) * 2;
+    w = (R[0][2] - R[2][0]) / s;
+    x = (R[0][1] + R[1][0]) / s;
+    y = s / 4;
+    z = (R[1][2] + R[2][1]) / s;
+  } else {
+    s = std::sqrt(1 + R[2][2] - R[0][0] - R[1][1]) * 2;
+    w = (R[1][0] - R[0][1]) / s;
+    x = (R[0][2] + R[2][0]) / s;
+    y = (R[1][2] + R[2][1]) / s;
+    z = s / 4;
+  }
+  std::array<double, 4> q{x, y, z, w};
+  if (w < 0)
+    for (double& c : q) c = -c;
+  return q;
+}
+
+constexpr int kSticks[2][2] = {{112, 126}, {113, 127}};
+
+struct DrumBinds {
+  std::map<int, std::array<double, 3>> wt, wor;
+};
+
+void PutF32(Bytes& b, size_t at, double x) {
+  const float f = float(x);
+  if (std::isinf(f) && !std::isinf(x)) throw Failure("a float too large to pack");
+  uint32_t u;
+  std::memcpy(&u, &f, 4);
+  Put32(b, at, u);
+}
+
+// build_mocap_test.drum_to_wor.
+std::optional<Bytes> DrumToWor(Span d, const DrumBinds& binds) {
+  const SkaKeys a = ReadSkaKeys(d);
+  for (const auto& s : kSticks)
+    for (int b : s)
+      if (!a.rot.count(b) || !a.trans.count(b)) return std::nullopt;
+  Bytes out(d.begin(), d.end());
+  auto put_q = [&](size_t at, uint32_t t, std::array<double, 4> q) {
+    if (q[3] < 0)
+      for (double& c : q) c = -c;
+    int v[3];
+    for (int k = 0; k < 3; ++k) v[k] = int(std::max(-32767.0, std::min(32767.0, std::nearbyint(q[k] * 32767))));
+    Put16(out, at, t);
+    Put16(out, at + 2, uint16_t(int16_t(v[0])));
+    Put16(out, at + 4, uint16_t(int16_t(v[1])));
+    Put16(out, at + 6, uint16_t(int16_t(v[2])));
+  };
+  for (const auto& s : kSticks) {
+    const int stick = s[0], slave = s[1];
+    const auto& st_rot = a.rot.at(stick);
+    const auto& st_tr = a.trans.at(stick);
+    const auto& sl_rot = a.rot.at(slave);
+    const auto& sl_tr = a.trans.at(slave);
+    const auto& wt_stick = binds.wt.at(stick);
+    const auto& wt_slave = binds.wt.at(slave);
+    const auto& wor_slave = binds.wor.at(slave);
+    const auto& wor_stick = binds.wor.at(stick);
+    for (size_t j = 0; j < sl_rot.size(); ++j) {
+      const RotKey& k = sl_rot[j];
+      const M3 R = Mul(QMat({k.q[0], k.q[1], k.q[2], k.q[3]}), QMat(AtTime(st_rot, k.t)));
+      put_q(a.qoff.at(slave) + 8 * j, k.t, MatQ(R));
+    }
+    for (size_t j = 0; j < sl_tr.size(); ++j) {
+      const TransKey& k = sl_tr[j];
+      const auto tr = AtTime(st_tr, k.t);
+      std::array<double, 3> p_stick, base;
+      for (int c = 0; c < 3; ++c) {
+        p_stick[c] = wt_stick[c] + tr[c];
+        base[c] = wt_slave[c] + k.v[c];
+      }
+      auto pos = RowMul(base, QMat(AtTime(st_rot, k.t)));
+      for (int c = 0; c < 3; ++c) pos[c] = pos[c] + p_stick[c];
+      const size_t at = a.toff.at(slave) + 16 * j;
+      PutF32(out, at, k.t);
+      for (int c = 0; c < 3; ++c) PutF32(out, at + 4 + 4 * c, pos[c] - wor_slave[c]);
+    }
+    for (size_t j = 0; j < st_rot.size(); ++j) {
+      const RotKey& k = st_rot[j];
+      const auto qs = AtTime(sl_rot, k.t);
+      put_q(a.qoff.at(stick) + 8 * j, k.t, {-qs[0], -qs[1], -qs[2], qs[3]});
+    }
+    for (size_t j = 0; j < st_tr.size(); ++j) {
+      const TransKey& k = st_tr[j];
+      const auto qs = AtTime(sl_rot, k.t);
+      const auto tr = AtTime(sl_tr, k.t);
+      std::array<double, 3> ts;
+      for (int c = 0; c < 3; ++c) ts[c] = -(wt_slave[c] + tr[c]);
+      const M3 m = QMat(qs);
+      M3 mt;
+      for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) mt[r][c] = m[c][r];
+      const auto local = RowMul(ts, mt);
+      const size_t at = a.toff.at(stick) + 16 * j;
+      PutF32(out, at, k.t);
+      for (int c = 0; c < 3; ++c) PutF32(out, at + 4 + 4 * c, local[c] - wor_stick[c]);
+    }
+  }
+  return out;
+}
+
+// --- build_mocap_test: the song pak with the capture ------------------------------------------------------------------
+
+const uint32_t kAnims = K("anims"), kNone = K("none"), kDrummer = K("drummer"), kScr = K("scr"), kTime = K("time"),
+               kParams = K("params");
+
+// The song scripts' clips: {clip: [(member, anim)]} of the anims that are names (drummer_anims, band_anims, the
+// clips' members of scriptevents_with_clips).
+struct ClipMember {
+  uint32_t member, anim;
+  uint8_t type;
+};
+std::vector<std::pair<uint32_t, std::vector<ClipMember>>> ClipAnims(Span scripts) {
+  std::vector<std::pair<uint32_t, std::vector<ClipMember>>> out;
+  for (const QbItem& it : Items(scripts)) {
+    if (it.type != 0x0A) continue;
+    const ValuePtr v = Decode(scripts, it);
+    for (const qb::Comp& c : v->comps) {
+      if (c.name == kAnims && c.type == 0x0A) {
+        std::vector<ClipMember> ms;
+        for (const qb::Comp& m : c.v->comps) ms.push_back({m.name, IsWord(m.type, *m.v) ? m.v->word : 0, m.type});
+        out.emplace_back(it.key, std::move(ms));
+      }
+    }
+  }
+  return out;
+}
+
+// build_mocap_test.drummer_anims.
+std::set<uint32_t> DrummerAnims(Span scripts) {
+  std::set<uint32_t> out;
+  for (const auto& [clip, ms] : ClipAnims(scripts))
+    for (const ClipMember& m : ms)
+      if (m.type == 0x0D && m.member == kDrummer && m.anim != kNone) out.insert(m.anim);
+  return out;
+}
+
+// build_mocap_test.band_anims: {anim: its member}, the first member kept.
+std::unordered_map<uint32_t, uint32_t> BandAnims(Span scripts) {
+  std::unordered_map<uint32_t, uint32_t> out;
+  for (const auto& [clip, ms] : ClipAnims(scripts))
+    for (const ClipMember& m : ms)
+      if (m.type == 0x0D && m.member != kDrummer) out.emplace(m.anim, m.member);
+  return out;
+}
+
+// build_mocap_test.singer_plays_guitar.
+bool SingerPlaysGuitar(Span scripts) {
+  for (const QbItem& it : Items(scripts)) {
+    if (it.type != 0x0A) continue;
+    const ValuePtr v = Decode(scripts, it);
+    for (const qb::Comp& c : v->comps) {
+      if (c.name != K("arms") || c.type != 0x0A) continue;
+      for (const qb::Comp& m : c.v->comps) {
+        if (m.name == K("vocalist") && m.type == 0x0A) {
+          for (const qb::Comp& f : m.v->comps) {
+            if ((f.name == K("chord") || f.name == K("fret")) && WordOf(&f) == K("on")) return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// build_mocap_test.singer_plays_bass.
+bool SingerPlaysBass(Span scripts) {
+  const uint32_t bass[] = {K("CAR_Male_Bass_Strums"), K("CAR_Female_Bass_Strums"), K("CAR_Male_Bass"),
+                           K("CAR_Female_Bass")};
+  for (const QbItem& it : Items(scripts)) {
+    if (it.type != 0x0A) continue;
+    const ValuePtr v = Decode(scripts, it);
+    for (const qb::Comp& c : v->comps) {
+      if (c.name == K("rhythm") && c.type == 0x0A) {
+        for (const qb::Comp& f : c.v->comps) {
+          const auto w = WordOf(&f);
+          if (f.name == K("strum_anims") && w && std::find(std::begin(bass), std::end(bass), *w) != std::end(bass)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// build_mocap_test.anim_frames: each anim's length in frames, by its name (the last of a name).
+std::unordered_map<uint32_t, int> AnimFrames(const std::vector<Entry>& anims) {
+  std::unordered_map<uint32_t, int> out;
+  for (const Entry& e : anims) {
+    if (e.kind == kSka) out[e.name] = venue_wt::SkaFrames(e.data);
+  }
+  return out;
+}
+
+// GH Metallica's kit notes that move a cymbal or the hi-hat (build_mocap_test.KIT_NOTES).
+constexpr uint32_t kKitNotes[] = {78, 79, 80, 81, 82, 84, 85};
+
+ValuePtr EventV(uint32_t time, uint32_t scr, ValuePtr params) {
+  std::vector<qb::Comp> c{C(0x01, kTime, WordV(time)), C(0x0D, kScr, WordV(scr))};
+  if (params) c.push_back(C(0x0A, kParams, std::move(params)));
+  return StructV(std::move(c));
+}
+
+// build_mocap_test.ghm_kit_events.
+std::vector<ValuePtr> KitEvents(const std::vector<Entry>& disc, const std::string& stem) {
+  const Bytes* mid = FileOf(disc, K("songs\\" + Lower(stem) + ".mid.qb"));
+  if (!mid) return {};
+  const uint32_t want = K(Lower(stem) + "_drums_notes");
+  std::vector<ValuePtr> events;
+  for (const QbItem& it : Items(*mid)) {
+    if (it.key != want) continue;
+    const ValuePtr v = Decode(*mid, it);
+    const auto& el = v->elems;
+    for (size_t i = 0; i + 1 < el.size(); i += 2) {
+      const uint32_t t = el[i]->word, w = el[i + 1]->word;
+      const uint32_t note = (w >> 16) & 0xFF;
+      if (std::find(std::begin(kKitNotes), std::end(kKitNotes), note) != std::end(kKitNotes)) {
+        events.push_back(EventV(t, K("imported_kit_note"), StructV({C(0x01, K("note"), WordV(note))})));
+      }
+    }
+    break;
+  }
+  return events;
+}
+
+// A .perf's camera sections: {key: notes} up to the first other section.
+struct PerfCams {
+  std::map<uint32_t, std::vector<Cam>> notes;
+  std::map<uint32_t, std::pair<size_t, uint32_t>> where;  // key -> (section's place, count)
+};
+PerfCams ReadPerfCams(Span d) {
+  PerfCams p;
+  const uint32_t count = W(d, 8);
+  size_t at = 0x1C;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t key = W(d, at), n = W(d, at + 4), ty = W(d, at + 8);
+    if (ty != kCamNote) break;
+    std::vector<Cam> v;
+    for (uint32_t j = 0; j < n; ++j) {
+      const size_t k = at + 12 + 7 * size_t(j);
+      if (k + 7 > d.size()) throw Failure("a .perf past its end");
+      v.push_back({W(d, k), H(d, k + 4), d[k + 6]});
+    }
+    p.notes[key] = std::move(v);
+    p.where[key] = {at, n};
+    at += 12 + 7 * size_t(n);
+  }
+  return p;
+}
+
+// build_mocap_test.perf_cut_times.
+std::vector<uint32_t> PerfCutTimes(Span d) {
+  const PerfCams p = ReadPerfCams(d);
+  std::vector<Cam> autos, mom;
+  if (auto it = p.notes.find(K("autocutcameras")); it != p.notes.end()) autos = it->second;
+  if (auto it = p.notes.find(K("momentcameras")); it != p.notes.end()) {
+    for (const Cam& m : it->second)
+      if ((m.note >= 3 && m.note <= 6) || (m.note >= 90 && m.note <= 99)) mom.push_back(m);
+  }
+  std::vector<uint32_t> cuts;
+  size_t ai = 0, mi = 0;
+  while (ai < autos.size()) {
+    if (mi < mom.size() && mom[mi].t <= autos[ai].t) {
+      const int64_t t = mom[mi].t, length = mom[mi].length;
+      cuts.push_back(uint32_t(t));
+      ++mi;
+      while (ai < autos.size() && int64_t(autos[ai].t) < t + length - 100) ++ai;
+    } else {
+      cuts.push_back(autos[ai].t);
+      ++ai;
+    }
+  }
+  return cuts;
+}
+
+// build_mocap_test.moments_to_next_cut.
+std::vector<Cam> MomentsToNextCut(const std::vector<uint32_t>& autos, const std::vector<Cam>& moments) {
+  std::vector<Cam> out;
+  size_t ai = 0;
+  for (size_t mi = 0; mi < moments.size(); ++mi) {
+    const int64_t t = moments[mi].t;
+    int64_t length = moments[mi].length;
+    const int64_t end = t + length - 100;
+    while (ai < autos.size() && int64_t(autos[ai]) < end) ++ai;
+    std::optional<int64_t> nxt;
+    if (ai < autos.size()) nxt = autos[ai];
+    if (mi + 1 < moments.size() && (!nxt || int64_t(moments[mi + 1].t) <= *nxt)) nxt = moments[mi + 1].t;
+    if (nxt && *nxt > t + length) length = std::min<int64_t>(*nxt - t, 0xFFFF);
+    out.push_back({uint32_t(t), uint32_t(length), moments[mi].note});
+  }
+  return out;
+}
+
+// build_mocap_test.perf_with_moments: (the .perf entry's full key, the new .perf), or nullopt.
+std::optional<std::pair<uint32_t, Bytes>> PerfWithMoments(const std::vector<Entry>& song, const std::string& dlc) {
+  const Entry* pe = nullptr;
+  for (const Entry& e : song)
+    if (e.kind == kPerf) {
+      pe = &e;
+      break;
+    }
+  if (!pe) return std::nullopt;
+  const Bytes& d = pe->data;
+  const PerfCams p = ReadPerfCams(d);
+  auto mw = p.where.find(K("momentcameras"));
+  if (mw == p.where.end()) return std::nullopt;
+  const Bytes* mid = FileOf(song, K("songs\\" + dlc + ".mid.qb"));
+  if (!mid) throw Failure("the song pak without its .mid.qb");
+  ValuePtr cam;
+  int found = 0;
+  for (const QbItem& it : Items(*mid)) {
+    if (it.key == K(dlc + "_cameras_notes")) {
+      cam = Decode(*mid, it);
+      ++found;
+    }
+  }
+  if (found != 1) throw Failure("the .mid.qb's camera notes not found once");
+  std::vector<Cam> moments;
+  const auto& el = cam->elems;
+  for (size_t i = 0; i + 1 < el.size() + 1 && i < el.size(); i += 2) {
+    if (i + 1 >= el.size()) throw Failure("a camera notes array of an odd length");
+    const uint32_t w = el[i + 1]->word, n = (w >> 16) & 0xFF;
+    if ((n >= 3 && n <= 6) || (n >= 90 && n <= 99)) moments.push_back({el[i]->word, w & 0xFFFF, n});
+  }
+  auto by = [](const Cam& a, const Cam& b) { return std::tie(a.t, a.length, a.note) < std::tie(b.t, b.length, b.note); };
+  std::sort(moments.begin(), moments.end(), by);
+  std::vector<uint32_t> autos;
+  if (auto it = p.notes.find(K("autocutcameras")); it != p.notes.end())
+    for (const Cam& c : it->second) autos.push_back(c.t);
+  std::vector<Cam> snapped;
+  for (const Cam& m : moments) {
+    int64_t near = m.t;
+    if (!autos.empty()) {
+      near = autos[0];
+      for (uint32_t x : autos)
+        if (std::llabs(int64_t(x) - m.t) < std::llabs(near - int64_t(m.t))) near = x;
+    }
+    snapped.push_back({std::llabs(near - int64_t(m.t)) <= 100 ? uint32_t(near) : m.t, m.length, m.note});
+  }
+  std::sort(snapped.begin(), snapped.end(), by);
+  const std::vector<Cam> mom = MomentsToNextCut(autos, snapped);
+  const auto [sec, n] = mw->second;
+  Bytes out(d.begin(), d.begin() + sec);
+  A32(out, K("momentcameras"));
+  A32(out, uint32_t(mom.size()));
+  A32(out, kCamNote);
+  for (const Cam& c : mom) AppendCam(out, c);
+  out.insert(out.end(), d.begin() + sec + 12 + 7 * size_t(n), d.end());
+  return std::pair{pe->full, std::move(out)};
+}
+
+// build_mocap_test.one_pulse_a_shot.
+std::vector<ValuePtr> OnePulseAShot(const std::vector<ValuePtr>& events, const std::vector<uint32_t>& cuts) {
+  std::vector<ValuePtr> kept;
+  std::set<int64_t> shots;
+  const uint32_t pulse = K("CameraCutsEffect_FOVPulse");
+  for (const ValuePtr& ev : events) {
+    if (WordOf(First(ev->comps, kScr)) == pulse) {
+      const uint32_t t = WordOf(First(ev->comps, kTime)).value_or(0);
+      const int64_t shot = int64_t(std::upper_bound(cuts.begin(), cuts.end(), t) - cuts.begin()) - 1;
+      if (shots.count(shot)) continue;
+      shots.insert(shot);
+    }
+    kept.push_back(ev);
+  }
+  return kept;
+}
+
+// build_mocap_test.scriptevents_with_clips: the new .perf.xml.qb; `round_flags` set when GH Metallica's
+// ChangeNodeFlag events were carried.
+Bytes ScripteventsWithClips(const std::vector<Entry>& song, const std::string& dlc,
+                            const std::unordered_map<uint32_t, int>& frames, const std::vector<ValuePtr>& kit_events,
+                            const std::vector<uint32_t>* cuts, bool& round_flags) {
+  const Bytes* perf_xml = FileOf(song, K("songs\\" + dlc + ".perf.xml.qb"));
+  const Bytes* mid = FileOf(song, K("songs\\" + dlc + ".mid.qb"));
+  const Bytes* scripts = FileOf(song, K("songs\\" + dlc + "_song_scripts.qb"));
+  if (!perf_xml || !mid || !scripts) throw Failure("the song pak lacks a file the clips need");
+  const uint32_t fk = FileKey(*perf_xml);
+  ValuePtr events;
+  uint32_t ev_key = 0;
+  int found = 0;
+  for (const QbItem& it : Items(*perf_xml)) {
+    if (it.key == K(dlc + "_scriptevents")) {
+      events = Decode(*perf_xml, it);
+      ev_key = it.key;
+      ++found;
+    }
+  }
+  if (found != 1) throw Failure("the scriptevents not found once");
+  ValuePtr performance;
+  found = 0;
+  std::vector<QbItem> mid_items = Items(*mid);
+  for (const QbItem& it : mid_items) {
+    if (it.key == K(dlc + "_performance")) {
+      performance = Decode(*mid, it);
+      ++found;
+    }
+  }
+  if (found != 1) throw Failure("the performance not found once");
+  std::unordered_map<uint32_t, std::vector<std::pair<uint32_t, uint32_t>>> clip_members;
+  for (const auto& [clip, ms] : ClipAnims(*scripts)) {
+    std::vector<std::pair<uint32_t, uint32_t>> v;
+    for (const ClipMember& m : ms)
+      if (m.type == 0x0D && m.anim != kNone) v.emplace_back(m.member, m.anim);
+    clip_members[clip] = std::move(v);  // the last struct of a name with anims
+  }
+  auto scr_of = [](const ValuePtr& ev) { return WordOf(First(ev->comps, kScr)); };
+  auto time_of = [](const ValuePtr& ev) { return WordOf(First(ev->comps, kTime)); };
+  std::vector<ValuePtr> out, loops;
+  for (const ValuePtr& ev : events->elems) {
+    if (scr_of(ev) == K("band_playloop")) {
+      loops.push_back(ev);
+    } else {
+      out.push_back(ev);
+    }
+  }
+  auto params_of = [](const ValuePtr& ev) -> std::string {
+    const qb::Comp* p = First(ev->comps, kParams);
+    if (!p || !p->v) return "";
+    std::vector<std::string> parts;
+    for (const qb::Comp& c : p->v->comps) parts.push_back(std::to_string(c.name) + "=" + Canon(c.type, c.v));
+    std::sort(parts.begin(), parts.end());
+    std::string s;
+    for (const std::string& x : parts) s += x + ";";
+    return s;
+  };
+  std::map<std::pair<uint32_t, std::string>, std::vector<uint32_t>> have_near;
+  for (const ValuePtr& ev : events->elems) {
+    have_near[{scr_of(ev).value_or(0), params_of(ev)}].push_back(time_of(ev).value_or(0));
+  }
+  auto imported_has = [&](const ValuePtr& ev) {
+    auto it = have_near.find({scr_of(ev).value_or(0), params_of(ev)});
+    if (it == have_near.end()) return false;
+    const int64_t t = time_of(ev).value_or(0);
+    auto& times = it->second;
+    for (size_t i = 0; i < times.size(); ++i) {
+      if (std::llabs(int64_t(times[i]) - t) <= 300) {
+        times.erase(times.begin() + i);
+        return true;
+      }
+    }
+    return false;
+  };
+  std::vector<ValuePtr> lightshow;
+  for (const QbItem& it : mid_items) {
+    if (it.key == K(dlc + "_lightshow")) {
+      if (it.type == 0x0C) lightshow = Decode(*mid, it)->elems;
+      break;
+    }
+  }
+  const uint32_t extra_kinds[] = {K("Band_ChangeFacialAnims"), K("SetSongHandCamParams"), K("Band_PlayFacialAnim"),
+                                  K("LightShow_SetTime")};
+  std::vector<ValuePtr> all = performance->elems;
+  all.insert(all.end(), lightshow.begin(), lightshow.end());
+  for (const ValuePtr& ev : all) {
+    const auto scr = scr_of(ev);
+    const auto time = time_of(ev);
+    if (scr && std::find(std::begin(extra_kinds), std::end(extra_kinds), *scr) != std::end(extra_kinds) &&
+        !imported_has(ev)) {
+      out.push_back(ev);
+    } else if (scr == K("ChangeNodeFlag")) {
+      const qb::Comp* p = First(ev->comps, kParams);
+      if (!p || !p->v || p->v->comps.size() != 2) throw Failure("a ChangeNodeFlag without its two parameters");
+      const qb::Comp& flag = p->v->comps[0];
+      const qb::Comp& value = p->v->comps[1];
+      out.push_back(EventV(time.value_or(0), K("imported_round_node_flag"),
+                           StructV({C(0x0D, K("flag"), flag.v), C(0x01, K("value"), value.v)})));
+      round_flags = true;
+    }
+  }
+  std::map<uint32_t, std::vector<std::array<int64_t, 2>>> spans;
+  for (const ValuePtr& ev : performance->elems) {
+    const auto scr = scr_of(ev);
+    if (scr == K("CameraCutsEffect_FOVPulse") || scr == K("Spit_Vocalist_Small")) {
+      if (!imported_has(ev)) out.push_back(ev);
+    } else if (scr == K("Band_PlayClip")) {
+      const qb::Comp* pc = First(ev->comps, kParams);
+      if (!pc || !pc->v) throw Failure("a Band_PlayClip without parameters");
+      const auto& pp = pc->v->comps;
+      const uint32_t clip = WordOf(Last(pp, K("clip"))).value_or(0);
+      const qb::Comp* sf = Last(pp, K("startframe"));
+      const int64_t startframe = sf ? int64_t(int32_t(sf->v->word)) : 0;
+      const auto mit = clip_members.find(clip);
+      static const std::vector<std::pair<uint32_t, uint32_t>> kNoMembers;
+      const auto& members = mit != clip_members.end() ? mit->second : kNoMembers;
+      int64_t endframe;
+      if (const qb::Comp* ef = Last(pp, K("endframe"))) {
+        endframe = int64_t(int32_t(ef->v->word));
+      } else {
+        endframe = 0;
+        bool any = false;
+        for (const auto& [m, an] : members) {
+          auto f = frames.find(an);
+          const int64_t x = f != frames.end() ? f->second : 0;
+          endframe = any ? std::max(endframe, x) : x;
+          any = true;
+        }
+      }
+      if (startframe < 0 || endframe < 0) throw Failure("a clip's frames out of range");
+      const uint32_t time = time_of(ev).value_or(0);
+      float one = 1.0f;
+      uint32_t one_bits;
+      std::memcpy(&one_bits, &one, 4);
+      out.push_back(EventV(time, K("Band_PlayClip"),
+                           StructV({C(0x0D, K("clip"), WordV(clip)), C(0x01, K("startframe"), WordV(uint32_t(startframe))),
+                                    C(0x01, K("endframe"), WordV(uint32_t(endframe))),
+                                    C(0x02, K("timefactor"), WordV(one_bits))})));
+      for (const auto& [m, an] : members) {
+        const int64_t d = std::max<int64_t>(0, endframe - startframe) * 1000;
+        spans[m].push_back({time, time + (d >= 0 ? d / 30 : -((-d + 29) / 30))});
+      }
+    }
+  }
+  for (auto& [m, sp] : spans) {
+    std::sort(sp.begin(), sp.end());
+    for (size_t i = 0; i + 1 < sp.size(); ++i) sp[i][1] = std::min(sp[i][1], sp[i + 1][0]);
+  }
+  for (const ValuePtr& ev : loops) {
+    const qb::Comp* p = First(ev->comps, kParams);
+    std::optional<uint32_t> m;
+    if (p && p->v) m = WordOf(Last(p->v->comps, K("name")));
+    const int64_t t = time_of(ev).value_or(0);
+    bool in_clip = false;
+    if (m) {
+      auto it = spans.find(*m);
+      if (it != spans.end())
+        for (const auto& s : it->second)
+          if (s[0] <= t && t < s[1]) in_clip = true;
+    }
+    if (!in_clip) out.push_back(ev);
+  }
+  out.insert(out.end(), kit_events.begin(), kit_events.end());
+  std::stable_sort(out.begin(), out.end(),
+                   [&](const ValuePtr& a, const ValuePtr& b) { return time_of(a).value_or(0) < time_of(b).value_or(0); });
+  if (cuts) out = OnePulseAShot(out, *cuts);
+  auto arr = std::make_shared<qb::Value>(*events);
+  arr->elems = std::move(out);
+  return MakeQb(fk, {Item(ev_key, 0x0C, arr)});
+}
+
+// GH Metallica's band profiles -> the skeleton their default look plays on (build_mocap_test.GHM_PROFILE_SKELETONS).
+constexpr std::pair<const char*, const char*> kProfileSkeletons[] = {
+    {"james", "gh_rocker_male_james"},         {"kirk", "gh_rocker_male_kirk"},
+    {"rob", "gh_rocker_male_rob"},             {"lemmy", "gh_rocker_male_lemmy"},
+    {"kingdiamond", "gh_rocker_male_kingd"},   {"kingdiamond_2", "gh_rocker_male_kingd"}};
+
+// The song's entry of GH Metallica's permanent_songlist_props (the last of that name), or null.
+ValuePtr SongProps(const QbGlobals& g, uint32_t song) {
+  const ValuePtr props = g.FirstData(K("permanent_songlist_props"));
+  if (!props) throw Failure("GH Metallica's permanent_songlist_props not found");
+  ValuePtr found;
+  for (const qb::Comp& c : props->comps)
+    if (c.name == song) found = c.v;
+  return found;
+}
+
+// The shared state of one import: the games' globals, skeletons, the drum binds, the anim paks.
+struct Shared {
+  const SourceFiles* files = nullptr;
+  QbGlobals ghm, wor;
+  std::unordered_map<uint32_t, U16> wor_texts;
+  std::map<std::string, Bytes> ghm_skeletons;  // by name (global_rag_skel)
+  Bytes wor_axel;                               // GH_Rocker_Axel_1.ske
+  venue_wt::MicRotations mic_rotations;
+  DrumBinds drum;
+  std::map<std::string, venue_wt::MicShift> shifts;
+  std::map<std::string, std::vector<Entry>> paks;  // inflated GH Metallica paks of DATA/COMPRESSED/PAK, read once
+  std::unordered_map<uint32_t, std::string> anim_paks, loop_names;
+
+  const std::vector<Entry>& Pak(const std::string& name) {
+    auto it = paks.find(name);
+    if (it != paks.end()) return it->second;
+    return paks[name] = Entries(gh::Inflate(ReadSource(*files, "DATA/COMPRESSED/PAK/" + name)));
+  }
+  const venue_wt::MicShift& Shift(const std::string& skeleton) {
+    auto it = shifts.find(skeleton);
+    if (it != shifts.end()) return it->second;
+    auto sk = ghm_skeletons.find(skeleton);
+    if (sk == ghm_skeletons.end()) throw Failure("GH Metallica's skeleton " + skeleton + " not found");
+    return shifts[skeleton] = venue_wt::MicShiftFrom(sk->second, wor_axel);
+  }
+};
+
+// build_mocap_test.member_shifts: {member: its mic chain shift}.
+std::unordered_map<uint32_t, venue_wt::MicShift> MemberShifts(Shared& sh, const std::string& stem) {
+  std::unordered_map<uint32_t, venue_wt::MicShift> out{
+      {K("guitarist"), {}}, {K("bassist"), {}}, {K("vocalist"), {}}};
+  std::optional<uint32_t> band;
+  const ValuePtr props = sh.ghm.FirstData(K("permanent_songlist_props"));
+  for (const qb::Comp& c : props->comps) {
+    if (c.name == K(Lower(stem)) && c.v) band = WordOf(Last(c.v->comps, K("band")));
+  }
+  if (!band) return out;
+  uint8_t ty = 0;
+  const ValuePtr v = sh.ghm.FirstData(*band, &ty);
+  if (!v) return out;
+  for (const qb::Comp& m : v->comps) {
+    const auto pid = WordOf(&m);
+    if (!out.count(m.name) || !pid) continue;
+    const char* skel = nullptr;
+    for (const auto& [profile, s] : kProfileSkeletons)
+      if (K(profile) == *pid) skel = s;
+    out[m.name] = skel ? sh.Shift(skel) : venue_wt::MicShift{};
+  }
+  return out;
+}
+
+// GH Metallica's female Hit The Lights struct names a set it never defines (build_mocap_test.SET_TYPOS).
+const std::pair<uint32_t, uint32_t> kSetTypos[] = {
+    {K("l_sing_james_fourhorse_set"), K("L_SING_James_FourHorse_anims_set")}};
+
+struct LoopAnim {
+  Bytes data;
+  Entry entry;  // its pak entry (data empty)
+  uint32_t member;
+};
+struct BandLoops {
+  Bytes scripts;
+  std::map<uint32_t, ValuePtr> sets;                       // set key -> its struct
+  std::map<uint32_t, LoopAnim> anims;                      // anim key -> (bytes, entry, member)
+  std::vector<std::pair<std::string, std::vector<std::pair<uint32_t, uint32_t>>>> galt;  // sex -> [(member, set)]
+};
+
+std::optional<uint32_t> GaltGet(const std::vector<std::pair<uint32_t, uint32_t>>& mems, uint32_t mem) {
+  for (const auto& [m, s] : mems)
+    if (m == mem) return s;
+  return std::nullopt;
+}
+
+// build_mocap_test.band_loops.
+std::optional<BandLoops> BandLoopsOf(Shared& sh, const std::vector<Entry>& song, const std::vector<Entry>& disc,
+                                     const std::string& dlc, const std::string& stem) {
+  const Bytes* gsc = FileOf(disc, K("songs\\" + stem + "_song_scripts.qb"));
+  if (!gsc) throw Failure("GH Metallica's song scripts of " + stem + " not found");
+  const std::vector<QbItem> gitems = Items(*gsc);
+  BandLoops r;
+  for (const char* sex : {"male", "female"}) {
+    const QbItem* hit = nullptr;
+    for (const QbItem& it : gitems)
+      if (!hit && it.key == K(std::string("car_") + sex + "_anim_struct_" + stem + "_alt")) hit = &it;
+    for (const QbItem& it : gitems)
+      if (!hit && it.key == K(std::string("car_") + sex + "_anim_struct_" + stem)) hit = &it;
+    if (!hit) continue;
+    const ValuePtr v = Decode(*gsc, *hit);
+    std::vector<std::pair<uint32_t, uint32_t>> mems;
+    for (const qb::Comp& m : v->comps) {
+      for (const qb::Comp& f : m.v->comps) {
+        if (f.name == K("anim_set")) {
+          const uint32_t y = f.v->word;
+          bool set = false;
+          for (auto& [mm, ss] : mems)
+            if (mm == m.name) {
+              ss = y;
+              set = true;
+            }
+          if (!set) mems.emplace_back(m.name, y);
+        }
+      }
+    }
+    r.galt.emplace_back(sex, std::move(mems));
+  }
+  for (auto& [sex, mems] : r.galt) {
+    for (auto& [mem, s] : mems) {
+      for (const auto& [from, to] : kSetTypos)
+        if (s == from) s = to;
+      if (sh.wor.FirstData(s) || !sh.ghm.FirstData(s)) continue;
+      const ValuePtr val = sh.ghm.FirstData(s);
+      r.sets[s] = val;
+      std::set<uint32_t> names;
+      std::function<void(const qb::Value&, bool)> walk = [&](const qb::Value& x, bool is_struct) {
+        if (is_struct) {
+          for (const qb::Comp& c : x.comps)
+            if (c.v) walk(*c.v, c.type == 0x0A && !c.v->ref);
+          return;
+        }
+        // an array: its names, or its arrays and structs walked
+        for (const ValuePtr& e : x.elems) {
+          if (!e) continue;
+          if (x.array_type == 0x0A) {
+            walk(*e, true);
+          } else if (x.array_type == 0x0C) {
+            walk(*e, false);
+          } else if (IsWord(x.array_type, *e)) {
+            names.insert(e->word);
+          }
+        }
+      };
+      // The Python walks a struct's components' values (any kind) and an array's elements; only structs and arrays
+      // go deeper, an array's ints become names.
+      std::function<void(uint8_t, const qb::Value&)> walk2 = [&](uint8_t type, const qb::Value& x) {
+        if (type == 0x0A && !x.ref) {
+          for (const qb::Comp& c : x.comps)
+            if (c.v) walk2(c.type, *c.v);
+        } else if (type == 0x0C) {
+          for (const ValuePtr& e : x.elems) {
+            if (!e) continue;
+            if (IsWord(x.array_type, *e)) {
+              names.insert(e->word);
+            } else {
+              walk2(x.array_type, *e);
+            }
+          }
+        }
+      };
+      (void)walk;
+      walk2(0x0A, *val);
+      for (uint32_t a : names) {
+        auto p = sh.anim_paks.find(a);
+        if (p == sh.anim_paks.end()) continue;
+        const std::vector<Entry>& pk = sh.Pak(p->second);
+        for (const Entry& e : pk) {
+          if (e.kind == kSka && e.name == a) {
+            LoopAnim la;
+            la.data = e.data;
+            la.entry = e;
+            la.entry.data.clear();
+            la.member = mem;
+            r.anims[a] = std::move(la);
+            break;
+          }
+        }
+      }
+    }
+  }
+  // the song's own structs (the import's) with GH Metallica's sets
+  const Bytes* sc = FileOf(song, K("songs\\" + dlc + "_song_scripts.qb"));
+  if (!sc) throw Failure("the song pak without its song scripts");
+  const uint32_t fk = FileKey(*sc);
+  std::vector<OutItem> items = ghqb::ReadQbItems(*sc, fk);
+  for (OutItem& it : items) {
+    for (const auto& [sex, mems] : r.galt) {
+      if (it.key != K("car_" + sex + "_anim_struct_" + dlc) || it.type != 0x0A) continue;
+      std::vector<qb::Comp> members = it.value->comps;
+      std::set<uint32_t> have;
+      for (const qb::Comp& m : members) have.insert(m.name);
+      for (qb::Comp& m : members) {
+        const auto s = GaltGet(mems, m.name);
+        if (!s || !r.sets.count(*s)) continue;
+        std::vector<qb::Comp> fields;
+        bool has_set = false;
+        for (const qb::Comp& f : m.v->comps) {
+          if (f.name == K("pak")) continue;
+          if (f.name == K("anim_set")) {
+            fields.push_back(C(f.type, f.name, WordV(*s)));
+            has_set = true;
+          } else {
+            fields.push_back(f);
+          }
+        }
+        if (!has_set) fields.push_back(C(0x0D, K("anim_set"), WordV(*s)));
+        m = C(m.type, m.name, StructV(std::move(fields)));
+      }
+      for (const auto& [mem, s] : mems) {
+        if (!have.count(mem) && r.sets.count(s)) {
+          members.push_back(C(0x0A, mem, StructV({C(0x0D, K("anim_set"), WordV(s))})));
+        }
+      }
+      it.value = StructV(std::move(members));
+    }
+  }
+  r.scripts = MakeQb(fk, items);
+  return r;
+}
+
+// build_mocap_test.PERF_MEMBERS.
+constexpr std::pair<const char*, int> kPerfMembers[] = {{"guitar", 0}, {"bass", 24}, {"vocals", 48}, {"rhythm", 72},
+                                                         {"drum", 96}};
+
+// build_mocap_test.perf_with_loops.
+Bytes PerfWithLoops(Span d, const std::string& dlc, const BandLoops& bl) {
+  Bytes out(d.begin(), d.end());
+  std::unordered_map<uint32_t, const std::vector<std::pair<uint32_t, uint32_t>>*> want;
+  for (const auto& [sex, mems] : bl.galt) {
+    want[K("car_" + sex + "_anim_struct_" + dlc)] = &mems;
+    want[K("car_" + sex + "_alt_anim_struct_" + dlc)] = &mems;
+  }
+  const uint32_t count = W(d, 8);
+  size_t at = 0x1C;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t key = W(d, at), n = W(d, at + 4), ty = W(d, at + 8);
+    size_t size;
+    if (ty == kCamNote) {
+      size = 7;
+    } else if (ty == kActorLoops) {
+      size = 0x6C;
+    } else {
+      break;
+    }
+    if (ty == kActorLoops) {
+      auto it = want.find(key);
+      if (it != want.end()) {
+        for (const auto& [mem, off] : kPerfMembers) {
+          const auto s = GaltGet(*it->second, K(mem));
+          if (s && bl.sets.count(*s)) Put32(out, at + 12 + off + 4, *s);
+        }
+      }
+    }
+    at += 12 + n * size;
+  }
+  return out;
+}
+
+const uint32_t kLoopMembers[][2] = {{K("guitar"), K("guitarist")},
+                                    {K("bass"), K("bassist")},
+                                    {K("vocals"), K("vocalist")},
+                                    {K("rhythm"), K("vocalist")}};
+
+// build_mocap_test.merged_song_pak: the song pak with the capture's anims (the mic chain and the drummer's sticks made
+// for WoR's skeletons), the clips in its scriptevents, the moments in its .perf, the band's loops.
+struct Merged {
+  Bytes pak;
+  int ska = 0;
+  bool kit = false, round_flags = false;
+};
+Merged MergedSongPak(Shared& sh, const Bytes& song_pak, const Bytes& anims_pak, const std::vector<Entry>& disc,
+                     const std::string& dlc, const std::string& stem,
+                     std::map<uint32_t, ValuePtr>& sets_out) {
+  Merged result;
+  const std::vector<Entry> song = Entries(song_pak);
+  const std::vector<Entry> anims = Entries(anims_pak);
+  std::unordered_map<uint32_t, Bytes> replace;  // by full key (the song's entries)
+  std::unordered_map<uint32_t, Bytes> shifted;  // by name (the anims' entries)
+  const Bytes* scripts = FileOf(song, K("songs\\" + dlc + "_song_scripts.qb"));
+  if (!scripts) throw Failure("the song pak without its song scripts");
+  const std::set<uint32_t> drums = DrummerAnims(*scripts);
+  const std::vector<ValuePtr> kit = drums.empty() ? std::vector<ValuePtr>{} : KitEvents(disc, stem);
+  std::optional<std::vector<uint32_t>> cuts;
+  if (auto perf = PerfWithMoments(song, dlc)) {
+    cuts = PerfCutTimes(perf->second);
+    replace[perf->first] = std::move(perf->second);
+  } else {
+    for (const Entry& e : song)
+      if (e.kind == kPerf) {
+        cuts = PerfCutTimes(e.data);
+        break;
+      }
+  }
+  replace[K("songs\\" + dlc + ".perf.xml.qb")] =
+      ScripteventsWithClips(song, dlc, AnimFrames(anims), kit, cuts ? &*cuts : nullptr, result.round_flags);
+  result.kit = !kit.empty();
+  {  // the mic chain
+    const auto shifts = MemberShifts(sh, stem);
+    const auto band = BandAnims(*scripts);
+    for (const Entry& e : anims) {
+      if (e.kind != kSka) continue;
+      auto b = band.find(e.name);
+      if (b == band.end()) continue;
+      auto s = shifts.find(b->second);
+      if (s == shifts.end() || s->second.empty()) continue;
+      Bytes d = e.data;
+      if (auto with_chain = venue_wt::MicTracks(d, sh.mic_rotations)) d = std::move(*with_chain);
+      shifted[e.name] = venue_wt::ShiftMicChain(d, s->second);
+    }
+  }
+  for (const Entry& e : anims) {  // the drummer's sticks
+    if (e.kind != kSka || !drums.count(e.name)) continue;
+    if (auto d = DrumToWor(e.data, sh.drum)) shifted[e.name] = std::move(*d);
+  }
+  std::vector<std::pair<Entry, Bytes>> loop_entries;
+  if (auto got = BandLoopsOf(sh, song, disc, dlc, stem)) {
+    replace[K("songs\\" + dlc + "_song_scripts.qb")] = got->scripts;
+    for (const auto& [k, v] : got->sets) sets_out[k] = v;
+    for (const Entry& pe : song) {
+      if (pe.kind != kPerf) continue;
+      auto cur = replace.find(pe.full);
+      const Bytes& d = cur != replace.end() ? cur->second : pe.data;
+      replace[pe.full] = PerfWithLoops(d, dlc, *got);
+      break;
+    }
+    const auto shifts = MemberShifts(sh, stem);
+    for (auto& [key, la] : got->anims) {  // sorted by key (std::map)
+      Bytes data = la.data;
+      if (la.member == K("drum")) {
+        if (auto d = DrumToWor(data, sh.drum)) data = std::move(*d);
+      } else {
+        uint32_t member = 0;
+        for (const auto& lm : kLoopMembers)
+          if (lm[0] == la.member) member = lm[1];
+        auto s = shifts.find(member);
+        if (s != shifts.end() && !s->second.empty()) {
+          if (auto with_chain = venue_wt::MicTracks(data, sh.mic_rotations)) data = std::move(*with_chain);
+          data = venue_wt::ShiftMicChain(data, s->second);
+        }
+      }
+      shifted[key] = data;
+      loop_entries.emplace_back(la.entry, data);
+    }
+  }
+  std::vector<Entry> entries;
+  std::set<std::pair<uint32_t, uint32_t>> seen;
+  std::optional<uint32_t> w3;
+  for (int src = 0; src < 2; ++src) {
+    for (const Entry& e : src == 0 ? song : anims) {
+      if (!w3) w3 = e.w3;
+      if (!seen.insert({e.kind, e.full}).second) continue;
+      Entry o = e;
+      if (src == 0) {
+        auto r = replace.find(e.full);
+        if (r != replace.end()) o.data = r->second;
+      } else {
+        auto s = shifted.find(e.name);
+        if (s != shifted.end()) o.data = s->second;
+      }
+      o.w3 = *w3;
+      entries.push_back(std::move(o));
+    }
+  }
+  for (auto& [e, data] : loop_entries) {
+    if (!seen.insert({e.kind, e.full}).second) continue;
+    Entry o = e;
+    o.kind = kSka;
+    o.data = data;
+    o.w3 = w3.value_or(0);
+    entries.push_back(std::move(o));
+  }
+  for (const Entry& e : entries) result.ska += e.kind == kSka;
+  result.pak = ghqb::WritePak(entries);
+  return result;
+}
+
+// ghm_package.anims_pak: the disc song pak's anims and the capture pak's, as one pak.
+Bytes AnimsPak(const std::vector<Entry>& disc, const std::vector<Entry>* mocap) {
+  std::vector<Entry> out;
+  std::set<uint32_t> seen;
+  for (int s = 0; s < 2; ++s) {
+    const std::vector<Entry>* src = s == 0 ? &disc : mocap;
+    if (!src) continue;
+    for (const Entry& e : *src) {
+      if (e.kind != kSka || !seen.insert(e.full).second) continue;
+      Entry o = e;
+      o.w3 = 0;
+      out.push_back(std::move(o));
+    }
+  }
+  return ghqb::WritePak(out);
+}
+
+// ghm_song.song_pak: the disc's song pak -> the import's b<dlc>_song.pak.xen (without the disc pak's anims).
+struct SongTexts {
+  std::array<std::unordered_map<std::string, Texts>, 5> by_lang;  // kLangs' order: song key -> section names
+};
+
+Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std::string& dlc, const SongTexts& st,
+              const OfficialSong* fix) {
+  const Bytes* m = FileOf(disc, K("songs\\" + key + ".mid.qb"));
+  if (!m) throw Failure("the disc's songs\\" + key + ".mid.qb not found");
+  const Mid a(*m);
+  Bytes qs;
+  const Bytes* scripts = nullptr;
+  for (const Entry& e : disc) {
+    if (e.kind == kQs) qs = e.data;
+    if (e.full == K("songs\\" + key + "_song_scripts.qb")) scripts = &e.data;
+  }
+  if (!scripts) throw Failure("the disc's song scripts of " + key + " not found");
+  const Texts texts = qs.empty() ? Texts{} : QsTexts(qs);
+  auto texts_of = [&](int l) -> const Texts* {
+    auto it = st.by_lang[l].find(key);
+    return it == st.by_lang[l].end() ? nullptr : &it->second;
+  };
+  const Texts* en = texts_of(0);
+  Translations tr{};
+  for (int l = 0; l < 5; ++l) tr[l] = texts_of(l);
+  const Sections sec = NoteSections(a, key, dlc, texts, en, fix);
+  std::vector<Row> rows = Localized(en, tr);
+  rows = MarkerRows(std::move(rows), sec, en, tr);
+  std::vector<Entry> entries;
+  const uint32_t kd = K(dlc);
+  entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + ".mid.qb"), kd, MidQb(a, key, dlc, rows)));
+  entries.push_back(MakeEntry(kNote, K("songs/" + dlc + ".note"), kd, NoteFile(dlc, sec)));
+  const auto qsf = QsFiles(rows);
+  for (int l = 0; l < 5; ++l) {
+    entries.push_back(MakeEntry(gh::Key(std::string(".qs.") + kLangs[l][0]), K("songs/" + dlc + ".mid.qs"), kd, qsf[l]));
+  }
+  entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + "_song_scripts.qb"), K(dlc + "_song_scripts"),
+                              SongScripts(*scripts, key, dlc)));
+  entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + ".perf.xml.qb"), kd, PerfXml(dlc)));
+  entries.push_back(MakeEntry(kPerf, K("songs/" + dlc + ".perf"), kd, PerfFile(a, key, dlc)));
+  return ghqb::WritePak(entries);
+}
+
+// ghm_song.song_texts: every song's section names from GH Metallica's qs<lang>.pak.xen.
+SongTexts ReadSongTexts(const SourceFiles& files) {
+  SongTexts st;
+  std::unordered_map<uint32_t, std::string> by_full;
+  for (const GhmSong& s : kGhmSongs) by_full[K(std::string("songs/") + s.key + ".mid_text.qs")] = s.key;
+  for (int l = 0; l < 5; ++l) {
+    const Bytes pak = gh::Inflate(ReadSource(files, std::string("DATA/COMPRESSED/PAK/qs") + kLangs[l][1] + ".pak.xen"));
+    for (const Entry& e : Entries(pak)) {
+      auto it = by_full.find(e.full);
+      if (it != by_full.end()) st.by_lang[l][it->second] = QsTexts(e.data);
+    }
+  }
+  return st;
+}
+
+// --- 108_song_import/fsb.py: the banks re-keyed ------------------------------------------------------------------------
+
+std::vector<uint8_t> FsbKey(std::string_view stem) {
+  const std::string n = Lower(stem);
+  const size_t L = n.size();
+  auto crc = [](char c) { return qb::Key(std::string_view(&c, 1)); };
+  uint32_t x = 0xFFFFFFFF;
+  std::string enc;
+  for (size_t i = 0; i < 32; ++i) {
+    x ^= crc(n[i % L]);
+    enc += n[x % L];
+  }
+  std::vector<uint8_t> k;
+  for (size_t i = 0; i < 31; ++i) {
+    x ^= crc(enc[i]);
+    x >>= (i & 3);
+    const uint8_t b = uint8_t(x & 0xFF);
+    if (b == 0) break;
+    k.push_back(b);
+  }
+  return k;
+}
+
+uint8_t Rev(uint8_t b) {
+  uint8_t r = 0;
+  for (int i = 0; i < 8; ++i)
+    if (b & (1 << i)) r |= uint8_t(1 << (7 - i));
+  return r;
+}
+
+Bytes Rekey(Span data, std::string_view from, std::string_view to) {
+  const auto k1 = FsbKey(from), k2 = FsbKey(to);
+  if (k1.empty() || k2.empty()) throw Failure("a bank's key of no bytes");
+  uint8_t rev[256];
+  for (int i = 0; i < 256; ++i) rev[i] = Rev(uint8_t(i));
+  Bytes out(data.size());
+  for (size_t i = 0; i < data.size(); ++i) {
+    const uint8_t plain = rev[data[i]] ^ k1[i % k1.size()];
+    if (i < 4 && plain != "FSB4"[i]) throw Failure("a bank that is not FSB4 once decrypted");
+    out[i] = rev[plain ^ k2[i % k2.size()]];
+  }
+  return out;
+}
+
+// --- ghm_package: the folder ------------------------------------------------------------------------------------------
+
+constexpr const char* kWorProps[] = {"gh4_1_songlist_props", "gh4_songlist_props", "gh4_2_songlist_props",
+                                     "gh4_3_songlist_props", "gh4_dlc_songlist_props", "gh5_0_songlist_props",
+                                     "gh5_1_songlist_props", "gh5_dlc_songlist_props", "download_songlist_props",
+                                     "gh6_songlist_props"};
+
+// ghm_package.wor_band: the band WoR's disc gives the song, or none.
+std::optional<uint32_t> WorBand(const QbGlobals& w, const std::string& dlc) {
+  for (const char* name : kWorProps) {
+    uint8_t ty = 0;
+    const ValuePtr v = w.FirstData(K(name), &ty);
+    if (!v || ty != 0x0A) continue;
+    for (const qb::Comp& c : v->comps) {
+      if (c.name == K(dlc) && c.type == 0x0A && c.v && !c.v->ref) return WordOf(Last(c.v->comps, K("band")));
+    }
+  }
+  return std::nullopt;
+}
+
+// ghm_package.mocap_paks: the song's capture pak's file name (permanent_songlist_props' mocap_anim_pak).
+std::optional<std::string> MocapPak(const QbGlobals& g, const std::string& key) {
+  const ValuePtr c = SongProps(g, K(key));
+  if (!c) return std::nullopt;
+  const qb::Comp* p = Last(c->comps, K("mocap_anim_pak"));
+  if (!p || p->type != 0x03) return std::nullopt;
+  std::string s(p->v->str.begin(), p->v->str.end());
+  const size_t slash = s.find_last_of("/\\");
+  if (slash != std::string::npos) s = s.substr(slash + 1);
+  return s + ".xen";
+}
+
+// bp.package_key.
+uint32_t PackageKey(std::string_view display) {
+  std::string n;
+  for (char c : Lower(display)) n += (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? c : '_';
+  return K(n.substr(0, 42));
+}
+
+constexpr const char* kDisplay = "imported-songs-ghm";
+constexpr uint32_t kCdl = 2108070;
+
+void WriteFile(const std::filesystem::path& p, Span d, uint64_t& bytes) {
+  std::ofstream f(p, std::ios::binary);
+  f.write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
+  if (!f) throw Failure("not written: " + p.string());
+  bytes += d.size();
+}
+
+std::string LoopName(const Shared& sh, uint32_t k) {
+  auto it = sh.loop_names.find(k);
+  return it != sh.loop_names.end() && K(it->second) == k ? it->second : "#" + Hex8(k);
+}
+
+// build_mocap_test.loops_txt.
+std::string LoopsTxt(const Shared& sh, const std::map<uint32_t, ValuePtr>& sets) {
+  std::string out =
+      "# GH Metallica's band loop sets the songs' anim structs name (local_docs/108 section 19): globals of the game's, "
+      "made at its start.\n";
+  std::function<void(uint8_t, const qb::Value&, const std::string&)> walk = [&](uint8_t type, const qb::Value& v,
+                                                                                 const std::string& path) {
+    if (type == 0x0A && !v.ref) {
+      for (const qb::Comp& c : v.comps) walk(c.type, *c.v, path + "." + LoopName(sh, c.name));
+    } else if (type == 0x0C && v.array_type == 0x0D) {
+      std::string line = path.substr(1) + " =";
+      std::string names;
+      for (size_t i = 0; i < v.elems.size(); ++i) names += (i ? " " : "") + LoopName(sh, v.elems[i]->word);
+      out += path.substr(1) + " = " + names + "\n";
+    } else {
+      throw Failure("a loop set's leaf that is not an array of names: " + path.substr(1));
+    }
+  };
+  for (const auto& [k, v] : sets) walk(0x0A, *v, "." + LoopName(sh, k));
+  return out;
+}
+
+}  // namespace
+
+int SongCount(SourceGame game) { return game == SourceGame::kGhm ? int(std::size(kGhmSongs)) : 0; }
+
+std::string SongFolderName(SourceGame game) {
+  for (const SourceGameInfo& g : SourceGames())
+    if (g.game == game) return std::string("imported-songs-") + g.id;
+  return "imported-songs";
+}
+
+SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_data,
+                             const std::filesystem::path& out_dir, const std::set<std::string>& only, const std::function<void(int, int)>& progress,
+                             const std::atomic<bool>* cancel) {
+  SongImportResult result;
+  if (game != SourceGame::kGhm) return result;
+  Shared sh;
+  sh.files = &files;
+  {
+    const Bytes index = ReadSource(files, "DATA/COMPRESSED/PAK/qb.pak.xen");
+    const Bytes pab = ReadSource(files, "DATA/COMPRESSED/PAK/qb.pab.xen");
+    sh.ghm = ReadGlobals(gh::Inflate(index), gh::Inflate(pab));
+  }
+  {
+    const Bytes index = ReadFileBytes(wor_data / "compressed" / "PAK" / "qb.pak.xen");
+    const Bytes pab = ReadFileBytes(wor_data / "compressed" / "PAK" / "qb.pab.xen");
+    sh.wor = ReadGlobals(gh::Inflate(index), gh::Inflate(pab));
+    sh.wor_texts = GameTexts16(gh::Inflate(ReadFileBytes(wor_data / "compressed" / "PAK" / "qs.pak.xen")));
+  }
+  {  // GH Metallica's band skeletons, WoR's Axel, the mic chain's bind rotations
+    const Bytes pak = gh::Inflate(ReadSource(files, "DATA/COMPRESSED/PAK/global_rag_skel.pak.xen"));
+    for (const auto& [profile, skel] : kProfileSkeletons) {
+      const uint32_t want = gh::Key(std::string("skeletons\\") + skel + ".ske");
+      for (const gh::PakEntry& e : gh::PakEntries(pak)) {
+        if (e.full == want) sh.ghm_skeletons[skel] = gh::Unwrap(Span(pak).subspan(e.at, e.size));
+      }
+    }
+    gh::ArchiveReader a;
+    const std::filesystem::path archives = wor_data / "pak" / "archive";
+    std::optional<Bytes> axel, drummer;
+    for (const auto& name : {"cas_pieces", "cas_globalarchive"}) {
+      if (!a.Open(archives / (std::string(name) + ".pak.xen"), archives / (std::string(name) + ".pab.xen"))) continue;
+      if (!axel)
+        if (auto d = a.Read("skeletons\\GH_Rocker_Axel_1.ske")) axel = std::move(*d);
+      if (!drummer)
+        if (auto d = a.Read("skeletons\\GH_Drummer_Axel_1.ske")) drummer = std::move(*d);
+    }
+    if (!axel || !drummer) throw Failure("WoR's Axel skeletons not found");
+    sh.wor_axel = std::move(*axel);
+    const gh::Skeleton wd = gh::ReadSkeleton(*drummer);
+    constexpr int kDrumBones[] = {112, 113, 126, 127};
+    for (int i = 0; i < 4; ++i) {
+      const int b = kDrumBones[i];
+      std::array<double, 3> wt;
+      for (int c = 0; c < 3; ++c) {
+        float f;
+        std::memcpy(&f, &kWtDrumBinds[i][c], 4);
+        wt[c] = f;
+      }
+      sh.drum.wt[b] = wt;
+      sh.drum.wor[b] = {wd.t[b][0], wd.t[b][1], wd.t[b][2]};
+    }
+    // GSB_S_Metallica_NoTempo_01_short (the mic chain's bind rotations) in the permanent anims
+    const std::vector<Entry>& perm = sh.Pak("perm_anims_in_game.pak.xen");
+    const Bytes* gsb = nullptr;
+    for (const Entry& e : perm)
+      if (e.kind == kSka && e.full == gh::Key("GSB_S_Metallica_NoTempo_01_short")) gsb = &e.data;
+    if (!gsb) throw Failure("GH Metallica's GSB_S_Metallica_NoTempo_01_short not found");
+    sh.mic_rotations = venue_wt::MicBindRotations(*gsb);
+  }
+  for (const KeyName& k : kGhmLoopAnimPaks) sh.anim_paks[k.key] = k.name;
+  for (const KeyName& k : kGhmLoopNames) sh.loop_names[k.key] = k.name;
+  const SongTexts st = ReadSongTexts(files);
+
+  std::error_code ec;
+  std::filesystem::create_directories(out_dir, ec);
+  std::vector<const GhmSong*> songs;
+  for (const GhmSong& s : kGhmSongs)
+    if (only.empty() || only.count(s.dlc)) songs.push_back(&s);
+  struct RowOut {
+    std::string dlc;
+    ValuePtr entry;
+  };
+  std::vector<RowOut> rows;
+  Texts qtexts;
+  std::vector<uint32_t> numbers;
+  std::vector<std::string> notes;
+  std::map<uint32_t, ValuePtr> loop_sets;
+  const uint32_t props_key = K("gh4_1_songlist_props");
+  const ValuePtr wor_props = sh.wor.FirstData(props_key);
+  if (!wor_props) throw Failure("WoR's gh4_1_songlist_props not found");
+  int done = 0;
+  for (const GhmSong* s : songs) {
+    if (cancel && cancel->load()) throw Failure("cancelled");
+    const std::string dlc = s->dlc, key = s->key, stem = s->stem;
+    const std::vector<Entry> disc =
+        Entries(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")));
+    const auto mocap_name = MocapPak(sh.ghm, key);
+    const std::vector<Entry>* mocap = mocap_name ? &sh.Pak(*mocap_name) : nullptr;
+    const OfficialSong* fix = nullptr;
+    for (const auto& [d, o] : GhmOfficialTable())
+      if (d == dlc) fix = &o;
+    const Bytes song = SongPak(disc, key, dlc, st, fix);
+    const size_t loops_before = loop_sets.size();
+    const Merged merged = MergedSongPak(sh, song, AnimsPak(disc, mocap), disc, dlc, stem, loop_sets);
+    if (mocap_name) sh.paks.erase(*mocap_name);  // a song's own capture: not needed again
+    const std::vector<Entry> inflated = Entries(merged.pak);
+    const Bytes* scripts = FileOf(inflated, K("songs\\" + dlc + "_song_scripts.qb"));
+    if (!scripts) throw Failure("the merged song pak without its song scripts");
+    std::vector<std::string> words;
+    if (SingerPlaysGuitar(*scripts)) {
+      words.push_back("vocalist_guitar");
+      if (SingerPlaysBass(*scripts)) words.push_back("vocalist_bass");
+    }
+    if (WorBand(sh.wor, dlc)) words.push_back("default_band");
+    if (!DrummerAnims(*scripts).empty()) words.push_back("drummer_capture");
+    if (merged.kit) words.push_back("kit_notes");
+    if (merged.round_flags) words.push_back("round_flags");
+    if (!words.empty()) {
+      std::string n = dlc;
+      for (const std::string& w : words) n += " " + w;
+      notes.push_back(n);
+    }
+    WriteFile(out_dir / ("b" + dlc + "_song.pak.xen"), merged.pak, result.bytes);
+    for (const char* part : {"1", "2", "3", "preview"}) {
+      const Bytes bank = ReadSource(files, "DATA/MUSIC/" + key + "_" + part + ".fsb.xen");
+      WriteFile(out_dir / ("a" + dlc + "_" + part + ".fsb.xen"),
+                Rekey(bank, key + "_" + part, dlc + "_" + part), result.bytes);
+    }
+    const qb::Comp* entry = nullptr;
+    for (const qb::Comp& c : wor_props->comps)
+      if (c.name == K(dlc)) {
+        entry = &c;
+        break;
+      }
+    if (!entry || !entry->v) throw Failure("WoR's list has no entry for " + dlc);
+    rows.push_back({dlc, entry->v});
+    for (const qb::Comp& c : entry->v->comps) {
+      if (c.type == 0x1C) {
+        auto t = sh.wor_texts.find(c.v->word);
+        if (t != sh.wor_texts.end()) qtexts.Set(c.v->word, t->second);
+      }
+    }
+    numbers.push_back(uint32_t(std::stoul(dlc.substr(3))));
+    char note[160];
+    std::snprintf(note, sizeof note, "%s %s: song pak %.1f MB, %d anims, %zu loop sets", dlc.c_str(), stem.c_str(),
+                  merged.pak.size() / 1e6, merged.ska, loop_sets.size() - loops_before);
+    result.notes.push_back(note);
+    ++result.songs;
+    if (progress) progress(++done, int(songs.size()));
+  }
+  const uint32_t pkg = PackageKey(kDisplay);
+  const std::string stem = "cdl" + std::to_string(kCdl);
+  const uint32_t base = K(stem + "_text");
+  {  // the text pak
+    std::vector<uint32_t> names;
+    std::vector<qb::Comp> props;
+    for (const RowOut& r : rows) {
+      names.push_back(K(r.dlc));
+      props.push_back(C(0x0A, K(r.dlc), r.entry));
+    }
+    const Bytes qb = MakeQb(base, {Item(K("gh4_1_songlist"), 0x0C, WordsV(0x0D, names)),
+                                   Item(K("gh4_1_songlist_props"), 0x0A, StructV(props))});
+    std::vector<std::pair<uint32_t, U16>> lines = qtexts.list;
+    std::stable_sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    const Bytes qs = QsFile(lines);
+    std::vector<Entry> te{MakeEntry(kQb, base, K("download_songlist"), qb)};
+    const char* langs[] = {".qs.en", ".qs.fr", ".qs.it", ".qs.de", ".qs.es"};
+    for (int i = 0; i < 5; ++i) te.push_back(MakeEntry(gh::Key(langs[i]), base + 1 + uint32_t(i), K("download_songlist"), qs));
+    const std::pair<const char*, uint32_t> empty_qs[] = {{".qs.en", 0x8B6E4D98}, {".qs.fr", 0xB4424214},
+                                                         {".qs.it", 0xDAB9FBEE}, {".qs.de", 0x05A7A551},
+                                                         {".qs.es", 0xE8682141}};
+    const Bytes empty = Utf16(u"﻿\n\n", false);
+    for (const auto& [ext, full] : empty_qs) te.push_back(MakeEntry(gh::Key(ext), full, 0x0179EAC5, empty));
+    WriteFile(out_dir / (stem + "_text.pak.xen"), ghqb::WritePak(te), result.bytes);
+  }
+  {  // the empty QB file, loops.txt, the manifest, songs.txt
+    Bytes stem_qb;
+    for (uint32_t x : {0u, 0x1Cu, 0x1C000000u, 0u, 0u, 0u, 0u}) A32(stem_qb, x);
+    WriteFile(out_dir / (stem + ".pak.xen"), ghqb::WritePak({MakeEntry(kQb, 0xB1392214, 0x0179EAC5, stem_qb)}),
+              result.bytes);
+    const std::string loops = LoopsTxt(sh, loop_sets);
+    WriteFile(out_dir / "loops.txt", Span(reinterpret_cast<const uint8_t*>(loops.data()), loops.size()), result.bytes);
+    char hex[16];
+    std::snprintf(hex, sizeof hex, "%x", pkg);
+    const uint32_t mkey = K(std::string("cmanifest_") + hex + ".qb");
+    std::vector<qb::Comp> m{C(0x0C, K("package_name_checksums"), WordsV(0x0D, {pkg})),
+                            C(0x0D, K("format"), WordV(K("gh6_dlc"))),
+                            C(0x03, K("song_pak_stem"), [&] {
+                              auto v = std::make_shared<qb::Value>();
+                              v->str.assign(stem.begin(), stem.end());
+                              return v;
+                            }()),
+                            C(0x0C, K("songs"), WordsV(0x01, numbers))};
+    const Bytes qb = MakeQb(mkey, {Item(0xE57C7C6D, 0x01, WordV(2)), Item(0x53A97911, 0x01, WordV(0)),
+                                   Item(K("dlc_manifest"), 0x0C, ArrayV(0x0A, {StructV(m)}))});
+    WriteFile(out_dir / (std::string("cmanifest_") + hex + ".pak.xen"),
+              ghqb::WritePak({MakeEntry(kQb, mkey, 0xB2A7DF81, qb)}), result.bytes);
+    std::string text = "# Imported songs' notes for the game (local_docs/108 section 14, local_docs/114, local_docs/118).\n";
+    for (const std::string& n : notes) text += n + "\n";
+    WriteFile(out_dir / "songs.txt", Span(reinterpret_cast<const uint8_t*>(text.data()), text.size()), result.bytes);
+  }
+  result.loop_sets = int(loop_sets.size());
+  return result;
+}
+
+#include "song_official.inc"
+
+}  // namespace launcher
