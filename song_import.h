@@ -65,11 +65,18 @@ struct OfficialSong {
   std::vector<Whole> whole;
   std::vector<Notes> notes;
   std::vector<Text> texts;
+  // The song's entry in WoR's list: fields put in place of WoR's (GH Van Halen's placeholders: duration, difficulty
+  // ratings) or added, and fields left out (by key).
+  std::vector<std::pair<std::string, uint32_t>> props;
+  std::vector<uint32_t> drop;
 };
 // {dlc: its entry}.
 using OfficialTable = std::vector<std::pair<std::string, OfficialSong>>;
 // GH Metallica's (song_official.inc).
 const OfficialTable& GhmOfficialTable();
+// GH Van Halen's (song_official_ghvh.inc: AddyMills's GHVH Export Pack's vocal star power, band moments and songlist
+// fields; GHWoRRecomp's local_docs/122).
+const OfficialTable& GhvhOfficialTable();
 
 struct SongImportResult {
   int songs = 0;

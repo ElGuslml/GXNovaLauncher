@@ -56,6 +56,7 @@ struct KeyName {
   const char* name;
 };
 #include "song_recipes.inc"
+#include "song_recipes_ghvh.inc"
 
 // --- small helpers ----------------------------------------------------------------------------------------------------
 
@@ -530,25 +531,18 @@ struct Note {
   uint32_t t, length, bits, accent;
 };
 
-// ghm_song.instrument.
+// ghm_song.instrument: green's accent in byte 2's 0x80, the other four frets' in byte 3's low nibble. A second note
+// at the same time is dropped on guitar and bass; on drums it stays when its frets differ (the cymbal's kick).
 std::vector<Note> Instrument(const std::vector<uint32_t>& words, bool drums) {
+  if (words.size() % 2) throw Failure("an instrument array of an odd length");
   std::vector<Note> out;
-  for (size_t i = 0; i + 1 < words.size() + (words.size() % 2 ? 1 : 0) && i + 1 < words.size() + 1; i += 2) {
-    if (i + 1 >= words.size()) throw Failure("an instrument array of an odd length");
+  for (size_t i = 0; i < words.size(); i += 2) {
     const uint32_t t = words[i], w = words[i + 1];
     const uint32_t b2 = (w >> 16) & 0xFF, b3 = (w >> 24) & 0xFF;
     const uint32_t bits = (b2 & 0x7F) | ((b3 & 0x20) << 1);
-    const uint32_t accent = (b3 & 0xF) ? (((b3 & 0xF) << 1) | 1) : 0;
-    if (!out.empty() && out.back().t == t) continue;
+    const uint32_t accent = ((b3 & 0xF) << 1) | (b2 >> 7);
+    if (!out.empty() && out.back().t == t && (!drums || out.back().bits == bits)) continue;
     out.push_back({t, w & 0xFFFF, bits, accent});
-  }
-  if (!drums) {
-    int64_t held = -1;
-    for (Note& n : out) {
-      const uint32_t green = n.bits & 1;
-      if (held > int64_t(n.t)) n.accent &= ~1u;
-      if (green) held = std::max<int64_t>(held, int64_t(n.t) + n.length);
-    }
   }
   return out;
 }
@@ -623,7 +617,8 @@ std::vector<Bytes> VocalStarRule(const Sections& sec) {
 }
 
 // ghm_song._note_from_mid: every section of WoR's .note.
-Sections NoteFromMid(const Mid& a, const std::string& key, const Texts& texts, const Texts* section_texts) {
+Sections NoteFromMid(const Mid& a, const std::string& key, const Texts& texts, const Texts* section_texts,
+                     bool star_from_expert) {
   Sections sec;
   for (const auto& part : kParts) {
     const std::string p = part[0], pre = part[1];
@@ -639,7 +634,9 @@ Sections NoteFromMid(const Mid& a, const std::string& key, const Texts& texts, c
         el.push_back(std::move(e));
       }
       Put(sec, p + d + "instrument", "gh5_instrument_note", 8, el);
-      auto star = a.Rows(key + "_" + pre + d + "_star");
+      // ghm_song: the difficulty's own, else expert's; GH Van Halen's every difficulty expert's (AddyMills's export,
+      // GHWoRRecomp's local_docs/122).
+      auto star = star_from_expert ? decltype(a.Rows(key)){} : a.Rows(key + "_" + pre + d + "_star");
       if (star.empty()) star = a.Rows(key + "_" + pre + "expert" + "_star");
       el.clear();
       for (const auto& r : star) {
@@ -667,9 +664,11 @@ Sections NoteFromMid(const Mid& a, const std::string& key, const Texts& texts, c
     std::vector<Bytes> el;
     for (const auto& r : a.Rows(key + "_" + d + "_drumfill")) {
       if (r.size() < 2) throw Failure("a drum fill row too short");
+      // ghm_song.drumfill: a start before 0 (GH Van Halen's Cathedral, Spanish Fly) becomes 0 and moves the end too.
+      const bool before = r[0] >= 0x80000000u;
       Bytes e;
-      A32(e, r[0]);
-      A32(e, r[1]);
+      A32(e, before ? 0 : r[0]);
+      A32(e, before ? r[1] + r[0] : r[1]);
       el.push_back(std::move(e));
     }
     Put(sec, std::string(d) + "drumfill", "gh5_drumfill_note", 8, el);
@@ -792,8 +791,8 @@ Sections NoteFromMid(const Mid& a, const std::string& key, const Texts& texts, c
 
 // ghm_song.note_from_mid: the official import's table applied, or the vocal star power by rule.
 Sections NoteSections(const Mid& a, const std::string& key, const std::string& dlc, const Texts& texts,
-                      const Texts* section_texts, const OfficialSong* fix) {
-  Sections sec = NoteFromMid(a, key, texts, section_texts);
+                      const Texts* section_texts, const OfficialSong* fix, bool star_from_expert) {
+  Sections sec = NoteFromMid(a, key, texts, section_texts, star_from_expert);
   if (!fix || (fix->whole.empty() && fix->notes.empty() && fix->texts.empty())) {
     const std::vector<Bytes> el = VocalStarRule(sec);
     Section& s = sec["vocalstarpower"];
@@ -2253,7 +2252,7 @@ struct SongTexts {
 };
 
 Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std::string& dlc, const SongTexts& st,
-              const OfficialSong* fix) {
+              const OfficialSong* fix, bool star_from_expert) {
   const Bytes* m = FileOf(disc, K("songs\\" + key + ".mid.qb"));
   if (!m) throw Failure("the disc's songs\\" + key + ".mid.qb not found");
   const Mid a(*m);
@@ -2272,7 +2271,7 @@ Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std:
   const Texts* en = texts_of(0);
   Translations tr{};
   for (int l = 0; l < 5; ++l) tr[l] = texts_of(l);
-  const Sections sec = NoteSections(a, key, dlc, texts, en, fix);
+  const Sections sec = NoteSections(a, key, dlc, texts, en, fix, star_from_expert);
   std::vector<Row> rows = Localized(en, tr);
   rows = MarkerRows(std::move(rows), sec, en, tr);
   std::vector<Entry> entries;
@@ -2290,11 +2289,11 @@ Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std:
   return ghqb::WritePak(entries);
 }
 
-// ghm_song.song_texts: every song's section names from GH Metallica's qs<lang>.pak.xen.
-SongTexts ReadSongTexts(const SourceFiles& files) {
+// ghm_song.song_texts: every song's section names from the game's qs<lang>.pak.xen.
+SongTexts ReadSongTexts(const SourceFiles& files, std::span<const GhmSong> songs) {
   SongTexts st;
   std::unordered_map<uint32_t, std::string> by_full;
-  for (const GhmSong& s : kGhmSongs) by_full[K(std::string("songs/") + s.key + ".mid_text.qs")] = s.key;
+  for (const GhmSong& s : songs) by_full[K(std::string("songs/") + s.key + ".mid_text.qs")] = s.key;
   for (int l = 0; l < 5; ++l) {
     const Bytes pak = gh::Inflate(ReadSource(files, std::string("DATA/COMPRESSED/PAK/qs") + kLangs[l][1] + ".pak.xen"));
     for (const Entry& e : Entries(pak)) {
@@ -2388,8 +2387,84 @@ uint32_t PackageKey(std::string_view display) {
   return K(n.substr(0, 42));
 }
 
-constexpr const char* kDisplay = "imported-songs-ghm";
-constexpr uint32_t kCdl = 2108070;
+// The games whose songs come in (GHWoRRecomp's local_docs/118, 122): their songs, the band loop sets' anims and
+// names, the package's folder and cdl number, WoR's list of their songs, and the source's own rules.
+struct SongSource {
+  SourceGame game;
+  std::span<const GhmSong> songs;
+  std::span<const KeyName> loop_anim_paks, loop_names;
+  const char* display;
+  uint32_t cdl;
+  const char* songlist;
+  bool star_from_expert;   // every difficulty's star power expert's (GH Van Halen's, as AddyMills's export)
+  bool global_clips;       // the songs' clips are the game's globals (GH Van Halen's), copied into the song scripts
+  bool band_skeletons;     // GH Metallica's band skeletons (the mic chain's shift) and its permanent anims
+  const OfficialTable& (*table)();
+};
+const SongSource kSongSources[] = {
+    {SourceGame::kGhm, kGhmSongs, kGhmLoopAnimPaks, kGhmLoopNames, "imported-songs-ghm", 2108070, "gh4_1_songlist",
+     false, false, true, &GhmOfficialTable},
+    {SourceGame::kGhvh, kGhvhSongs, kGhvhLoopAnimPaks, kGhvhLoopNames, "imported-songs-ghvh", 2108071,
+     "gh4_3_songlist", true, true, false, &GhvhOfficialTable},
+};
+const SongSource* SourceOf(SourceGame game) {
+  for (const SongSource& s : kSongSources)
+    if (s.game == game) return &s;
+  return nullptr;
+}
+
+// ghm_package.with_global_clips: each clip the song's performance plays (Band_PlayClip's clip), copied from the
+// game's globals into the song pak's <dlc>_song_scripts.qb (GH Van Halen keeps its clips there; GH Metallica in the
+// song's own scripts).
+Bytes WithGlobalClips(const Bytes& song_pak, const std::string& dlc, const QbGlobals& g, int& added) {
+  std::vector<Entry> song = Entries(song_pak);
+  const Bytes* m = FileOf(song, K("songs\\" + dlc + ".mid.qb"));
+  if (!m) throw Failure("the song pak without its .mid.qb");
+  std::vector<uint32_t> clips;
+  for (const QbItem& it : Items(*m)) {
+    if (it.key != K(dlc + "_performance") || it.type != 0x0C) continue;
+    const ValuePtr perf = Decode(*m, it);
+    for (const ValuePtr& ev : perf ? perf->elems : std::vector<ValuePtr>()) {
+      if (!ev || ev->ref) continue;
+      if (WordOf(Last(ev->comps, K("scr"))) != K("Band_PlayClip")) continue;
+      const qb::Comp* p = Last(ev->comps, K("params"));
+      if (!p || !p->v) continue;
+      const auto clip = WordOf(Last(p->v->comps, K("clip")));
+      if (clip && std::find(clips.begin(), clips.end(), *clip) == clips.end()) clips.push_back(*clip);
+    }
+  }
+  added = 0;
+  const uint32_t full = K("songs\\" + dlc + "_song_scripts.qb");
+  for (Entry& e : song) {
+    if (e.full != full || e.kind != kQb) continue;
+    const uint32_t fk = FileKey(e.data);
+    std::vector<OutItem> items = ghqb::ReadQbItems(e.data, fk);
+    std::set<uint32_t> have;
+    for (const OutItem& it : items) have.insert(it.key);
+    for (uint32_t c : clips) {
+      uint8_t ty = 0;
+      const ValuePtr v = have.count(c) ? nullptr : g.FirstData(c, &ty);
+      if (!v || ty != 0x0A) continue;
+      items.push_back(Item(c, 0x0A, v));
+      ++added;
+    }
+    if (added) e.data = MakeQb(fk, items);
+    break;
+  }
+  return added ? ghqb::WritePak(song) : song_pak;
+}
+
+// ghm_package.singer_has_guitar: the game's song names its vocalist among its parts_with_mic (GH Van Halen's Ice
+// Cream Man: David Lee Roth with an acoustic).
+bool SingerAtMicWithInstrument(const QbGlobals& g, const std::string& key) {
+  const ValuePtr c = SongProps(g, K(key));
+  if (!c) return false;
+  const qb::Comp* p = Last(c->comps, K("parts_with_mic"));
+  if (!p || p->type != 0x0C || !p->v) return false;
+  for (const ValuePtr& e : p->v->elems)
+    if (e && e->word == K("vocalist")) return true;
+  return false;
+}
 
 void WriteFile(const std::filesystem::path& p, Span d, uint64_t& bytes) {
   std::ofstream f(p, std::ios::binary);
@@ -2425,9 +2500,33 @@ std::string LoopsTxt(const Shared& sh, const std::map<uint32_t, ValuePtr>& sets)
   return out;
 }
 
+// ghm_package.song_entry: WoR's entry with the table's fields (GH Van Halen's: AddyMills's duration and difficulty
+// ratings in place of WoR's placeholders, Unchained's overall_song_volume) and without its dropped keys.
+ValuePtr EntryWithFields(const ValuePtr& entry, const OfficialSong* fix) {
+  if (!fix || (fix->props.empty() && fix->drop.empty())) return entry;
+  std::vector<std::pair<uint32_t, uint32_t>> props;
+  for (const auto& [name, value] : fix->props) props.emplace_back(K(name), value);
+  std::vector<qb::Comp> comps;
+  for (const qb::Comp& c : entry->comps) {
+    if (std::find(fix->drop.begin(), fix->drop.end(), c.name) != fix->drop.end()) continue;
+    auto it = std::find_if(props.begin(), props.end(), [&](const auto& p) { return p.first == c.name; });
+    if (it != props.end()) {
+      comps.push_back(C(c.type, c.name, WordV(it->second)));
+      props.erase(it);
+    } else {
+      comps.push_back(c);
+    }
+  }
+  for (const auto& [name, value] : props) comps.push_back(C(0x01, name, WordV(value)));
+  return StructV(std::move(comps));
+}
+
 }  // namespace
 
-int SongCount(SourceGame game) { return game == SourceGame::kGhm ? int(std::size(kGhmSongs)) : 0; }
+int SongCount(SourceGame game) {
+  const SongSource* src = SourceOf(game);
+  return src ? int(src->songs.size()) : 0;
+}
 
 std::string SongFolderName(SourceGame game) {
   for (const SourceGameInfo& g : SourceGames())
@@ -2439,7 +2538,8 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
                              const std::filesystem::path& out_dir, const std::set<std::string>& only, const std::function<void(int, int)>& progress,
                              const std::atomic<bool>* cancel) {
   SongImportResult result;
-  if (game != SourceGame::kGhm) return result;
+  const SongSource* src = SourceOf(game);
+  if (!src) return result;
   Shared sh;
   sh.files = &files;
   {
@@ -2455,7 +2555,8 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
   }
   {  // GH Metallica's band skeletons, WoR's Axel, the mic chain's bind rotations
     const Bytes pak = gh::Inflate(ReadSource(files, "DATA/COMPRESSED/PAK/global_rag_skel.pak.xen"));
-    for (const auto& [profile, skel] : kProfileSkeletons) {
+    for (const auto& [profile, skel] : src->band_skeletons ? std::span(kProfileSkeletons)
+                                                           : std::span<const std::pair<const char*, const char*>>()) {
       const uint32_t want = gh::Key(std::string("skeletons\\") + skel + ".ske");
       for (const gh::PakEntry& e : gh::PakEntries(pak)) {
         if (e.full == want) sh.ghm_skeletons[skel] = gh::Unwrap(Span(pak).subspan(e.at, e.size));
@@ -2486,22 +2587,25 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
       sh.drum.wt[b] = wt;
       sh.drum.wor[b] = {wd.t[b][0], wd.t[b][1], wd.t[b][2]};
     }
-    // GSB_S_Metallica_NoTempo_01_short (the mic chain's bind rotations) in the permanent anims
-    const std::vector<Entry>& perm = sh.Pak("perm_anims_in_game.pak.xen");
-    const Bytes* gsb = nullptr;
-    for (const Entry& e : perm)
-      if (e.kind == kSka && e.full == gh::Key("GSB_S_Metallica_NoTempo_01_short")) gsb = &e.data;
-    if (!gsb) throw Failure("GH Metallica's GSB_S_Metallica_NoTempo_01_short not found");
-    sh.mic_rotations = venue_wt::MicBindRotations(*gsb);
+    // GSB_S_Metallica_NoTempo_01_short (the mic chain's bind rotations) in the permanent anims; GH Van Halen's band
+    // skeletons have WoR's mic chain (no shift: none needed)
+    if (src->band_skeletons) {
+      const std::vector<Entry>& perm = sh.Pak("perm_anims_in_game.pak.xen");
+      const Bytes* gsb = nullptr;
+      for (const Entry& e : perm)
+        if (e.kind == kSka && e.full == gh::Key("GSB_S_Metallica_NoTempo_01_short")) gsb = &e.data;
+      if (!gsb) throw Failure("GH Metallica's GSB_S_Metallica_NoTempo_01_short not found");
+      sh.mic_rotations = venue_wt::MicBindRotations(*gsb);
+    }
   }
-  for (const KeyName& k : kGhmLoopAnimPaks) sh.anim_paks[k.key] = k.name;
-  for (const KeyName& k : kGhmLoopNames) sh.loop_names[k.key] = k.name;
-  const SongTexts st = ReadSongTexts(files);
+  for (const KeyName& k : src->loop_anim_paks) sh.anim_paks[k.key] = k.name;
+  for (const KeyName& k : src->loop_names) sh.loop_names[k.key] = k.name;
+  const SongTexts st = ReadSongTexts(files, src->songs);
 
   std::error_code ec;
   std::filesystem::create_directories(out_dir, ec);
   std::vector<const GhmSong*> songs;
-  for (const GhmSong& s : kGhmSongs)
+  for (const GhmSong& s : src->songs)
     if (only.empty() || only.count(s.dlc)) songs.push_back(&s);
   struct RowOut {
     std::string dlc;
@@ -2512,9 +2616,9 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
   std::vector<uint32_t> numbers;
   std::vector<std::string> notes;
   std::map<uint32_t, ValuePtr> loop_sets;
-  const uint32_t props_key = K("gh4_1_songlist_props");
+  const uint32_t props_key = K(std::string(src->songlist) + "_props");
   const ValuePtr wor_props = sh.wor.FirstData(props_key);
-  if (!wor_props) throw Failure("WoR's gh4_1_songlist_props not found");
+  if (!wor_props) throw Failure(std::string("WoR's ") + src->songlist + "_props not found");
   int done = 0;
   for (const GhmSong* s : songs) {
     if (cancel && cancel->load()) throw Failure("cancelled");
@@ -2524,9 +2628,13 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     const auto mocap_name = MocapPak(sh.ghm, key);
     const std::vector<Entry>* mocap = mocap_name ? &sh.Pak(*mocap_name) : nullptr;
     const OfficialSong* fix = nullptr;
-    for (const auto& [d, o] : GhmOfficialTable())
+    for (const auto& [d, o] : src->table())
       if (d == dlc) fix = &o;
-    const Bytes song = SongPak(disc, key, dlc, st, fix);
+    Bytes song = SongPak(disc, key, dlc, st, fix, src->star_from_expert);
+    if (src->global_clips) {
+      int clips = 0;
+      song = WithGlobalClips(song, dlc, sh.ghm, clips);
+    }
     const size_t loops_before = loop_sets.size();
     const Merged merged = MergedSongPak(sh, song, AnimsPak(disc, mocap), disc, dlc, stem, loop_sets);
     if (mocap_name) sh.paks.erase(*mocap_name);  // a song's own capture: not needed again
@@ -2534,7 +2642,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     const Bytes* scripts = FileOf(inflated, K("songs\\" + dlc + "_song_scripts.qb"));
     if (!scripts) throw Failure("the merged song pak without its song scripts");
     std::vector<std::string> words;
-    if (SingerPlaysGuitar(*scripts)) {
+    if (SingerPlaysGuitar(*scripts) || (src->global_clips && SingerAtMicWithInstrument(sh.ghm, key))) {
       words.push_back("vocalist_guitar");
       if (SingerPlaysBass(*scripts)) words.push_back("vocalist_bass");
     }
@@ -2560,7 +2668,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
         break;
       }
     if (!entry || !entry->v) throw Failure("WoR's list has no entry for " + dlc);
-    rows.push_back({dlc, entry->v});
+    rows.push_back({dlc, EntryWithFields(entry->v, fix)});
     for (const qb::Comp& c : entry->v->comps) {
       if (c.type == 0x1C) {
         auto t = sh.wor_texts.find(c.v->word);
@@ -2575,8 +2683,8 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     ++result.songs;
     if (progress) progress(++done, int(songs.size()));
   }
-  const uint32_t pkg = PackageKey(kDisplay);
-  const std::string stem = "cdl" + std::to_string(kCdl);
+  const uint32_t pkg = PackageKey(src->display);
+  const std::string stem = "cdl" + std::to_string(src->cdl);
   const uint32_t base = K(stem + "_text");
   {  // the text pak
     std::vector<uint32_t> names;
@@ -2585,8 +2693,8 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
       names.push_back(K(r.dlc));
       props.push_back(C(0x0A, K(r.dlc), r.entry));
     }
-    const Bytes qb = MakeQb(base, {Item(K("gh4_1_songlist"), 0x0C, WordsV(0x0D, names)),
-                                   Item(K("gh4_1_songlist_props"), 0x0A, StructV(props))});
+    const Bytes qb = MakeQb(base, {Item(K(src->songlist), 0x0C, WordsV(0x0D, names)),
+                                   Item(props_key, 0x0A, StructV(props))});
     std::vector<std::pair<uint32_t, U16>> lines = qtexts.list;
     std::stable_sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
     const Bytes qs = QsFile(lines);
@@ -2631,5 +2739,6 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
 }
 
 #include "song_official.inc"
+#include "song_official_ghvh.inc"
 
 }  // namespace launcher

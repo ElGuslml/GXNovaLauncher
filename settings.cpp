@@ -730,6 +730,18 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
                                       [&](const char* v) { return value == v; }) != info.band_looks.end();
       o.band_looks[info.band_cvar] = known ? value : info.band_looks.front();
     }
+    // A drummer's kit outside its venues (GH Van Halen's Alex) and a game's guest artists, kept beside the bands: one
+    // of their values.
+    for (const SourceGameInfo& info : SourceGames()) {
+      for (const auto& [cvar, values] : {std::pair{info.kit_cvar, info.kit_values},
+                                         std::pair{info.guests_cvar, info.guests_values}}) {
+        if (!cvar || values.empty()) continue;
+        const std::string value = GetString(c, cvar);
+        const bool known =
+            std::find_if(values.begin(), values.end(), [&](const char* v) { return value == v; }) != values.end();
+        o.band_looks[cvar] = known ? value : values.front();
+      }
+    }
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;
       const int value = GetInt(c, info.venue_brightness_cvar, 100);
@@ -1412,6 +1424,14 @@ bool SaveOptions(const Settings& s) {
       if (!info.band_cvar || info.band_looks.empty()) continue;
       auto it = o.band_looks.find(info.band_cvar);
       f << info.band_cvar << " = \"" << (it != o.band_looks.end() ? it->second : info.band_looks.front()) << "\"\n";
+    }
+    for (const SourceGameInfo& info : SourceGames()) {
+      for (const auto& [cvar, values] : {std::pair{info.kit_cvar, info.kit_values},
+                                         std::pair{info.guests_cvar, info.guests_values}}) {
+        if (!cvar || values.empty()) continue;
+        auto it = o.band_looks.find(cvar);
+        f << cvar << " = \"" << (it != o.band_looks.end() ? it->second : values.front()) << "\"\n";
+      }
     }
     // Each source game's imported venues' brightness (Mods > Stage), in percent: the game reads it at its start.
     for (const SourceGameInfo& info : SourceGames()) {

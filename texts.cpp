@@ -902,6 +902,13 @@ const Texts kEnglish = {
     .characters_band_off = "Off",
     .characters_band_normal = "Normal",
     .characters_band_young = "Young",
+    .characters_kit = "Alex's drum kit",
+    .characters_kit_hint =
+        "In his songs with his capture; GH Van Halen's venues give him theirs.",
+    .characters_kit_value = "Drum set %s",
+    .characters_guests = "Guest artists",
+    .characters_guests_hint =
+        "In their songs in Quickplay+ (Lemmy, Johnny Cash, Taylor Swift...), apart from the band.",
     .characters_help_band = "Band in its songs: in Quickplay+, a song of that game is played by its band in every part, yours too, in its normal or its young looks, with the guitar it played there; your own characters come back after the song (nothing is saved). Off: your own characters.",
     .group_import = "Import",
     .mods_intro_import = "Characters, instruments and more of your other Guitar Hero games, from your own copy.",
@@ -1837,6 +1844,13 @@ const Texts kGerman = {
     .characters_band_off = "Aus",
     .characters_band_normal = "Normal",
     .characters_band_young = "Jung",
+    .characters_kit = "Alex' Schlagzeug",
+    .characters_kit_hint =
+        "In seinen Songs mit seiner Motion Capture; die Venues von GH Van Halen geben ihm ihres.",
+    .characters_kit_value = "Schlagzeug %s",
+    .characters_guests = "Gastkünstler",
+    .characters_guests_hint =
+        "In ihren Songs in Quickplay+ (Lemmy, Johnny Cash, Taylor Swift ...), unabhängig von der Band.",
     .characters_help_band = "Band in ihren Songs: In Quickplay+ spielt ein Song dieses Spiels mit seiner Band in jedem Part, auch deinem, in ihren normalen oder jungen Looks, mit der Gitarre, die sie dort spielte; danach kommen deine eigenen Figuren zurück (nichts wird gespeichert). Aus: deine eigenen Figuren.",
     .group_import = "Importieren",
     .mods_intro_import = "Figuren, Instrumente und mehr aus deinen anderen Guitar-Hero-Spielen, aus deiner eigenen Kopie.",
@@ -2772,6 +2786,13 @@ const Texts kFrench = {
     .characters_band_off = "Désactivé",
     .characters_band_normal = "Normal",
     .characters_band_young = "Jeune",
+    .characters_kit = "La batterie d'Alex",
+    .characters_kit_hint =
+        "Dans ses chansons avec sa capture ; les salles de GH Van Halen lui donnent la leur.",
+    .characters_kit_value = "Batterie %s",
+    .characters_guests = "Artistes invités",
+    .characters_guests_hint =
+        "Dans leurs chansons en Quickplay+ (Lemmy, Johnny Cash, Taylor Swift...), à part du groupe.",
     .characters_help_band = "Groupe dans ses chansons : en Quickplay+, une chanson de ce jeu est jouée par son groupe à chaque partie, la tienne aussi, avec ses looks normaux ou jeunes et la guitare qu'il y jouait ; tes propres personnages reviennent après la chanson (rien n'est sauvegardé). Désactivé : tes propres personnages.",
     .group_import = "Importer",
     .mods_intro_import = "Personnages, instruments et plus de tes autres jeux Guitar Hero, depuis ta propre copie.",
@@ -3706,6 +3727,13 @@ const Texts kSpanish = {
     .characters_band_off = "Desactivar",
     .characters_band_normal = "Normal",
     .characters_band_young = "Joven",
+    .characters_kit = "Batería de Alex",
+    .characters_kit_hint =
+        "En sus canciones con su captura; los escenarios de GH Van Halen le dan la suya.",
+    .characters_kit_value = "Batería %s",
+    .characters_guests = "Artistas invitados",
+    .characters_guests_hint =
+        "En sus canciones en Partida rápida+ (Lemmy, Johnny Cash, Taylor Swift...), aparte de la banda.",
     .characters_help_band = "Banda en sus canciones: en Partida rápida+, una canción de ese juego la toca su banda en todos los puestos, también el tuyo, con sus variantes normales o jóvenes y la guitarra que tocaba en ella; tus propios personajes vuelven al acabar la canción (no se guarda nada). Desactivar: tus propios personajes.",
     .group_import = "Importar",
     .mods_intro_import = "Personajes, instrumentos y más de tus otros juegos de Guitar Hero, desde tu propia copia.",
@@ -4640,6 +4668,13 @@ const Texts kItalian = {
     .characters_band_off = "Disattivato",
     .characters_band_normal = "Normale",
     .characters_band_young = "Giovane",
+    .characters_kit = "La batteria di Alex",
+    .characters_kit_hint =
+        "Nelle sue canzoni con la sua cattura; le location di GH Van Halen gli danno la loro.",
+    .characters_kit_value = "Batteria %s",
+    .characters_guests = "Artisti ospiti",
+    .characters_guests_hint =
+        "Nelle loro canzoni in Quickplay+ (Lemmy, Johnny Cash, Taylor Swift...), a parte la band.",
     .characters_help_band = "Band nelle sue canzoni: in Quickplay+, una canzone di quel gioco è suonata dalla sua band in ogni parte, anche la tua, con i suoi look normali o giovani e la chitarra che suonava lì; i tuoi personaggi tornano dopo la canzone (non si salva nulla). Disattivato: i tuoi personaggi.",
     .group_import = "Importa",
     .mods_intro_import = "Personaggi, strumenti e altro dai tuoi altri giochi Guitar Hero, dalla tua copia.",

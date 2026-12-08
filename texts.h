@@ -976,6 +976,15 @@ struct Texts {
   const char* characters_band_off;
   const char* characters_band_normal;
   const char* characters_band_young;
+  // Launcher next (GHWoRRecomp's local_docs/122): a drummer's kit outside its game's venues (SourceGameInfo::
+  // kit_cvar; GH Van Halen's Alex), the row under the band's: its name and line, and a value (%s: 1-5).
+  const char* characters_kit;
+  const char* characters_kit_hint;
+  const char* characters_kit_value;
+  // Launcher next (GHWoRRecomp's local_docs/122): a game's guest artists in their songs (SourceGameInfo::guests_cvar),
+  // a row under the game's: its name and line (its values are off / on).
+  const char* characters_guests;
+  const char* characters_guests_hint;
   const char* characters_help_band;
   // Launcher next (GHWoRRecomp 2026-12-02, Gustavo's plan): the Mods tab's Import section (game::kCharacterImport): its
   // name and intro, the kinds a source game offers (its ticks), "coming soon", Import all ticked, a game waiting for

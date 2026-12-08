@@ -226,7 +226,7 @@ struct Options {
   // (launcher_import_offer_seen).
   bool import_offer_seen = false;
   // Each source game's band in its songs (SourceGameInfo::band_cvar): its cvar -> one of its band_looks ("off" when
-  // the file has none of them).
+  // the file has none of them). Also a drummer's kit outside its venues (SourceGameInfo::kit_cvar: "1".."5").
   std::map<std::string, std::string> band_looks;
   // Each source game's imported venues' brightness (SourceGameInfo::venue_brightness_cvar): its cvar -> percent, one of
   // kVenueBrightness (100 when the file has none of them).

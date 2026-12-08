@@ -547,6 +547,9 @@ const std::vector<std::pair<uint32_t, std::vector<int>>>& WtTemplates() {
       {0x97631405, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
       {0x295D9C09, {0}},
       {0x9893D156, {0}},
+      // D_N_S_4ChkBox (GH Van Halen's drum kits 1 and 4, GHWoRRecomp's local_docs/122): four parameters, no rows and
+      // four textures in GH Van Halen, GH Metallica and WoR alike.
+      {0x1F7A935A, {0, 1, 2, 3}},
   };
   return t;
 }

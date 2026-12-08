@@ -46,7 +46,7 @@ std::vector<Kind> KindsOf(SourceGame game) {
   if (HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar) {
     kinds.push_back({"highways", true});
   }
-  if (SongCount(game)) kinds.push_back({"songs", true});  // GH Metallica's (song_import.h)
+  if (SongCount(game)) kinds.push_back({"songs", true});  // GH Metallica's and GH Van Halen's (song_import.h)
   return kinds;
 }
 

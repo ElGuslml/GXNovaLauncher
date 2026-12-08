@@ -60,6 +60,14 @@ struct SourceGameInfo {
   // Its imported venues' brightness (Mods > Stage, a row under the game's venues): the game's cvar, in percent
   // (kVenueBrightness). Null where the game's venues cannot be imported.
   const char* venue_brightness_cvar = nullptr;
+  // Its drummer's own kits outside its venues (Mods > Characters, a row under the band's; GHWoRRecomp's
+  // local_docs/122: GH Van Halen's Alex, five): the game's cvar and its values ("1".."5"). Null where none.
+  const char* kit_cvar = nullptr;
+  std::span<const char* const> kit_values = {};
+  // Its guest artists in their songs (Mods > Characters, a row under the game's; GHWoRRecomp's local_docs/122): the
+  // game's cvar and its values ("off", "on"). Null where none.
+  const char* guests_cvar = nullptr;
+  std::span<const char* const> guests_values = {};
 };
 // The brightness values Mods > Stage offers for a game's imported venues, in percent; 100 = as converted.
 inline constexpr int kVenueBrightness[] = {80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200};

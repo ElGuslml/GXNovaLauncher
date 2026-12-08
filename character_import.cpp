@@ -560,6 +560,7 @@ struct WtSong {
   const char* guitarist_instrument;
   const char* bassist_instrument = "";
   const char* vocalist_instrument = "";   // a singer who plays a guitar (GH Metallica's James)
+  bool guest = false;   // a guest artist's song (Mods > Characters' guest row, not the band's; GHWoRRecomp's 122)
 };
 // GH Van Halen's guitars and basses: 9 and 3 (GHWoRRecomp's local_docs/94).
 constexpr WtPart kGhvhParts[] = {
@@ -938,7 +939,7 @@ constexpr WtImage kGhmImages[] = {
     {"tex\\models\\Characters\\Layers\\CAG\\ESP\\Bride_Inlay", ""},
 };
 constexpr WtSong kGhmSongs[] = {
-    {"aceofspades", 0x59773DDA, 0xBA3D637F, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", ""},
+    {"aceofspades", 0x59773DDA, 0xBA3D637F, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true},
     {"allnightmarelong", 0x5EE0B5BA, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_V_FlyingDevil", "MetallicaMexicali", "ESP_Explorer_Rusty"},
     {"battery", 0x3A05DD00, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Spider", "MetallicaMeanGreen", "ESP_V_Kill_Em_All"},
     {"brokenbeatandscarred", 0x60BB303F, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Dracula", "MetallicaBlackPBass", "ESP_JH_Rat_Rod"},
@@ -947,7 +948,7 @@ constexpr WtSong kGhmSongs[] = {
     {"disposeableheroes", 0xC8527DB3, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaArmy", "ESP_Explorer_So_What"},
     {"dyerseve", 0x12A3F125, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaScorched", "ESP_JH_Grey_Truckster"},
     {"entersandman", 0x5C5BAD2E, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaArmy", "ESP_Explorer_Ken_Lawrence"},
-    {"evil", 0x0ABD7744, 0x9653E084, "Band_KingDiamond", "", "", "", "GHM_KingDiamond_1", "", "", "", ""},
+    {"evil", 0x0ABD7744, 0x9653E084, "Band_KingDiamond", "", "", "", "GHM_KingDiamond_1", "", "", "", "", true},
     {"fadetoblack", 0x729E9363, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Midnight_Eclipse", "MetallicaLowrider", "ESP_Explorer_Ken_Lawrence"},
     {"fightfirewithfire", 0xC688460C, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Mummy", "MetallicaScorched", "ESP_V_Kill_Em_All"},
     {"forwhomthebelltolls", 0x044C591B, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaLowrider", "ESP_JH_Black_Truckster"},
@@ -986,35 +987,56 @@ constexpr WtLookInstruments kGhmLookInstruments[] = {
     {"KingDiamond", "", "GHM_Lemmy_Bass"},
 };
 
-// A drummer's own kit (GH Metallica's Lars Ulrich, GHWoRRecomp's local_docs/114 section 2): the kit's model in the
-// game's drums pak (its records on the sticks' bones left out: WoR draws the sticks as their own part), our id and
-// path for it, the game's ZONES/global where its drummer skeletons are, and the looks that play it with the game's
-// drummer skeleton of that look (whose kit bones, 114-125, are where the kit's pieces are modelled). In the
-// definitions the kit is a hidden CAS_Drums part and each of those looks names it (kit=, kit_skeleton=); the game
-// gives the look its kit in the songs with the drummer's capture.
+// A drummer's own kits (GH Metallica's Lars Ulrich, GHWoRRecomp's local_docs/114 section 2; GH Van Halen's Alex,
+// local_docs/122): each kit's model in the game's drums pak (its records on the sticks' bones left out: WoR draws the
+// sticks as their own part), our id and path for it and the venues (imported venues' ids) where the game gave the
+// drummer that kit; the game's ZONES/global where its drummer skeletons are, the looks that play it with the game's
+// drummer skeleton of that look (whose kit bones, 114-125, are where the kit's pieces are modelled), and the game's
+// setting that picks the kit elsewhere (none: the first). In the definitions each kit is a hidden CAS_Drums part and
+// each of those looks names them (kit=, kit_skeleton=, kit_venues=, kit_choice=); the game gives the look its kit in
+// the songs with the drummer's capture.
 struct WtKitLook {
   const char* base;      // the look's file name part (Lars_1)
-  const char* skeleton;  // the game's drummer skeleton with the kit's layout
+  const char* skeleton;  // the game's drummer skeleton with the kits' layout
 };
-struct WtKit {
-  const char* pak;
+struct WtKitModel {
   const char* source;
   const char* id;
   const char* mesh;
+  const char* venues;    // "venue,venue" (the imported venues' ids), or ""
+};
+struct WtKit {
+  const char* pak;
+  std::span<const WtKitModel> models;
   const char* global_pak;
   const char* global_pab;
   std::span<const WtKitLook> looks;
+  const char* choice = nullptr;  // the game's setting that picks the kit outside its venues
 };
 constexpr WtKitLook kGhmKitLooks[] = {{"Lars_1", "GH_Rocker_Male_LarsUlrich_Drummer"},
                                       {"Lars_2", "GH_Rocker_Male_LarsU_ALT_Drummer"},
                                       {"Lars_zomb", "GH_Rocker_Male_LarsUlrich_Drummer"}};
-constexpr WtKit kGhmKit{"DATA/PAK/CAS/cas_drumspak.pak.xen",
-                        "models\\talent\\lars_drumkit",
-                        "GHM_Lars_Drumkit",
-                        "models\\GHM\\Drums\\Lars_Drumkit",
-                        "DATA/COMPRESSED/ZONES/global.pak.xen",
-                        "DATA/COMPRESSED/ZONES/global.pab.xen",
-                        kGhmKitLooks};
+constexpr WtKitModel kGhmKitModels[] = {
+    {"models\\talent\\lars_drumkit", "GHM_Lars_Drumkit", "models\\GHM\\Drums\\Lars_Drumkit", ""}};
+constexpr WtKit kGhmKit{"DATA/PAK/CAS/cas_drumspak.pak.xen", kGhmKitModels, "DATA/COMPRESSED/ZONES/global.pak.xen",
+                        "DATA/COMPRESSED/ZONES/global.pab.xen", kGhmKitLooks};
+// GH Van Halen's Alex: five kits, one per venue (its venue_specific_instrument_data; Berlin names none); outside them
+// the launcher's choice (imported_kit_ghvh, 1-5; Gustavo 2026-12-07).
+constexpr WtKitLook kGhvhKitLooks[] = {{"Alex_1", "GH_Rocker_Male_AlexVH_Drummer"},
+                                       {"Alex_2", "GH_Rocker_Male_AlexAlt_Drummer"}};
+constexpr WtKitModel kGhvhKitModels[] = {
+    {"models\\car_instruments\\drums\\vh_drumset01", "GHVH_VH_DrumSet01", "models\\GHVH\\Drums\\VH_DrumSet01",
+     "load_z_Starwood"},
+    {"models\\car_instruments\\drums\\vh_drumset02", "GHVH_VH_DrumSet02", "models\\GHVH\\Drums\\VH_DrumSet02",
+     "load_z_frankenstrat,load_z_rome"},
+    {"models\\car_instruments\\drums\\vh_drumset03", "GHVH_VH_DrumSet03", "models\\GHVH\\Drums\\VH_DrumSet03",
+     "load_z_drum_kit,load_z_london"},
+    {"models\\car_instruments\\drums\\vh_drumset04", "GHVH_VH_DrumSet04", "models\\GHVH\\Drums\\VH_DrumSet04",
+     "load_z_la_block_party,load_z_paris"},
+    {"models\\car_instruments\\drums\\vh_drumset05", "GHVH_VH_DrumSet05", "models\\GHVH\\Drums\\VH_DrumSet05",
+     "load_z_s_stage"}};
+constexpr WtKit kGhvhKit{"DATA/PAK/CAS/cas_drumspak.pak.xen", kGhvhKitModels, "DATA/COMPRESSED/ZONES/global.pak.xen",
+                         "DATA/COMPRESSED/ZONES/global.pab.xen", kGhvhKitLooks, "imported_kit_ghvh"};
 constexpr int kKitFirstBone = 114, kKitLastBone = 125;   // the drummer skeleton's kit pieces
 const std::set<uint32_t> kStickBones = {112, 113};
 
@@ -1043,7 +1065,7 @@ constexpr WtGame kGhm{"ghm",     "GH Metallica",      "GHM",      kGhmLooks, tru
 constexpr WtGame kGhvh{"ghvh",         "GH Van Halen",       "GHVH",
                        kGhvhLooks,     true,                 kGhvhParts,
                        kGhvhPresets,   kGhvhInstrumentPaks,  "VH_Red_Frankenstrat",
-                       "VH_Blue_Bass", kGhvhSongs};
+                       "VH_Blue_Bass", kGhvhSongs,           &kGhvhKit};
 constexpr const char* kWtParts = "DATA/PAK/CAS/cas_full_parts.pak.xen";
 constexpr const char* kWtSkeletons = "DATA/COMPRESSED/PAK/global_rag_skel.pak.xen";
 
@@ -1173,28 +1195,40 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
   const WtInstruments instruments = what.instruments ? ConvertWtInstruments(game, files, result) : WtInstruments{};
   const bool own_guitar = game.guitar && instruments.whole.count(game.guitar);
   const bool own_bass = game.bass && instruments.whole.count(game.bass);
-  // A drummer's own kit (with the characters): its skin without the sticks, the game's drummer skeletons with its
+  // A drummer's own kits (with the characters): each skin without the sticks, the game's drummer skeletons with their
   // layout. Without them the looks play WoR's kits.
-  std::vector<uint8_t> kit_skin, kit_tex;
+  struct ConvertedKit {
+    const WtKitModel* model;
+    std::vector<uint8_t> skin, tex;
+  };
+  std::vector<ConvertedKit> kits;
   std::unordered_map<uint32_t, std::vector<uint8_t>> kit_skeletons;
   if (game.kit && what.characters) {
     try {
       const auto drums = PakFiles(files, game.kit->pak);
-      auto skin = drums.find(gh::Key(std::string(game.kit->source) + ".skin"));
-      auto tex = drums.find(gh::Key(std::string(game.kit->source) + ".tex"));
       const auto index = files.Read(game.kit->global_pak), pab = files.Read(game.kit->global_pab);
-      if (skin == drums.end() || tex == drums.end() || !index || !pab) {
-        result.skipped.push_back(std::string(game.kit->id) + ": its model or the drummer skeletons not found");
-      } else {
-        kit_skin = gh::Gh5SkinToWor(gh::WtInstrumentToGh5(gh::WtSkinWithoutRecords(skin->second, kStickBones)));
-        kit_tex = tex->second;
-        for (ghqb::Entry& e : ghqb::ReadSplitPak(gh::Inflate(*index), gh::Inflate(*pab))) {
-          if (e.kind == gh::Key(".ske")) kit_skeletons[e.full] = std::move(e.data);
+      if (!index || !pab) throw Failure("the drummer skeletons not found");
+      for (const WtKitModel& m : game.kit->models) {
+        auto skin = drums.find(gh::Key(std::string(m.source) + ".skin"));
+        auto tex = drums.find(gh::Key(std::string(m.source) + ".tex"));
+        if (skin == drums.end() || tex == drums.end()) {
+          result.skipped.push_back(std::string(m.id) + ": its model not found");
+          continue;
+        }
+        try {
+          kits.push_back({&m, gh::Gh5SkinToWor(gh::WtInstrumentToGh5(gh::WtSkinWithoutRecords(skin->second,
+                                                                                               kStickBones))),
+                          tex->second});
+        } catch (const std::runtime_error& e) {
+          result.skipped.push_back(std::string(m.id) + ": " + e.what());
         }
       }
+      for (ghqb::Entry& e : ghqb::ReadSplitPak(gh::Inflate(*index), gh::Inflate(*pab))) {
+        if (e.kind == gh::Key(".ske")) kit_skeletons[e.full] = std::move(e.data);
+      }
     } catch (const std::runtime_error& e) {
-      result.skipped.push_back(std::string(game.kit->id) + ": " + e.what());
-      kit_skin.clear();
+      result.skipped.push_back(std::string(game.title) + "'s kits: " + e.what());
+      kits.clear();
     }
   }
   bool kit_used = false;
@@ -1240,7 +1274,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       if (!hair.clt.empty()) pack.archive().Add(mesh + ".clt", hair.clt);
       // The look's own kit: its drummer skeleton with the kit's layout.
       std::string kit_skeleton;
-      for (const WtKitLook& k : !kit_skin.empty() ? game.kit->looks : std::span<const WtKitLook>()) {
+      for (const WtKitLook& k : !kits.empty() ? game.kit->looks : std::span<const WtKitLook>()) {
         auto own = kit_skeletons.find(gh::Key(k.skeleton));
         if (base != k.base || own == kit_skeletons.end()) continue;
         kit_skeleton = drum + "_Kit";
@@ -1251,7 +1285,19 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       std::vector<std::pair<std::string, std::string>> fields = {
           {"id", prefix + "_" + base}};
       if (!kit_skeleton.empty()) {
-        fields.insert(fields.end(), {{"kit", game.kit->id}, {"kit_skeleton", kit_skeleton}});
+        std::string ids, venues;
+        for (const ConvertedKit& k : kits) {
+          ids += (ids.empty() ? "" : ",") + std::string(k.model->id);
+          std::string_view v = k.model->venues;
+          while (!v.empty()) {
+            const size_t comma = v.find(',');
+            venues += (venues.empty() ? "" : ",") + std::string(v.substr(0, comma)) + "=" + k.model->id;
+            v = comma == std::string_view::npos ? std::string_view() : v.substr(comma + 1);
+          }
+        }
+        fields.insert(fields.end(), {{"kit", ids}, {"kit_skeleton", kit_skeleton}});
+        if (!venues.empty()) fields.emplace_back("kit_venues", venues);
+        if (game.kit->choice) fields.emplace_back("kit_choice", game.kit->choice);
         kit_used = true;
       }
       fields.insert(fields.end(), {
@@ -1292,10 +1338,10 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       result.skipped.push_back(std::string(look.mesh) + ": " + e.what());
     }
   }
-  if (kit_used) {
-    pack.archive().Add(std::string(game.kit->mesh) + ".skin", kit_skin);
-    pack.archive().Add(std::string(game.kit->mesh) + ".tex", kit_tex);
-    pack.Define({{"array", "CAS_Drums"}, {"id", game.kit->id}, {"mesh", game.kit->mesh}, {"game", game.id},
+  for (const ConvertedKit& k : kit_used ? kits : std::vector<ConvertedKit>()) {
+    pack.archive().Add(std::string(k.model->mesh) + ".skin", k.skin);
+    pack.archive().Add(std::string(k.model->mesh) + ".tex", k.tex);
+    pack.Define({{"array", "CAS_Drums"}, {"id", k.model->id}, {"mesh", k.model->mesh}, {"game", game.id},
                  {"hidden", "1"}},
                 "instrument");
   }
@@ -1316,6 +1362,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       fields.emplace_back(position, id);
     }
     if (*song.vocalist_part) fields.emplace_back("vocalist_part", song.vocalist_part);
+    if (song.guest) fields.emplace_back("guest", "1");
     for (const auto& [key, value] : {std::pair{"guitarist_instrument", song.guitarist_instrument},
                                      std::pair{"bassist_instrument", song.bassist_instrument},
                                      std::pair{"vocalist_instrument", song.vocalist_instrument}}) {
@@ -1342,6 +1389,39 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
 // the same character when there is one. The looks: every CAS_Full_Body mesh WoR does not have, or has as another model
 // (its twin lacks some of the look's material names: an outfit WoR replaced), one per mesh. Names and numbers of the
 // game's own scripts (build_gh5_cast.py made these); the models and the texts come from the player's copy.
+// GH5's and Band Hero's guest artists' songs (GHWoRRecomp's local_docs/122; Gustavo: the guest only, No Doubt whole):
+// WoR's name of the song, its title and artist keys (WoR's gh5_0 / gh5_1_songlist_props, whose band field names the
+// guest band the game never uses), our looks in the song's positions (its game's band; "" the player's), and whether
+// the singer plays a guitar (the band's vocalist_has_guitar). Written as [song] blocks with guest=1.
+struct GuestSong {
+  const char* song;
+  uint32_t title, artist;
+  const char* band;
+  const char* guitarist;
+  const char* bassist;
+  const char* drummer;
+  const char* vocalist;
+  bool vocalist_guitar;
+};
+constexpr GuestSong kGh5GuestSongs[] = {
+    {"dlc535", 0xA035983B, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc546", 0xAAF106D1, 0xF2712353, "Band_Santana", "", "", "", "GH5_Santana_1", true},
+    {"dlc548", 0x987F198D, 0x134D4360, "Band_ShirleyManson", "", "", "", "GH5_ShirleyManson", false},
+    {"dlc550", 0x14B53D96, 0xB1AA12ED, "Band_MattBellamy", "", "", "", "GH5_M_Bellamy", true},
+    {"dlc551", 0x740A8D19, 0x3A825A9B, "Band_JohnnyCash", "", "", "", "GH5_JohnnyCash_1", true},
+    {"dlc560", 0x9C0AD8A3, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+};
+constexpr GuestSong kBhGuestSongs[] = {
+    {"dlc613", 0x458E0014, 0x83DBB173, "Band_NoDoubt_DontSpeak", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung",
+     "BH_GwenStefani", false},
+    {"dlc628", 0x607F3639, 0x83DBB173, "Band_NoDoubt_JustAGirl", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung",
+     "BH_GwenStefani2", false},
+    {"dlc637", 0x46BC20F3, 0x3A7CBE0E, "Band_TaylorSwift", "", "", "", "BH_TaylorSwift", false},
+    {"dlc644", 0x5F376698, 0x3A7CBE0E, "Band_TaylorSwift2", "", "", "", "BH_TaylorSwift2", false},
+    {"dlc650", 0x51A437E9, 0xB71B701F, "Band_AdamLevine", "", "", "", "BH_AdamLevine", false},
+    {"dlc667", 0xECEEA413, 0x3A7CBE0E, "Band_TaylorSwift3", "", "", "", "BH_TaylorSwift", true},
+};
+
 struct Gh5Look {
   const char* desc_id;
   const char* mesh;
@@ -1692,6 +1772,20 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
       result.skipped.push_back(std::string(look.desc_id) + ": " + e.what());
     }
   }
+  // Its guest artists' songs (Mods > Characters' guest row): the game gives them their guest while that row is on.
+  for (const GuestSong& g : game == SourceGame::kBh ? std::span(kBhGuestSongs) : std::span(kGh5GuestSongs)) {
+    char key[16];
+    std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song}};
+    std::snprintf(key, sizeof key, "%08x", g.title);
+    fields.emplace_back("title_key", key);
+    std::snprintf(key, sizeof key, "%08x", g.artist);
+    fields.emplace_back("artist_key", key);
+    fields.emplace_back("band", g.band);
+    fields.insert(fields.end(), {{"guitarist", g.guitarist}, {"bassist", g.bassist}, {"drummer", g.drummer},
+                                 {"vocalist", g.vocalist}, {"guest", "1"}});
+    if (g.vocalist_guitar) fields.emplace_back("vocalist_guitar", "1");
+    pack.Define(fields, "song");
+  }
   if (progress) progress(done, int(looks.size()));
   result.bytes = pack.Finish();
   if (result.characters == 0) throw Failure("no " + title + " character could be converted");
@@ -1808,14 +1902,20 @@ const std::vector<SourceGameInfo>& SourceGames() {
   static constexpr const char* kGhvhBand[] = {"off", "normal", "alternate"};
   // GH Metallica's: off, its looks of today, its 80s (ALT) looks, its zombie band.
   static constexpr const char* kGhmBand[] = {"off", "normal", "alternate", "zombie"};
+  // GH Van Halen's Alex: his five kits (GH Van Halen's drum sets 1-5) outside its venues.
+  static constexpr const char* kGhvhKits[] = {"1", "2", "3", "4", "5"};
+  // Their guest artists in their songs (GH Metallica's, GH5's, Band Hero's): off or on.
+  static constexpr const char* kGuests[] = {"off", "on"};
   static const std::vector<SourceGameInfo> games = {
       {SourceGame::kGh3, "gh3", "Guitar Hero III: Legends of Rock", 0x415607F7},
       {SourceGame::kGhm, "ghm", "Guitar Hero: Metallica", 0x41560830, "imported_band_look_ghm", kGhmBand,
-       "imported_venue_brightness_ghm"},
-      {SourceGame::kGh5, "gh5", "Guitar Hero 5", 0x41560840, nullptr, {}, "imported_venue_brightness_gh5"},
-      {SourceGame::kBh, "bh", "Band Hero", 0x4156085C, nullptr, {}, "imported_venue_brightness_bh"},
+       "imported_venue_brightness_ghm", nullptr, {}, "imported_guests_ghm", kGuests},
+      {SourceGame::kGh5, "gh5", "Guitar Hero 5", 0x41560840, nullptr, {}, "imported_venue_brightness_gh5", nullptr, {},
+       "imported_guests_gh5", kGuests},
+      {SourceGame::kBh, "bh", "Band Hero", 0x4156085C, nullptr, {}, "imported_venue_brightness_bh", nullptr, {},
+       "imported_guests_bh", kGuests},
       {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand,
-       "imported_venue_brightness_ghvh"},
+       "imported_venue_brightness_ghvh", "imported_kit_ghvh", kGhvhKits},
   };
   return games;
 }

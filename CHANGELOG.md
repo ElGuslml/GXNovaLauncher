@@ -4,6 +4,30 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH Van Halen's songs and Alex Van Halen's kits (GH Warriors of Rock, 2026-12-07; GHWoRRecomp's local_docs/122):
+- Mods > Import's Songs tick for GH Van Halen: the 47 songs WoR's disc defines (dlc451 .. dlc497) into
+  `imported-songs-ghvh`, as GHWoRRecomp's Python prototype writes it (`ghm_package.py` with `GHM_SOURCE=ghvh`):
+  `SongSource` per game (its songs, loop sets, folder and cdl, WoR's list `gh4_3_songlist`); its clips copied from the
+  game's globals into each song's scripts (`WithGlobalClips`: GH Van Halen keeps them there), Alex's capture for WoR's
+  drummer skeleton; every difficulty's star power expert's, and AddyMills's "GHVH Export Pack" vocal star power, band
+  moments and songlist fields (duration, difficulty ratings: WoR's entries are placeholders) in
+  `song_official_ghvh.inc` (`GhvhOfficialTable`, numbers only); `song_recipes_ghvh.inc`. Ice Cream Man's singer with
+  his acoustic (`parts_with_mic`).
+- The chart's rules, both games: green's accent in the fret byte's 0x80 (not "any accent"); on drums a second note at
+  the same time (the cymbal's kick) kept as its own element; a drum fill before 0 starts at 0. GH Metallica's official
+  table made again without the notes these give (613 -> 560 elements): its 49 songs as before but All Nightmare
+  Long's `.note`.
+- Alex's five kits (`WtKit` with several `WtKitModel`, `kGhvhKit`): GH Van Halen's `vh_drumset01`..`05`, each with
+  the venues that gave it in GH Van Halen (`kit_venues=`), Alex's two looks' drummer skeletons with GH Van Halen's kit
+  bones; `WtTemplates` takes `1F7A935A` (D_N_S_4ChkBox, kits 1 and 4). Mods > Characters: "Alex's drum kit" (1-5,
+  `SourceGameInfo::kit_cvar` = `imported_kit_ghvh`), the kit outside GH Van Halen's venues, a row under the band's
+  (the band row's drawing shared). Texts in five languages.
+- Guest artists by game (Mods > Characters, a row under GH Metallica's, GH5's and Band Hero's: `guests_cvar`,
+  `imported_guests_<game>`, off / on): GH5's and Band Hero's guests' songs as `[song]` blocks with `guest=1`
+  (`kGh5GuestSongs`, `kBhGuestSongs`: Kurt Cobain, Santana, Shirley Manson, Matt Bellamy, Johnny Cash; No Doubt whole,
+  Taylor Swift, Adam Levine; `vocalist_guitar=1` where the singer plays), GH Metallica's Lemmy and King Diamond moved
+  from the band's row to it (`WtSong::guest`). Texts in five languages.
+
 GH Metallica's songs (GH Warriors of Rock, 2026-12-07; GHWoRRecomp's local_docs/118 step 3):
 - `song_import.cpp` / `.h`: the 49 songs WoR's disc defines (dlc351 .. dlc399) converted from the player's own GH
   Metallica (a recomp, a disc image or a folder) into the DLC folder's `imported-songs-ghm` (dlc.h's imported
