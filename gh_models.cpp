@@ -555,17 +555,12 @@ const std::vector<std::pair<uint32_t, std::vector<int>>>& WtTemplates() {
 }
 
 // One World Tour-era material entry (GH5's layout: +0x78 its rows, +0x7C their place, +0x80 / +0x84 the parameters,
-// +0x88 / +0x8C the textures, +0x94 / +0xB4 its size) with WoR's parameters.
-Bytes ConvertWtMaterial(Span e) {
+// +0x88 / +0x8C the textures, +0x94 / +0xB4 its size) with the parameters `keep` (their indexes, in that order).
+Bytes ConvertWtMaterialKeeping(Span e, std::span<const int> keep) {
   const uint32_t tmpl = W(e, 0x70);
-  const std::vector<int>* keep = nullptr;
-  for (const auto& [key, k] : WtTemplates()) {
-    if (key == tmpl) keep = &k;
-  }
-  if (!keep) Fail("material template " + Hex8(tmpl) + " not mapped yet");
   const uint32_t rows = W(e, 0x78), roff = W(e, 0x7C), nparam = W(e, 0x80), poff = W(e, 0x84), ntex = W(e, 0x88),
                  toff = W(e, 0x8C);
-  if (*std::max_element(keep->begin(), keep->end()) >= int(nparam)) {
+  if (keep.empty() || *std::max_element(keep.begin(), keep.end()) >= int(nparam)) {
     Fail("material template " + Hex8(tmpl) + " with " + std::to_string(nparam) + " parameters");
   }
   if (rows > 64 || roff + 16 * size_t(rows) > e.size() || toff + 4 * size_t(ntex) > e.size()) {
@@ -573,17 +568,28 @@ Bytes ConvertWtMaterial(Span e) {
   }
   Bytes out(e.begin(), e.begin() + 0xD0);
   AppendBytes(out, e.subspan(roff, 16 * size_t(rows)));
-  for (int i : *keep) AppendBytes(out, e.subspan(poff + 16 * size_t(i), 16));
+  for (int i : keep) AppendBytes(out, e.subspan(poff + 16 * size_t(i), 16));
   const size_t tex_at = out.size();
   AppendBytes(out, e.subspan(toff, 4 * size_t(ntex)));
   out.resize(Align(out.size(), 16), 0);
   PutBE32(out, 0x7C, 0xD0);
-  PutBE32(out, 0x80, uint32_t(keep->size()));
+  PutBE32(out, 0x80, uint32_t(keep.size()));
   PutBE32(out, 0x84, 0xD0 + 16 * rows);
   PutBE32(out, 0x8C, uint32_t(tex_at));
   PutBE32(out, 0x94, uint32_t(out.size()));
   PutBE32(out, 0xB4, uint32_t(out.size()));
   return out;
+}
+
+// The same with WoR's parameters for its template (ghm_to_wor.material).
+Bytes ConvertWtMaterial(Span e) {
+  const uint32_t tmpl = W(e, 0x70);
+  const std::vector<int>* keep = nullptr;
+  for (const auto& [key, k] : WtTemplates()) {
+    if (key == tmpl) keep = &k;
+  }
+  if (!keep) Fail("material template " + Hex8(tmpl) + " not mapped yet");
+  return ConvertWtMaterialKeeping(e, *keep);
 }
 
 
@@ -1131,6 +1137,9 @@ const std::map<uint32_t, uint32_t>& WtCharacterTemplates() {
 }
 
 std::vector<uint8_t> WtMaterialToGh5(Span material) { return ConvertWtMaterial(material); }
+std::vector<uint8_t> WtMaterialToGh5(Span material, std::span<const int> keep) {
+  return ConvertWtMaterialKeeping(material, keep);
+}
 
 const std::set<uint32_t>& Gh5MaterialRuleTemplates() {
   static const std::set<uint32_t> t = [] {

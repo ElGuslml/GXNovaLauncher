@@ -92,6 +92,9 @@ const std::map<uint32_t, uint32_t>& WtCharacterTemplates();
 // WtSkinToGh5's and WtInstrumentToGh5's own step, for the venues' scenes and props. Throws for a template it does not
 // map (one of WtCharacterTemplates or GH Van Halen's instrument templates).
 std::vector<uint8_t> WtMaterialToGh5(std::span<const uint8_t> material);
+// The same with the parameters `keep` (their indexes, in that order) whatever its template (GH Smash Hits' scene
+// templates WoR uses with fewer parameters: venue_wt_models.cpp).
+std::vector<uint8_t> WtMaterialToGh5(std::span<const uint8_t> material, std::span<const int> keep);
 // The templates Gh5MaterialToWor re-lays (skin_gh5_to_wor.MATERIAL_RULES's keys): character shaders too.
 const std::set<uint32_t>& Gh5MaterialRuleTemplates();
 // A .skin in the GH5 layout (GH5's, Band Hero's, Gh3SkinToGh5's or WtSkinToGh5's) in WoR's; `extra_nodes` WoR node

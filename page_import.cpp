@@ -39,10 +39,11 @@ struct Kind {
 };
 std::vector<Kind> KindsOf(SourceGame game) {
   std::vector<Kind> kinds;
-  // GH Smash Hits: its songs only for now (GHWoRRecomp's local_docs/123).
+  // GH Smash Hits: its venues and songs only for now (GHWoRRecomp's local_docs/123).
   if (game != SourceGame::kGhsh) kinds.push_back({"characters", true});
   if (game == SourceGame::kGhvh || game == SourceGame::kGhm) kinds.push_back({"instruments", true});
-  if (VenueCount(game)) kinds.push_back({"venues", true});  // GH5's, Band Hero's, GH Metallica's, GH Van Halen's
+  // GH5's, Band Hero's, GH Metallica's, GH Van Halen's, GH Smash Hits'
+  if (VenueCount(game)) kinds.push_back({"venues", true});
   // GH Metallica's and GH Van Halen's highways, as pictures for Mods > Highway's gallery (highway_import.h); GH5's
   // and Band Hero's only highway is Warriors of Rock's own.
   if (HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar) {

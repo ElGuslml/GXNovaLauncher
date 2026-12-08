@@ -111,9 +111,32 @@ Bytes JumbotronGain(Bytes e) {
   return e;
 }
 
-// material: a WT material entry in WoR's: the parameter list WoR's where a character template's count differs, then
-// GH5 -> WoR's rules, then the jumbotron's gain.
-Bytes SceneMaterial(Span e) {
+// GH Smash Hits' scene templates WoR lacks or uses with other counts (GHWoRRecomp's local_docs/evidence/123_smash_hits/
+// venues.md, wt_scene.GHSH_TEMPLATES): the parameters kept, and WoR's template in its place. D_LM (diffuse, a "shadow
+// map" and a tiling parameter; not in WoR's MaterialLibrary) as WoR's D_3ChkBox_Pass0 with the colour only (every
+// D_LM tiling is 1, 1, 1, 1); D_N_S_E_1 without its 5th parameter (m_emittanceIntensity, 0; WoR's has 5).
+struct ShTemplate {
+  uint32_t key;
+  std::span<const int> keep;
+  uint32_t wor;
+};
+constexpr int kKeepDLm[] = {0};
+constexpr int kKeepDNSE1[] = {0, 1, 2, 3, 5};
+constexpr ShTemplate kGhshTemplates[] = {{0xF7541074, kKeepDLm, 0xE0AB9772}, {0xBDD39A88, kKeepDNSE1, 0xBDD39A88}};
+
+// material: a WT material entry in WoR's: GH Smash Hits' templates above, the parameter list WoR's where a character
+// template's count differs, then GH5 -> WoR's rules, then the jumbotron's gain.
+Bytes SceneMaterial(Span e0) {
+  Bytes sh;
+  Span e = e0;
+  for (const ShTemplate& t : kGhshTemplates) {
+    if (W(e, 0x70) == t.key && W(e, 0x80) != t.keep.size()) {
+      sh = gh::WtMaterialToGh5(e, t.keep);
+      PW(sh, 0x70, t.wor);
+      e = sh;
+      break;
+    }
+  }
   const auto& chars = gh::WtCharacterTemplates();
   const auto it = chars.find(W(e, 0x70));
   Bytes m = it != chars.end() && W(e, 0x80) != it->second ? gh::WtMaterialToGh5(e) : Bytes(e.begin(), e.end());

@@ -78,13 +78,13 @@ size_t AlignOf(uint32_t kind) {
 
 // The pak (gh5_zone_to_wor.write_pak): the index (32 bytes an entry, offsets from the entry, a .last entry) padded to
 // 0x1000, then the files; the end padded to 0x1000 with 0xAB after the .last file.
-Bytes WritePak(const std::vector<Entry>& entries) {
+Bytes WritePak(const std::vector<Entry>& entries, uint32_t page_kind) {
   const size_t n = entries.size() + 1;
   const size_t index_size = gh::Align(32 * n, 0x1000);
   size_t at = index_size;
   std::vector<size_t> places;
   for (const Entry& e : entries) {
-    at = gh::Align(at, AlignOf(e.kind));
+    at = gh::Align(at, page_kind && e.kind == page_kind ? 0x1000 : AlignOf(e.kind));
     places.push_back(at);
     at += e.data.size();
   }

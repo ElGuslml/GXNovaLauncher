@@ -39,8 +39,9 @@ std::vector<Entry> ReadPak(Span b, bool last_data = true);
 // .hkc at 0x80; the rest at 0x20.
 size_t AlignOf(uint32_t kind);
 // The pak (gh5_zone_to_wor.write_pak): the index (32 bytes an entry, offsets from the entry, a .last entry) padded to
-// 0x1000, then the files; the end padded to 0x1000 with 0xAB after the .last file.
-Bytes WritePak(const std::vector<Entry>& entries);
+// 0x1000, then the files; the end padded to 0x1000 with 0xAB after the .last file. `page_kind`: one more kind aligned
+// at 0x1000 (GH Smash Hits' light housings' .mdl in its venues, as convert_ghsh.add_housings writes them).
+Bytes WritePak(const std::vector<Entry>& entries, uint32_t page_kind = 0);
 // A pak whose files are in its .pab (the World Tour-era games' ZONES/global: each entry's offset from the smallest
 // one, as zone_extras.global_entries reads it): the entries up to ".last", each with its own file.
 std::vector<Entry> ReadSplitPak(Span index, Span pab);

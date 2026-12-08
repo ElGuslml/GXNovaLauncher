@@ -1,7 +1,8 @@
 // venue_import.h. Follows GHWoRRecomp's local_docs/evidence/95_gh5_venues/gh5_zone_to_wor.py and its modules
 // (zone_extras.py, snp_bake.py, luts.py, encore_bank.py, convert_gh5_all.py) and the World Tour-era games' steps
 // (102_ghvh_venues: wt_cameras.py, wt_particles.py, rename_zone.py, convert_ghvh.py; 104_ghm_venues: ghm_fixes.py,
-// convert_ghm.py), step by step; compare_venue_packs.py compares the two packs file by file.
+// convert_ghm.py; GH Smash Hits' 123_smash_hits/venues/convert_ghsh.py), step by step; compare_venue_packs.py compares
+// the two packs file by file.
 
 #include "venue_import.h"
 
@@ -104,6 +105,7 @@ std::span<const VenueRecipe> Recipes(SourceGame game) {
   if (game == SourceGame::kBh) return k_bh_venues;
   if (game == SourceGame::kGhm) return k_ghm_venues;
   if (game == SourceGame::kGhvh) return k_ghvh_venues;
+  if (game == SourceGame::kGhsh) return k_ghsh_venues;
   return {};
 }
 
@@ -228,7 +230,8 @@ std::optional<Bytes> Compile(std::string_view text) {
 // GH5's and Band Hero's <zone>_sfx_Get_Venue_Size returns the venue's size as a string (struct{VenueSize=
 // "Medium_EXT"}); WoR's switches want a checksum, so every venue took the MD_INT crowd samples it lacks. The file
 // (scripts only) written again with the size as a checksum, its scripts uncompressed, and the size; nullopt when not
-// that file. GH Metallica's crowd script plays the Ice Cave (its script says Cave) as Large_EXT: written so
+// that file. GH Metallica's crowd script plays the Ice Cave (its script says Cave) as Large_EXT, and GH Smash Hits'
+// London (its script says LONDON: its own crowd events) is played as Medium_INT: written so
 // (gh5_zone_to_wor.VENUE_SIZE_AS_SOURCE).
 std::optional<std::pair<Bytes, std::string>> FixVenueSize(Span d, uint32_t file_key, const std::string& zone,
                                                           const std::string& game_id) {
@@ -266,6 +269,7 @@ std::optional<std::pair<Bytes, std::string>> FixVenueSize(Span d, uint32_t file_
     }
     if (!size) return std::nullopt;  // already a checksum (or another form): left as it is
     if (game_id == "ghm" && Lower(zone) == "z_icecave") size = "Large_EXT";
+    if (game_id == "ghsh" && Lower(zone) == "z_london") size = "Medium_INT";
     auto body = Compile("\nreturn struct{VenueSize=" + *size + "}\nendscript");
     if (!body) return std::nullopt;
     it.body = std::move(*body);
@@ -1051,10 +1055,11 @@ void AppendLE32(Bytes& b, uint32_t v) {
 
 // The venues' "<zone>_encore" streams of the game's bank `path` (FSB4, not encrypted: GH5's and Band Hero's
 // sixchannelfiles, GH Metallica's streamall) as a bank of their own and its index; the names of the streams it holds
-// (lower case), none when the game has none of them.
+// (lower case), none when the game has none of them. `renamed`: a stream (lower case) written under another name (a
+// renamed zone's: its index key and its sample's name, convert_ghsh.rename_encore_stream).
 std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::string& path, const std::string& game_id,
                                          const std::vector<std::string>& zones, const std::filesystem::path& out_dir,
-                                         uint64_t& bytes) {
+                                         uint64_t& bytes, const std::map<std::string, std::string>& renamed = {}) {
   auto head = files.ReadRange(path, 0, 48);
   if (!head || head->size() < 48 || std::memcmp(head->data(), "FSB4", 4) != 0) return {};
   const uint32_t n = LE32(*head, 4), shdr = LE32(*head, 8);
@@ -1088,8 +1093,25 @@ std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::st
     if (want.count(stream_key(s.name))) chosen.push_back(&s);
   }
   if (chosen.empty()) return {};
+  // A renamed stream: its sample's name (the header's 30 bytes from +2, zeros after it) and so its key.
+  std::vector<std::string> out_names;
+  std::vector<uint32_t> out_keys;
   Bytes headers;
-  for (const Sample* s : chosen) Append(headers, s->header);
+  for (const Sample* s : chosen) {
+    const std::string stem = Lower(s->name.substr(0, s->name.find('.')));
+    auto r = renamed.find(stem);
+    Bytes h = s->header;
+    std::string name = s->name;
+    out_keys.push_back(r != renamed.end() ? gh::Key(r->second) : stream_key(s->name));
+    if (r != renamed.end() && Lower(s->name) == stem + ".xma") {
+      name = r->second + ".xma";
+      if (name.size() >= 30) throw Failure("a renamed encore's name too long");
+      std::fill(h.begin() + 2, h.begin() + 32, uint8_t(0));
+      std::copy(name.begin(), name.end(), h.begin() + 2);
+    }
+    out_names.push_back(name);
+    Append(headers, h);
+  }
   size_t padded = headers.size();
   while ((48 + padded) % 32) ++padded;
   uint32_t datasize = 0;
@@ -1109,7 +1131,7 @@ std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::st
     Append(fsb, *data);
   }
   std::vector<std::pair<uint32_t, uint32_t>> entries;
-  for (size_t i = 0; i < chosen.size(); ++i) entries.push_back({stream_key(chosen[i]->name), uint32_t(i)});
+  for (size_t i = 0; i < chosen.size(); ++i) entries.push_back({out_keys[i], uint32_t(i)});
   std::sort(entries.begin(), entries.end());
   Bytes dat;
   gh::AppendBE32(dat, uint32_t(chosen.size()));
@@ -1128,7 +1150,10 @@ std::vector<std::string> WriteEncoreBank(const SourceFiles& files, const std::st
     bytes += data->size();
   }
   std::vector<std::string> names;
-  for (const Sample* s : chosen) names.push_back(Lower(s->name.substr(0, s->name.find('.'))));
+  for (size_t i = 0; i < chosen.size(); ++i) {
+    auto r = renamed.find(Lower(chosen[i]->name.substr(0, chosen[i]->name.find('.'))));
+    names.push_back(r != renamed.end() ? r->second : Lower(out_names[i].substr(0, out_names[i].find('.'))));
+  }
   return names;
 }
 
@@ -1884,6 +1909,8 @@ struct Shared {
   std::unordered_map<uint32_t, Entry> perm_anims;
   venue_wt::MicRotations mic_rotations;
   venue_wt::MicShift mic_shift;
+  // GH Smash Hits' light housings WoR lacks (k_ghsh_housings): their .tex and .mdl from its ZONES/global, by full path.
+  std::unordered_map<uint32_t, Entry> source_housings;
   // WoR's zones the crowd's sounds come from (ghm_fixes.wor_crowd_sounds), read the first time one is needed, each
   // entry with its own file.
   std::filesystem::path wor_zones;
@@ -1943,6 +1970,115 @@ bool HasEncoreStage(const std::vector<Entry>& es) {
 // flag, ghm_fixes.encore_flag): encore_flag= in the definitions, the flag the game makes for it (local_docs/110).
 bool NamesPost2(const std::vector<Entry>& es) { return HasWord(es, gh::Key(".nqb"), gh::Key("LS_ENCORE_POST2")); }
 
+// --- GH Smash Hits' own rules (GHWoRRecomp's local_docs/123, evidence/123_smash_hits/venues/convert_ghsh.py) ----------
+
+// Whether a value has a component named `name` anywhere in it.
+bool HasCompNamed(uint8_t type, const ValuePtr& v, uint32_t name) {
+  if (!v) return false;
+  if (type == 0x0A) {
+    for (const qb::Comp& c : v->comps) {
+      if (c.name == name || HasCompNamed(c.type, c.v, name)) return true;
+    }
+  }
+  if (type == 0x0C) {
+    for (const ValuePtr& e : v->elems) {
+      if (HasCompNamed(v->array_type, e, name)) return true;
+    }
+  }
+  return false;
+}
+
+// Whether GH Smash Hits' encore changes the stage (convert_ghsh.encore_changes_stage): it builds its encore stages by
+// script, not on the encore's progress flags, so <zone>_Encore_Transition with a script table (a step's scr) does
+// (Atlantis' and Quebec's are empty).
+bool EncoreByScript(const QbGlobals& zq, const std::string& zone) {
+  const uint32_t key = gh::Key(zone + "_Encore_Transition");
+  if (!zq.Has(key)) return false;
+  return HasCompNamed(zq.TypeOf(key), zq.Value(key), gh::Key("scr"));
+}
+
+// A particle material blended with a full burn as WoR's additive one (convert_ghsh.full_burn_as_add): blendmode = blend,
+// burn and a burnvalue of 0.99 or more become blendmode = add, the burn and its value left out. In World Tour's engine a
+// burn of 1 is the whole blend additive; WoR draws a burn One / InvSrcAlpha with the texture's alpha kept, so Atlantis'
+// star flares (a DXT1 texture without alpha) covered the sky with black squares.
+ValuePtr FullBurnMaterial(uint8_t type, const ValuePtr& q, int& count) {
+  static const uint32_t k_blend = gh::Key("blend"), k_add = gh::Key("add"), k_burn = gh::Key("burn"),
+                        k_burnvalue = gh::Key("burnvalue");
+  if (type != 0x0A || !q) return q;
+  float bv = 0.0f;
+  for (const qb::Comp& c : q->comps) {
+    if (c.name == k_burnvalue && c.type == 0x02) {
+      const uint32_t bits = c.v->word;
+      std::memcpy(&bv, &bits, 4);
+      break;
+    }
+  }
+  bool blend = false, burn = false;
+  for (const qb::Comp& c : q->comps) {
+    blend |= c.name == kKeyBlendmode && WordIs(&c, k_blend);
+    burn |= c.name == 0 && WordIs(&c, k_burn);
+  }
+  if (!blend || !burn || !(double(bv) >= 0.99)) return q;
+  ++count;
+  auto out = std::make_shared<qb::Value>(*q);
+  out->comps.clear();
+  for (const qb::Comp& c : q->comps) {
+    if ((c.name == 0 && WordIs(&c, k_burn)) || c.name == k_burnvalue) continue;
+    qb::Comp o = c;
+    if (c.name == kKeyBlendmode) o.v = WordValue(k_add);
+    out->comps.push_back(std::move(o));
+  }
+  return out;
+}
+ValuePtr FullBurnWalk(uint8_t type, const ValuePtr& v, int& count) {
+  if (!v) return v;
+  if (type == 0x0A) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (qb::Comp& c : out->comps) {
+      c.v = c.name == kKeyQuickmaterial ? FullBurnMaterial(c.type, c.v, count) : FullBurnWalk(c.type, c.v, count);
+    }
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (auto& e : out->elems) e = FullBurnWalk(v->array_type, e, count);
+    return out;
+  }
+  return v;
+}
+
+// The zone's object profiles of the light group None in imported_none (convert_ghsh.profiles_none_group): a top-level
+// struct with an object_type, as NoneGroupWalk puts the lights, geometry and lit particles of the group None. Amazon's
+// encore snake (a character shader, lit only by its light group) was black with None.
+ValuePtr ProfileNoneGroup(uint8_t type, const ValuePtr& v, int& count) {
+  static const uint32_t k_object_type = gh::Key("object_type"), k_imported_none = gh::Key("imported_none");
+  if (type != 0x0A || !v || !FirstComp(v->comps, k_object_type)) return v;
+  auto out = std::make_shared<qb::Value>(*v);
+  bool changed = false;
+  for (qb::Comp& c : out->comps) {
+    if (c.name == kKeyLightgroup && WordIs(&c, kKeyNone)) {
+      c.v = WordValue(k_imported_none);
+      changed = true;
+    }
+  }
+  if (!changed) return v;
+  ++count;
+  return out;
+}
+
+// The words a value's structs give `type` (convert_ghsh.housing_types: arrays walked, a struct's own components only).
+void TypeWords(uint8_t type, const ValuePtr& v, std::set<uint32_t>& out) {
+  static const uint32_t k_type = gh::Key("type");
+  if (!v) return;
+  if (type == 0x0C) {
+    for (const ValuePtr& e : v->elems) TypeWords(v->array_type, e, out);
+  } else if (type == 0x0A) {
+    for (const qb::Comp& c : v->comps) {
+      if (c.name == k_type && c.v && IsWord(c.type, *c.v)) out.insert(c.v->word);
+    }
+  }
+}
+
 void ReplaceAll(std::string& s, const std::string& from, const std::string& to) {
   if (from.empty()) return;
   for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
@@ -1964,7 +2100,9 @@ std::string StatementText(const std::string& statement) {
 
 VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span src, const Shared& sh) {
   VenueOut result;
-  const bool ghm = game_id == "ghm", wt = ghm || game_id == "ghvh";
+  // GH Smash Hits: GH Metallica's engine, a later build (its engine's rules: ghm_like), without GH Metallica's own
+  // zones' steps (the Forum's guest, the band's encore clips).
+  const bool ghm = game_id == "ghm", ghsh = game_id == "ghsh", ghm_like = ghm || ghsh, wt = ghm_like || game_id == "ghvh";
   const std::string zone = rc.zone, zl = Lower(zone);
   const std::vector<Entry> es = ReadPak(src);
   const uint32_t kQb = gh::Key(".qb"), kNqb = gh::Key(".nqb"), kScn = gh::Key(".scn"), kSkin = gh::Key(".skin"),
@@ -2050,8 +2188,8 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       } else if (it != sh.wor_skins.end()) {
         e.data = it->second.first;
         ++own_skins;
-      } else if (ghm && venue_wt::IsWtSkin(e.data)) {
-        e.data = venue_wt::WtZoneSkinToWor(e.data);  // GH Metallica's encore props
+      } else if (ghm_like && venue_wt::IsWtSkin(e.data)) {
+        e.data = venue_wt::WtZoneSkinToWor(e.data);  // GH Metallica's and GH Smash Hits' encore props
         ++wt_skins;
       } else {
         e.data = gh::Gh5SkinToWor(e.data);
@@ -2059,7 +2197,8 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       }
     } else if (e.kind == kSka && ghm) {
       // The zone's own band animations (Meadowlands' reactions): the mic chain's bind tracks, so the hand IK targets
-      // stay where the hands are.
+      // stay where the hands are. (The Python's rule is GH Metallica's engine's, but GH Smash Hits' zones have no
+      // animation of WoR's 128 bones: its props' only.)
       if (e.data.size() >= 0x2E && W(e.data, 8) == 0x19A && gh::BE16(e.data, 0x2C) == 128) {
         if (auto fixed = venue_wt::MicTracks(e.data, sh.mic_rotations)) {
           e.data = std::move(*fixed);
@@ -2107,13 +2246,13 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       // The particle nodes read as in their game, then the light group None a real group.
       RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
         const int before = count;
-        ValuePtr r = FixNqbWalk(type, v, ghm, count);
+        ValuePtr r = FixNqbWalk(type, v, ghm_like, count);
         nodes += count - before;
         return r;
       });
       RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
         const int before = count;
-        ValuePtr r = NoneGroupWalk(type, v, ghm, count);
+        ValuePtr r = NoneGroupWalk(type, v, ghm_like, count);
         groups += count - before;
         return r;
       });
@@ -2259,7 +2398,7 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         wor = sh.wor->Value(x.wor_key);
       }
       if (x.fixes & kFixDefinition) v = FixDefinition(v);
-      if (x.fixes & kFixGroup) v = DefinitionGroup(v, ghm);
+      if (x.fixes & kFixGroup) v = DefinitionGroup(v, ghm_like);
       if (x.fixes & kFixWorLook) v = WorLook(v, wor);
       if (x.fixes & kFixNearFade) v = NearFade(v, x.wor_key != 0, wor);
       if (x.fixes & kFixCreation) v = Creation(v);
@@ -2293,14 +2432,71 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
   } else {
     result.notes.push_back("no lighting snapshots");
   }
-  // GH Van Halen's Berlin is z_paris, as Band Hero's Paris: renamed (rename_zone.rename).
+  // GH Van Halen's Berlin is z_paris, as Band Hero's Paris, and GH Smash Hits' London z_london, as GH Van Halen's:
+  // renamed (rename_zone.rename).
   result.zone = zone;
   if (rc.out_zone) {
     RenameZone(out, rc.rename);
     result.zone = rc.out_zone;
     result.notes.push_back(zone + " renamed " + rc.out_zone);
   }
-  result.pak = WritePak(out);
+  // GH Smash Hits' own rules (convert_ghsh.py), in its order: the full burns made additive, the object profiles of the
+  // group None in imported_none, the light housings WoR lacks.
+  int burns = 0, profiles = 0;
+  std::vector<std::string> housings;
+  if (ghsh) {
+    for (Entry& o : out) {
+      if (o.kind != kQb && o.kind != kNqb) continue;
+      RewriteValues(o.data, o.full, [&](uint8_t type, const ValuePtr& v, int& count) {
+        const int before = count;
+        ValuePtr r = FullBurnWalk(type, v, count);
+        burns += count - before;
+        return r;
+      });
+    }
+    for (Entry& o : out) {
+      if (o.kind != kQb) continue;
+      RewriteValues(o.data, o.full, [&](uint8_t type, const ValuePtr& v, int& count) {
+        const int before = count;
+        ValuePtr r = ProfileNoneGroup(type, v, count);
+        profiles += count - before;
+        return r;
+      });
+    }
+    // The housing types the zone's nodes name (convert_ghsh.add_housings): Smash Hits' model (a World Tour scene,
+    // converted) and texture of each one WoR's global.pak lacks, into the zone in the global asset context (w3 0), as
+    // WoR's global.pak has its own; a missing one left the light without its model (a null read at the zone's start).
+    std::set<uint32_t> types;
+    for (const Entry& o : out) {
+      if (o.kind != kQb && o.kind != kNqb) continue;
+      for (const OutItem& it : ReadQbItems(o.data, o.full)) {
+        if (it.type != 0x07) TypeWords(it.type, it.value, types);
+      }
+    }
+    const uint32_t kMdl = gh::Key(".mdl");
+    for (const char* t : k_ghsh_housings) {  // sorted by name, as the Python's
+      if (!types.count(gh::Key(t))) continue;
+      std::vector<Entry> files;
+      for (const char* ext : {".tex", ".mdl"}) {
+        const std::string path = std::string("models\\lighthousings\\") + t + "\\" + t + ext;
+        auto it = sh.source_housings.find(gh::Key(path));
+        if (it == sh.source_housings.end()) break;
+        Entry f = it->second;
+        f.kind = gh::Key(ext);
+        f.w3 = 0;
+        if (f.kind == kMdl) f.data = venue_wt::WtSceneToWor(f.data);
+        files.push_back(std::move(f));
+      }
+      if (files.size() != 2) {
+        result.notes.push_back(std::string("a light housing not found: ") + t);
+        continue;
+      }
+      out.insert(out.begin() + std::min<ptrdiff_t>(1, ptrdiff_t(out.size())), files.begin(), files.end());
+      housings.push_back(t);
+    }
+  }
+  const uint32_t page_kind = ghsh ? gh::Key(".mdl") : 0;
+  result.pak = WritePak(out, page_kind);
   // WoR's crowd sounds of the zone's size (ghm_fixes.wor_crowd_sounds): applause, claps and swells the World Tour games'
   // zones carry in their own format. Left out when the zone would not fit the game's zone slot.
   std::string crowd_note;
@@ -2325,7 +2521,7 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         if (with[i].kind == kQb || with[i].kind == kSnp) at = i + 1;
       }
       with.insert(with.begin() + ptrdiff_t(at), sounds.begin(), sounds.end());
-      Bytes p = WritePak(with);
+      Bytes p = WritePak(with, page_kind);
       const std::string size_text = size_name.empty() ? "no size: Medium_EXT" : size_name;
       if (gh::Align(p.size(), 4096) <= kZonePakMax) {
         result.pak = std::move(p);
@@ -2336,7 +2532,7 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       }
     }
   }
-  result.encore_stage = HasEncoreStage(out);
+  result.encore_stage = HasEncoreStage(out) || (ghsh && EncoreByScript(zq, zone));
   result.encore_post2 = NamesPost2(out);
   char line[512];
   std::snprintf(line, sizeof line,
@@ -2358,6 +2554,15 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
                   mic_tracks, clip_names.size(), clip_anims.size(), shifted, given_tracks, drummer_left, guest_steps);
     result.notes.push_back(line);
   }
+  if (ghsh) {
+    std::string h;
+    for (const std::string& t : housings) h += (h.empty() ? "" : ", ") + t;
+    std::snprintf(line, sizeof line,
+                  "GH Smash Hits: %d particle materials of a full burn as additive, %d object profiles of the group "
+                  "None in imported_none, light housings added: %s",
+                  burns, profiles, h.empty() ? "none" : h.c_str());
+    result.notes.push_back(line);
+  }
   if (!crowd_note.empty()) result.notes.push_back(crowd_note);
   for (const std::string& l : left) result.notes.push_back("a script left as it is: " + l);
   return result;
@@ -2372,8 +2577,9 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
                   const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
   const std::span<const VenueRecipe> recipes = Recipes(game);
   if (recipes.empty()) return;
-  const bool ghm = game == SourceGame::kGhm, wt = ghm || game == SourceGame::kGhvh;
-  const std::string game_id = game == SourceGame::kBh ? "bh" : ghm ? "ghm" : wt ? "ghvh" : "gh5";
+  const bool ghm = game == SourceGame::kGhm, ghsh = game == SourceGame::kGhsh;
+  const bool wt = ghm || ghsh || game == SourceGame::kGhvh;
+  const std::string game_id = game == SourceGame::kBh ? "bh" : ghm ? "ghm" : ghsh ? "ghsh" : wt ? "ghvh" : "gh5";
   const std::filesystem::path wor_zones = wor_data / "compressed" / "ZONES";
   const int total = int(recipes.size());
   if (progress) progress(0, total);
@@ -2412,9 +2618,18 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
   } else {
     global = ReadSourcePak(files, "DATA/compressed/ZONES/global.pak.xen");
   }
+  std::set<uint32_t> housing_files;
+  if (ghsh) {
+    for (const char* t : k_ghsh_housings) {
+      for (const char* ext : {".tex", ".mdl"}) {
+        housing_files.insert(gh::Key(std::string("models\\lighthousings\\") + t + "\\" + t + ext));
+      }
+    }
+  }
   for (Entry& e : global) {
     if (e.kind == kSke) sh.source_skeletons[e.name] = e;
     if (e.kind == kImg) sh.source_images[e.name] = e;
+    if (housing_files.count(e.full)) sh.source_housings[e.full] = e;
   }
   global.clear();
   if (need_source_lut) sh.source_in_game = ReadSourcePak(files, "DATA/compressed/ZONES/z_in_game.pak.xen");
@@ -2480,9 +2695,13 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
   const std::unordered_map<uint32_t, std::string> names = ReadGameTexts(files, texts.language);
   const std::filesystem::path zones_dir = out_dir / "files" / "data" / "zones";
   std::filesystem::create_directories(zones_dir);
-  // GH Metallica's and GH Van Halen's jumbotron texture (each game's jumbotron_viewport_params.textureasset): a zone
-  // whose pak holds it gets jumbotron= (the game's imported_venue_jumbotrons).
-  const char* jumbotron = ghm ? "tex\\zones\\Z_Justice\\RMM_Jumbotron.dds" : wt ? "tex\\JumboTronScreen_D.dds" : nullptr;
+  // GH Metallica's, GH Smash Hits' and GH Van Halen's jumbotron texture (each game's
+  // jumbotron_viewport_params.textureasset): a zone whose pak holds it gets jumbotron= (the game's
+  // imported_venue_jumbotrons).
+  const char* jumbotron = ghm    ? "tex\\zones\\Z_Justice\\RMM_Jumbotron.dds"
+                          : ghsh ? "tex\\zones\\Z_Amazon\\RMM_Jumbotron.dds"
+                          : wt   ? "tex\\JumboTronScreen_D.dds"
+                                 : nullptr;
   struct Written {
     const VenueRecipe* rc;
     std::string zone, tone_map;
@@ -2521,13 +2740,20 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
     written.push_back({&rc, v.zone, v.tone_map, v.encore_stage, v.encore_post2, has_jumbotron});
   }
   if (progress) progress(total, total);
-  // The encores' sounds (GH5's and Band Hero's sixchannelfiles, GH Metallica's streamall; GH Van Halen's encores have
-  // none), then the definitions.
+  // The encores' sounds (GH5's and Band Hero's sixchannelfiles, GH Metallica's and GH Smash Hits' streamall; GH Van
+  // Halen's encores have none), each by its zone's name in its own game, a renamed zone's stream under the zone's new
+  // name (convert_ghsh.rename_encore_stream); then the definitions.
   std::vector<std::string> zones;
-  for (const Written& w : written) zones.push_back(w.zone);
-  const char* bank = ghm ? "DATA/STREAMS/streamall.fsb.xen" : wt ? nullptr : "DATA/streams/sixchannelfiles.fsb.xen";
+  std::map<std::string, std::string> renamed;
+  for (const Written& w : written) {
+    zones.push_back(w.rc->zone);
+    if (w.rc->out_zone) renamed[Lower(w.rc->zone) + "_encore"] = Lower(w.rc->out_zone) + "_encore";
+  }
+  const char* bank = ghm || ghsh ? "DATA/STREAMS/streamall.fsb.xen"
+                     : wt        ? nullptr
+                                 : "DATA/streams/sixchannelfiles.fsb.xen";
   const std::vector<std::string> streams =
-      bank ? WriteEncoreBank(files, bank, game_id, zones, out_dir, result.bytes) : std::vector<std::string>{};
+      bank ? WriteEncoreBank(files, bank, game_id, zones, out_dir, result.bytes, renamed) : std::vector<std::string>{};
   const std::set<std::string> with_stream(streams.begin(), streams.end());
   std::string defs = "# " + game_id + "'s venues, imported by the launcher from " + files.Describe() + "\n";
   for (const Written& w : written) {
@@ -2552,7 +2778,7 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
     if (!w.tone_map.empty()) defs += "tone_map=" + w.tone_map + "\n";
     if (w.jumbotron) defs += std::string("jumbotron=") + jumbotron + "\n";
     defs += std::string("encore=") + (w.encore_stage ? "1" : "0") + "\n";
-    if (ghm && w.encore_post2) defs += "encore_flag=LS_ENCORE_POST2\n";
+    if ((ghm || ghsh) && w.encore_post2) defs += "encore_flag=LS_ENCORE_POST2\n";
     ++result.venues;
   }
   std::ofstream f(zones_dir / ("imported_venues_" + game_id + ".txt"), std::ios::binary);

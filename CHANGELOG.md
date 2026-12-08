@@ -4,6 +4,22 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH Smash Hits' venues (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/123):
+- Mods > Import's Venues tick for GH Smash Hits: its 8 venues (Amazon Rain Forest, Grand Canyon, The Great Wall of
+  China, Polar Ice Cap, London Sewerage System, The Sphinx, The Lost City of Atlantis, Quebec City) into
+  `Mods\imported-ghsh`, as GHWoRRecomp's Python prototype writes them (`convert_ghsh.py`): the World Tour-era path with
+  GH Metallica's engine rules (its props' skins, the smoke's halved burn, the light group None), London renamed
+  `z_ghsh_london` (GH Van Halen's London is `z_london`; its encore's stream renamed in the bank) and played as
+  Medium_INT, the encores' sounds from its `streamall`, `jumbotron=` its Amazon screen's texture; `venue_recipes.inc`
+  (`k_ghsh_venues`, from `gen_recipe_ghsh.py`). Mods > Stage's brightness row (`imported_venue_brightness_ghsh`).
+- Its own rules: the scene templates D_LM (as WoR's D_3ChkBox_Pass0) and D_N_S_E_1 (without its 5th parameter)
+  (`gh::WtMaterialToGh5` with a parameter list), particle materials of a full burn made additive (Atlantis' black
+  squares), the object profiles of the group None in `imported_none` (Amazon's black encore snake), the light housings
+  WoR lacks (`k_ghsh_housings`: the Tentacle housings' model and texture from its ZONES/global, the `.mdl` at 0x1000:
+  `ghqb::WritePak`'s `page_kind`), the encore stage told by a script table in `<zone>_Encore_Transition`.
+- The 8 zones, the definitions and the encores' bank are the Python's byte for byte; GH5's, Band Hero's, GH Metallica's
+  and GH Van Halen's venues unchanged.
+
 GH Smash Hits' songs (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/123):
 - `SourceGame::kGhsh` ("Guitar Hero: Smash Hits", title 4156083E), its songs only for now: Mods > Import offers it
   the Songs tick (no characters yet), its recomp's `assets\` found as the others'.

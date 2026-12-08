@@ -1916,8 +1916,8 @@ const std::vector<SourceGameInfo>& SourceGames() {
        "imported_guests_bh", kGuests},
       {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand,
        "imported_venue_brightness_ghvh", "imported_kit_ghvh", kGhvhKits},
-      // Its songs only for now (GHWoRRecomp's local_docs/123): its venues and characters to come.
-      {SourceGame::kGhsh, "ghsh", "Guitar Hero: Smash Hits", 0x4156083E},
+      // Its songs and venues (GHWoRRecomp's local_docs/123): its characters to come.
+      {SourceGame::kGhsh, "ghsh", "Guitar Hero: Smash Hits", 0x4156083E, nullptr, {}, "imported_venue_brightness_ghsh"},
   };
   return games;
 }
@@ -1976,7 +1976,7 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
       case SourceGame::kGhvh:
       case SourceGame::kGhsh: {
         // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h),
-        // then its songs (song_import.h), one bar for all. GH Smash Hits: its songs only for now.
+        // then its songs (song_import.h), one bar for all. GH Smash Hits: its venues and songs only for now.
         const int venues = what.venues ? VenueCount(game) : 0;
         const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
         const int song_count = songs ? SongCount(game) : 0;
@@ -2017,7 +2017,7 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
           result.songs = s.songs;
           for (const std::string& n : s.notes) result.notes.push_back(n);
         }
-        // Only its songs ticked: the pack stays as it is.
+        // Only its songs ticked: the pack stays as it is (GH Smash Hits' venues go into its pack).
         write_pack = ((what.characters || what.instruments) && game != SourceGame::kGhsh) || venues || highways;
         break;
       }
