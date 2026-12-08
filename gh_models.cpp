@@ -1005,6 +1005,29 @@ std::vector<uint8_t> WtSkinToGh5(Span g, uint32_t node_key) { return WtToGh5(g, 
 
 std::vector<uint8_t> WtInstrumentToGh5(Span g) { return WtToGh5(g, 0, true); }
 
+std::vector<uint8_t> TexEntryToImg(Span tex, uint32_t key) {
+  if (tex.size() < 16 || W(tex, 0) != 0xFACECAA7) Fail("not a texture dictionary");
+  const uint32_t count = BE16(tex, 6), table = W(tex, 8);
+  for (uint32_t n = 0; n < count; ++n) {
+    const size_t e = table + size_t(n) * 40;
+    if (e + 40 > tex.size()) Fail("a texture entry past the dictionary's end");
+    if (W(tex, e + 4) != key) continue;
+    const uint32_t header = W(tex, e + 28), size = W(tex, e + 32), data = W(tex, e + 36);
+    if (size_t(header) + 0x34 > tex.size() || size_t(data) + size > tex.size()) Fail("a texture past the file's end");
+    Bytes out(0x1000, 0);
+    PutBE32(out, 0, 0x0A281100);
+    std::memcpy(out.data() + 4, "emiT", 4);
+    std::memcpy(out.data() + 8, tex.data() + e + 8, 0x10);
+    PutBE32(out, 0x1C, 0x28);
+    PutBE32(out, 0x20, size);
+    std::memcpy(out.data() + 0x28, tex.data() + header, 0x34);
+    out.insert(out.end(), tex.begin() + data, tex.begin() + data + size);
+    return out;
+  }
+  Fail("no texture of that name in the dictionary");
+  return {};
+}
+
 std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bones) {
   Bytes g(src.begin(), src.end());
   const uint32_t nmat = BE16(g, 0x22);

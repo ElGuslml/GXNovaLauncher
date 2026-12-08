@@ -73,6 +73,12 @@ std::vector<uint8_t> WtSkinWithoutRecords(std::span<const uint8_t> skin, const s
 // children, the same names in both) as `kit` has them, and their inverse world matrices made again: a drummer at his
 // own kit's layout (kit_to_wor.kit_skeleton).
 std::vector<uint8_t> TakeKitBones(std::span<const uint8_t> drummer, std::span<const uint8_t> kit, int first, int last);
+// The texture of a .tex dictionary whose entry has the name key `key` as a standalone .img, as WoR's create-a-part
+// composer reads its layer and base images: the entry's header (0x0A281100, the same size and format words, the texture
+// header at 0x28, the data's size), the texture header as the .tex has it, zeros to 0x1000, the data. WoR's own .img
+// files differ from that only in a tag word and the mip address word, which the loader fills in (GHWoRRecomp's
+// local_docs/121, tex_to_img.py: 379 of WoR's 407 pairs).
+std::vector<uint8_t> TexEntryToImg(std::span<const uint8_t> tex, uint32_t key);
 // A World Tour-era instrument part's .tex as WoR's instruments have theirs: each 1_5_5_5 texture (the painted
 // diffuse) read with its alpha a constant 1 (the fetch constant's swizzle 0x60A -> 0xA0A, as all 631 of WoR's), since
 // WoR's instrument shaders use that alpha and GH Van Halen's 1-bit alpha is mostly 0 (a black guitar otherwise).

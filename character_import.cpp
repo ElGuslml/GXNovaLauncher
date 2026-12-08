@@ -533,6 +533,16 @@ struct WtPreset {
   const char* instrument;  // "guitar" or "bass"
   const char* name;
   const char* parts;
+  // Its parts' colours ("array:material1=grey_4guitar,...;...") and create-a-part layers ("array>base|texture,flags,
+  // color[,color];...", the textures by their names, WoR's form), as the game's own factory presets have them.
+  const char* colors = "";
+  const char* cap = "";
+};
+// An image a preset's cap names that WoR lacks: its name (WoR's form, the archive gets <name>.img) and, for a base
+// texture, the part whose .tex holds it as <name>.dds ("" for a layer image, the game's own <name>.img).
+struct WtImage {
+  const char* name;
+  const char* part;
 };
 // A song of the game with its band (GH Warriors of Rock's "auto-assign characters to their songs", GHWoRRecomp's
 // local_docs/94 section 5): the game's song checksum's name, its title's and artist's localized-string keys (the same
@@ -548,6 +558,8 @@ struct WtSong {
   const char* vocalist;
   const char* vocalist_part;
   const char* guitarist_instrument;
+  const char* bassist_instrument = "";
+  const char* vocalist_instrument = "";   // a singer who plays a guitar (GH Metallica's James)
 };
 // GH Van Halen's guitars and basses: 9 and 3 (GHWoRRecomp's local_docs/94).
 constexpr WtPart kGhvhParts[] = {
@@ -677,8 +689,9 @@ struct WtLookInstruments {
   const char* bass;
 };
 // GH Metallica's band instruments (GHWoRRecomp's local_docs/121): the 42 presets James, Kirk and Rob play in its
-// songs and four of the profiles' own, with every part they name that WoR lacks (WoR's own parts by their id). The
-// presets' cap (the fretboards' inlays) and chosen_materials (the hardware's colours) are left out.
+// songs and four of the profiles' own, with every part they name that WoR lacks (WoR's own parts by their id), their
+// colours and the fretboards' inlays (cap) and the images those name that WoR lacks; its songs' band, each member's
+// instrument in them.
 // Made by GHWoRRecomp's local_docs/evidence/121_ghm_instruments/build_ghm_instruments.py --table.
 constexpr WtPart kGhmParts[] = {
     {"CAS_Guitar_Body", "GTR1_ESP_Truckster_01", "models\\CAR_Instruments\\Guitar\\esp\\GTR1_ESP_Truckster_01", "CAS_Guitar_Pickguards:none;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;cas_guitar_bridges:GTR1_ESP_Bridge_01", ""},
@@ -857,52 +870,113 @@ constexpr WtPart kGhmParts[] = {
     {"CAS_Bass_Pickups", "Bass15_Pickup_01", "models\\CAR_Instruments\\Bass\\ESP\\Bass15_Pickup_01", "", ""},
 };
 constexpr WtPreset kGhmPresets[] = {
-    {"ESP_V_Kill_Em_All", "guitar", "ESP V Kill Em All", "CAS_Guitar_Body:gtr12H_esp_KEA;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12H_Neckhead;CAS_Guitar_Pickguards:GTR12H_ESP_PG;cas_guitar_bridges:GTR12H_Bridge;CAS_Guitar_Knobs:GTR12H_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG"},
-    {"ESP_KH_Spider", "guitar", "ESP KH Spider", "CAS_Guitar_Body:GTR8_ESP_Spider;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR8_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR8_Bridge_FR;CAS_Guitar_Knobs:GTR8_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR8_ESP_EMG_Pkup"},
-    {"MetallicaMeanGreen", "bass", "Mean Green", "CAS_Bass_Body:Bass13_Mean_Green;CAS_Bass_Neck:Bass_Fretboard_22c;CAS_Bass_Head:Bass13_Neckhead;CAS_Bass_Pickguards:Bass13_Pickguard_01;CAS_Bass_Pickups:Bass13_Pkup_Type1_02;cas_bass_bridges:Bass13_Bridge_4str;CAS_Bass_Knobs:Bass13_Knob9_03"},
-    {"ESP_JH_IronCross", "guitar", "ESP JH Iron Cross", "CAS_Guitar_Body:GTR6_Iron_Cross;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR6_Neckhead;CAS_Guitar_Pickguards:GTR5_Pickguard_01;cas_guitar_bridges:GTR6_Bridge_03;CAS_Guitar_Knobs:GTR6_Knob_1_03;CAS_Guitar_Pickups:GTR6_Pkup_Worngold_2"},
-    {"ESP_KH2_Vintage", "guitar", "ESP KH2 Vintage", "CAS_Guitar_Body:GTR33_ESP_KH2;CAS_Guitar_Neck:GTR33_FBoard_KH2Vint;CAS_Guitar_Head:GTR33_NeckHead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware02;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_EMG"},
-    {"MetallicaBlueflame", "bass", "Blueflame", "CAS_Bass_Body:Bass4_ESP_Blueflame_04;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass4_Neckhead_04;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass4_ESP_Knob_10_04"},
-    {"ESP_Explorer_So_What", "guitar", "ESP Explorer So What", "CAS_Guitar_Body:GTR63_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63_Knob_Type1;CAS_Guitar_Pickups:GTR60b_Pkup_EMG"},
-    {"MetallicaArmy", "bass", "Army", "CAS_Bass_Body:Bass2_ESP_Army_02;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass2_Neckhead_02;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass2_ESP_Knob_10_04"},
-    {"ESP_JH_Grey_Truckster", "guitar", "ESP JH Grey Truckster", "CAS_Guitar_Body:GTR1_ESP_Truckster_01;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR1_Neckhead_01;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR1_ESP_Bridge_01;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2"},
-    {"MetallicaScorched", "bass", "Scorched", "CAS_Bass_Body:Bass18_ESP_Scorched;CAS_Bass_Neck:Bass_Fretboard_24c;CAS_Bass_Head:Bass18_Neckhead_18;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass18_ESP_Knob_10_04"},
-    {"ESP_Explorer_Ken_Lawrence", "guitar", "ESP Explorer Ken Lawrence", "CAS_Guitar_Body:GTR63d_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63d_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63_Knob_Type1;CAS_Guitar_Pickups:GTR60b_Pkup_EMG"},
-    {"ESP_Midnight_Eclipse", "guitar", "ESP Midnight Eclipse", "CAS_Guitar_Body:GTR11_Midnight_Eclipse;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR11_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR11_Bridge_06;CAS_Guitar_Knobs:GTR11_Knob1_04;CAS_Guitar_Pickups:GTR6_Pkup_Worngold_2"},
-    {"MetallicaLowrider", "bass", "Lowrider", "CAS_Bass_Body:Bass10_ESP_Lowrider_10;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass10_Neckhead_10;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass7_ESP_Knob_10_04"},
-    {"ESP_KH_Mummy", "guitar", "ESP KH Mummy", "CAS_Guitar_Body:GTR33_Mummy;CAS_Guitar_Neck:GTR33_FBoard_MUM;CAS_Guitar_Head:GTR33_NekHed;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware02b;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_MUM"},
-    {"ESP_JH_Black_Truckster", "guitar", "ESP JH Black Truckster", "CAS_Guitar_Body:GTR2_ESP_Truckster_02;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR2_Neckhead_02;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR1_ESP_Bridge_01;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2"},
-    {"ESP_JH_Grynch", "guitar", "ESP JH Grynch", "CAS_Guitar_Body:GTR_31b_Grynch;CAS_Guitar_Neck:GTR31_FBoard_Gryn;CAS_Guitar_Head:GTR31b_NeckHead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR31_Bridge_TMatic;CAS_Guitar_Knobs:GTR_31B_KNOBS_VPR;CAS_Guitar_Pickups:GTR31b_Grynch_EMG"},
-    {"ESP_Tiger_Stripe_Eclipse", "guitar", "ESP Tiger Stripe Eclipse", "CAS_Guitar_Body:GTR14_Tiger_Stripe;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR14_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR14_Bridge_14;CAS_Guitar_Knobs:GTR14_Knob1_04;CAS_Guitar_Pickups:GTR14_Pkup_Worngold_14"},
-    {"MetallicaMexicali", "bass", "Mexicali", "CAS_Bass_Body:Bass7_ESP_Mexi_07;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass7_Neckhead_07;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass7_ESP_Knob_10_04"},
-    {"MetallicaRedTiger", "bass", "Red Tiger", "CAS_Bass_Body:Bass11_ESP_Red_Tiger_11;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass11_Neckhead_11;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass11_ESP_Knob_10_04"},
-    {"ESP_KH_Wavecaster", "guitar", "ESP KH Wavecaster", "CAS_Guitar_Body:GTR38_WAVE;CAS_Guitar_Neck:GTR_FBoard_22B;CAS_Guitar_Head:GTR38_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR37_Bridge;CAS_Guitar_Knobs:GTR37_Knobs01;CAS_Guitar_Pickups:GTR38_Pickup"},
-    {"ESP_V_GreenFlames", "guitar", "ESP V Green Flames", "CAS_Guitar_Body:GTR12g_ESP_GR;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR12g_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR12c_Bridge;CAS_Guitar_Knobs:GTR12c_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG"},
-    {"MetallicaSacredBlue", "bass", "Sacred Blue", "CAS_Bass_Body:Bass6_ESP_Jesus_06;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass6_Neckhead_06;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass6_ESP_Knob_10_04"},
-    {"ESP_V_CherryRed", "guitar", "ESP V Cherry Red", "CAS_Guitar_Body:GTR12D_ESP_CH;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12D_Neckhead;CAS_Guitar_Pickguards:GTR12D_PG;cas_guitar_bridges:GTR12D_Bridge;CAS_Guitar_Knobs:GTR12d_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG"},
-    {"MetallicaBlueInfection", "bass", "Blue Infection", "CAS_Bass_Body:Bass12_ESP_Infection_12;CAS_Bass_Neck:Bass_Fretboard_24d;CAS_Bass_Head:Bass12_Neckhead_12;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass12_ESP_Knob_10_03"},
-    {"MetallicaTiki", "bass", "Tiki", "CAS_Bass_Body:Bass3_ESP_Tiki_03;CAS_Bass_Neck:Bass_Fretboard_24c;CAS_Bass_Head:Bass3_Neckhead_03;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass3_ESP_Knob_10_04"},
-    {"ESP_Red_Eclipse", "guitar", "ESP Red Eclipse", "CAS_Guitar_Body:GTR10_Red_Eclipse;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR10_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR10_Bridge_04;CAS_Guitar_Knobs:GTR10_Knob1_03;CAS_Guitar_Pickups:GTR6_Pkup_Worngold_2"},
-    {"MetallicaBluescale", "bass", "Bluescale", "CAS_Bass_Body:Bass1_ESP_Bluescale_01;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass1_Neckhead_01;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass1_ESP_Knob_10_04"},
-    {"ESP_JH_CliffBurton", "guitar", "ESP JH Cliff Burton", "CAS_Guitar_Body:GTR5_Cliff_Burton;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR5_Neckhead;CAS_Guitar_Pickguards:GTR5_Pickguard_01;cas_guitar_bridges:GTR5_ESP_Bridge_05;CAS_Guitar_Knobs:GTR5_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2"},
-    {"ESP_KH_Boris", "guitar", "ESP KH Boris", "CAS_Guitar_Body:GTR33_Boris;CAS_Guitar_Neck:GTR33D_FBoard_BRS;CAS_Guitar_Head:GTR33D_NekHed;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Brdg_StrgThru;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_BORIS"},
-    {"ESP_Explorer_Black_DiamondPlate", "guitar", "ESP Explorer Black Diamond Plate", "CAS_Guitar_Body:GTR63g_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63g_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63g_Knob_Type1;CAS_Guitar_Pickups:GTR63c_Pkup_EMG"},
-    {"ESP_Alexi_Jackson_rhodes", "guitar", "ESP Alexi Jackson rhodes", "CAS_Guitar_Body:GTR62b_ESP_Jack;CAS_Guitar_Neck:GTR_Fretboard_24;CAS_Guitar_Head:GTR62b_Neckhead;CAS_Guitar_Pickguards:GTR62b_ESP_PG1;cas_guitar_bridges:GTR_Hardware62;CAS_Guitar_Knobs:GTR62b_Knob_Type01;CAS_Guitar_Pickups:GTR60b_Pkup_EMG"},
-    {"MetallicaClown", "bass", "Clown", "CAS_Bass_Body:Bass5_ESP_Clown_05;CAS_Bass_Neck:Bass_Fretboard_24c;CAS_Bass_Head:Bass5_Neckhead_05;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass5_Pkup_Type1_02;cas_bass_bridges:Bass5_Bridge_5str;CAS_Bass_Knobs:Bass5_ESP_Knob_10_05"},
-    {"ESP_Explorer_Rusty", "guitar", "ESP Explorer Rusty", "CAS_Guitar_Body:GTR63e_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63e_Neckhead;CAS_Guitar_Pickguards:gtr63e_esp_pg1;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63_Knob_Type1;CAS_Guitar_Pickups:GTR60b_Pkup_EMG"},
-    {"ESP_V_BlackCream", "guitar", "ESP V Black Cream", "CAS_Guitar_Body:GTR12b_ESP_BC;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12b_Neckhead;CAS_Guitar_Pickguards:GTR12b_ESP_PG;cas_guitar_bridges:GTR12b_Bridge;CAS_Guitar_Knobs:GTR12b_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG"},
-    {"MetallicaMagneticGrey", "bass", "Magnetic Grey", "CAS_Bass_Body:Bass8_ESP_Grey_08;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass8_Neckhead_08;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass7_ESP_Knob_10_04"},
-    {"ESP_Explorer_DiamondPlate", "guitar", "ESP Explorer Diamond Plate", "CAS_Guitar_Body:GTR63c_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63c_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63c_Knob_Type1;CAS_Guitar_Pickups:GTR63c_Pkup_EMG"},
-    {"ESP_V_FlyingDevil", "guitar", "ESP V Flying Devil", "CAS_Guitar_Body:GTR12E_ESP_FD;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12E_Neckhead;CAS_Guitar_Pickguards:GTR12E_ESP_PG;cas_guitar_bridges:GTR_Bridge12E;CAS_Guitar_Knobs:GTR12e_Knob;CAS_Guitar_Pickups:GTR12e_Pkup_EMG"},
-    {"MetallicaBlackPBass", "bass", "Black PBass", "CAS_Bass_Body:Bass16_ESP_Surveyor_02;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass16_Neckhead_04;CAS_Bass_Pickguards:Bass16_Pickguard_01;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass16_Bridge_4str_01;CAS_Bass_Knobs:Bass16_ESP_Knob_10_03"},
-    {"ESP_KH_Dracula", "guitar", "ESP KH Dracula", "CAS_Guitar_Body:GTR33_Drac;CAS_Guitar_Neck:GTR33_FBoard_Drac;CAS_Guitar_Head:GTR33_NekHed_Drac;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware02b;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_Drac"},
-    {"ESP_KH_Anniversary", "guitar", "ESP KH Anniversary", "CAS_Guitar_Body:GTR33_ANNI;CAS_Guitar_Neck:GTR_Fretboard_24;CAS_Guitar_Head:GTR33D_NekHed;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware01Z;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_EMG"},
-    {"ESP_JH_Rat_Rod", "guitar", "ESP JH Rat Rod", "CAS_Guitar_Body:GTR12_Rat_Rod;CAS_Guitar_Neck:GTR_Fretboard24_01;CAS_Guitar_Head:GTR12_Neckhead12;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR12_ESP_Bridge_12;CAS_Guitar_Knobs:GTR12_ESP_Knob_10_3;CAS_Guitar_Pickups:GTR12_ESP_Pkup_2"},
-    {"ESP_KH_Bride", "guitar", "ESP KH Bride", "CAS_Guitar_Body:GTR33D_Bride;CAS_Guitar_Neck:GTR_FBoard_V1000;CAS_Guitar_Head:GTR33Brideshead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware01Z;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_Bride"},
-    {"GHM_James_Truckster", "guitar", "ESP Truckster, James Hetfield", "CAS_Guitar_Body:GTR1_ESP_Truckster_01;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR1_Neckhead_01;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR1_ESP_Bridge_01;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2"},
-    {"GHM_Kirk_KH2", "guitar", "ESP KH-2, Kirk Hammett", "CAS_Guitar_Body:GTR33_ESP_KH2;CAS_Guitar_Neck:GTR33_FBoard_KH2Vint;CAS_Guitar_Head:GTR33_NeckHead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware02;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_EMG"},
-    {"GHM_Band_Surveyor", "bass", "ESP Surveyor, Metallica", "CAS_Bass_Body:Bass16_ESP_Surveyor_02;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass16_Neckhead_04;CAS_Bass_Pickguards:Bass16_Pickguard_01;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass16_Bridge_4str_01;CAS_Bass_Knobs:Bass16_ESP_Knob_10_03"},
-    {"GHM_Lemmy_Bass", "bass", "Bass, Lemmy", "CAS_Bass_Body:Bass15_Custom_Lemmy;CAS_Bass_Neck:Bass_Fretboard_22b;CAS_Bass_Head:Bass15_Neckhead_01;CAS_Bass_Pickguards:Bass15_Pickguard_01;CAS_Bass_Pickups:Bass15_Pickup_01;cas_bass_bridges:Bass15_Bridge_4str_03;CAS_Bass_Knobs:Bass15_Knob9_03"},
+    {"ESP_V_Kill_Em_All", "guitar", "ESP V Kill Em All", "CAS_Guitar_Body:gtr12H_esp_KEA;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12H_Neckhead;CAS_Guitar_Pickguards:GTR12H_ESP_PG;cas_guitar_bridges:GTR12H_Bridge;CAS_Guitar_Knobs:GTR12H_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d4_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60b_ESP_Inlay_01,36,grey_5"},
+    {"ESP_KH_Spider", "guitar", "ESP KH Spider", "CAS_Guitar_Body:GTR8_ESP_Spider;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR8_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR8_Bridge_FR;CAS_Guitar_Knobs:GTR8_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR8_ESP_EMG_Pkup", "CAS_Guitar_Knobs:material1=grey_2guitar;CAS_Guitar_Pickups:material1=grey_2guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR8_Inlay_Spider_D,36,grey_5"},
+    {"MetallicaMeanGreen", "bass", "Mean Green", "CAS_Bass_Body:Bass13_Mean_Green;CAS_Bass_Neck:Bass_Fretboard_22c;CAS_Bass_Head:Bass13_Neckhead;CAS_Bass_Pickguards:Bass13_Pickguard_01;CAS_Bass_Pickups:Bass13_Pkup_Type1_02;cas_bass_bridges:Bass13_Bridge_4str;CAS_Bass_Knobs:Bass13_Knob9_03", "CAS_Bass_Pickups:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_22_d_04|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_Inlay_05,4,grey_5guitar"},
+    {"ESP_JH_IronCross", "guitar", "ESP JH Iron Cross", "CAS_Guitar_Body:GTR6_Iron_Cross;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR6_Neckhead;CAS_Guitar_Pickguards:GTR5_Pickguard_01;cas_guitar_bridges:GTR6_Bridge_03;CAS_Guitar_Knobs:GTR6_Knob_1_03;CAS_Guitar_Pickups:GTR6_Pkup_Worngold_2", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d4_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_05,36,grey_4guitar"},
+    {"ESP_KH2_Vintage", "guitar", "ESP KH2 Vintage", "CAS_Guitar_Body:GTR33_ESP_KH2;CAS_Guitar_Neck:GTR33_FBoard_KH2Vint;CAS_Guitar_Head:GTR33_NeckHead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware02;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_EMG", "", ""},
+    {"MetallicaBlueflame", "bass", "Blueflame", "CAS_Bass_Body:Bass4_ESP_Blueflame_04;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass4_Neckhead_04;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass4_ESP_Knob_10_04", "CAS_Bass_Head:material1=grey_5guitar;CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_5guitar;CAS_Bass_Knobs:material1=grey_5guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_22_d_02|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_Inlay_06,4,grey_5guitar"},
+    {"ESP_Explorer_So_What", "guitar", "ESP Explorer So What", "CAS_Guitar_Body:GTR63_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63_Knob_Type1;CAS_Guitar_Pickups:GTR60b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60b_ESP_Inlay_01,36,grey_5"},
+    {"MetallicaArmy", "bass", "Army", "CAS_Bass_Body:Bass2_ESP_Army_02;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass2_Neckhead_02;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass2_ESP_Knob_10_04", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_4,grey_5guitar"},
+    {"ESP_JH_Grey_Truckster", "guitar", "ESP JH Grey Truckster", "CAS_Guitar_Body:GTR1_ESP_Truckster_01;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR1_Neckhead_01;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR1_ESP_Bridge_01;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2", "CAS_Guitar_Head:material1=grey_4guitar;cas_guitar_bridges:material1=grey_4guitar;CAS_Guitar_Knobs:material1=grey_4guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d3_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\gtr1_esp_inlay_01,36,grey_4guitar"},
+    {"MetallicaScorched", "bass", "Scorched", "CAS_Bass_Body:Bass18_ESP_Scorched;CAS_Bass_Neck:Bass_Fretboard_24c;CAS_Bass_Head:Bass18_Neckhead_18;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass18_ESP_Knob_10_04", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d_03|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_4,grey_5guitar"},
+    {"ESP_Explorer_Ken_Lawrence", "guitar", "ESP Explorer Ken Lawrence", "CAS_Guitar_Body:GTR63d_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63d_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63_Knob_Type1;CAS_Guitar_Pickups:GTR60b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR63d_ESP_Inlay,36,grey_5"},
+    {"ESP_Midnight_Eclipse", "guitar", "ESP Midnight Eclipse", "CAS_Guitar_Body:GTR11_Midnight_Eclipse;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR11_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR11_Bridge_06;CAS_Guitar_Knobs:GTR11_Knob1_04;CAS_Guitar_Pickups:GTR6_Pkup_Worngold_2", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d4_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR5_Inlay_Cliff_D,36,grey_5"},
+    {"MetallicaLowrider", "bass", "Lowrider", "CAS_Bass_Body:Bass10_ESP_Lowrider_10;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass10_Neckhead_10;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass7_ESP_Knob_10_04", "CAS_Bass_Pickups:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_5guitar"},
+    {"ESP_KH_Mummy", "guitar", "ESP KH Mummy", "CAS_Guitar_Body:GTR33_Mummy;CAS_Guitar_Neck:GTR33_FBoard_MUM;CAS_Guitar_Head:GTR33_NekHed;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware02b;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_MUM", "", ""},
+    {"ESP_JH_Black_Truckster", "guitar", "ESP JH Black Truckster", "CAS_Guitar_Body:GTR2_ESP_Truckster_02;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR2_Neckhead_02;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR1_ESP_Bridge_01;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2", "cas_guitar_bridges:material1=grey_4guitar;CAS_Guitar_Knobs:material1=grey_4guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d3_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\gtr1_esp_inlay_01,36,grey_4guitar"},
+    {"ESP_JH_Grynch", "guitar", "ESP JH Grynch", "CAS_Guitar_Body:GTR_31b_Grynch;CAS_Guitar_Neck:GTR31_FBoard_Gryn;CAS_Guitar_Head:GTR31b_NeckHead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR31_Bridge_TMatic;CAS_Guitar_Knobs:GTR_31B_KNOBS_VPR;CAS_Guitar_Pickups:GTR31b_Grynch_EMG", "", ""},
+    {"ESP_Tiger_Stripe_Eclipse", "guitar", "ESP Tiger Stripe Eclipse", "CAS_Guitar_Body:GTR14_Tiger_Stripe;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR14_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR14_Bridge_14;CAS_Guitar_Knobs:GTR14_Knob1_04;CAS_Guitar_Pickups:GTR14_Pkup_Worngold_14", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d3_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_08,36,grey_5"},
+    {"MetallicaMexicali", "bass", "Mexicali", "CAS_Bass_Body:Bass7_ESP_Mexi_07;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass7_Neckhead_07;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass7_ESP_Knob_10_04", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_5guitar"},
+    {"MetallicaRedTiger", "bass", "Red Tiger", "CAS_Bass_Body:Bass11_ESP_Red_Tiger_11;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass11_Neckhead_11;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass11_ESP_Knob_10_04", "CAS_Bass_Pickups:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_Clear,4,grey_4"},
+    {"ESP_KH_Wavecaster", "guitar", "ESP KH Wavecaster", "CAS_Guitar_Body:GTR38_WAVE;CAS_Guitar_Neck:GTR_FBoard_22B;CAS_Guitar_Head:GTR38_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR37_Bridge;CAS_Guitar_Knobs:GTR37_Knobs01;CAS_Guitar_Pickups:GTR38_Pickup", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\esp\\esp_fboard_22B_d|tex\\models\\Characters\\Layers\\CAG\\ESP\\ESP_FBrd_22_INLY_ESP,36"},
+    {"ESP_V_GreenFlames", "guitar", "ESP V Green Flames", "CAS_Guitar_Body:GTR12g_ESP_GR;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR12g_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR12c_Bridge;CAS_Guitar_Knobs:GTR12c_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60c_ESP_Inlay_01,36,grey_5"},
+    {"MetallicaSacredBlue", "bass", "Sacred Blue", "CAS_Bass_Body:Bass6_ESP_Jesus_06;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass6_Neckhead_06;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass6_ESP_Knob_10_04", "CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_5guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_22_d_02|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_Inlay_02,4,grey_5guitar"},
+    {"ESP_V_CherryRed", "guitar", "ESP V Cherry Red", "CAS_Guitar_Body:GTR12D_ESP_CH;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12D_Neckhead;CAS_Guitar_Pickguards:GTR12D_PG;cas_guitar_bridges:GTR12D_Bridge;CAS_Guitar_Knobs:GTR12d_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d4_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60b_ESP_Inlay_01,36,grey_5"},
+    {"MetallicaBlueInfection", "bass", "Blue Infection", "CAS_Bass_Body:Bass12_ESP_Infection_12;CAS_Bass_Neck:Bass_Fretboard_24d;CAS_Bass_Head:Bass12_Neckhead_12;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass12_ESP_Knob_10_03", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", ""},
+    {"MetallicaTiki", "bass", "Tiki", "CAS_Bass_Body:Bass3_ESP_Tiki_03;CAS_Bass_Neck:Bass_Fretboard_24c;CAS_Bass_Head:Bass3_Neckhead_03;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass3_ESP_Knob_10_04", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d_03|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_4,grey_5guitar"},
+    {"ESP_Red_Eclipse", "guitar", "ESP Red Eclipse", "CAS_Guitar_Body:GTR10_Red_Eclipse;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR10_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR10_Bridge_04;CAS_Guitar_Knobs:GTR10_Knob1_03;CAS_Guitar_Pickups:GTR6_Pkup_Worngold_2", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR5_Inlay_Cliff_D,36,grey_5"},
+    {"MetallicaBluescale", "bass", "Bluescale", "CAS_Bass_Body:Bass1_ESP_Bluescale_01;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass1_Neckhead_01;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass1_ESP_Knob_10_04", "CAS_Bass_Pickups:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_4,grey_5guitar"},
+    {"ESP_JH_CliffBurton", "guitar", "ESP JH Cliff Burton", "CAS_Guitar_Body:GTR5_Cliff_Burton;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR5_Neckhead;CAS_Guitar_Pickguards:GTR5_Pickguard_01;cas_guitar_bridges:GTR5_ESP_Bridge_05;CAS_Guitar_Knobs:GTR5_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2", "CAS_Guitar_Head:material1=Black_1guitar;cas_guitar_bridges:material1=Black_1guitar;CAS_Guitar_Knobs:material1=Black_1guitar;CAS_Guitar_Pickups:material1=Black_1guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR5_Inlay_Cliff_D,36,grey_5"},
+    {"ESP_KH_Boris", "guitar", "ESP KH Boris", "CAS_Guitar_Body:GTR33_Boris;CAS_Guitar_Neck:GTR33D_FBoard_BRS;CAS_Guitar_Head:GTR33D_NekHed;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Brdg_StrgThru;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_BORIS", "", ""},
+    {"ESP_Explorer_Black_DiamondPlate", "guitar", "ESP Explorer Black Diamond Plate", "CAS_Guitar_Body:GTR63g_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63g_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63g_Knob_Type1;CAS_Guitar_Pickups:GTR63c_Pkup_EMG", "CAS_Guitar_Knobs:material1=grey_2guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_07,36,grey_5"},
+    {"ESP_Alexi_Jackson_rhodes", "guitar", "ESP Alexi Jackson rhodes", "CAS_Guitar_Body:GTR62b_ESP_Jack;CAS_Guitar_Neck:GTR_Fretboard_24;CAS_Guitar_Head:GTR62b_Neckhead;CAS_Guitar_Pickguards:GTR62b_ESP_PG1;cas_guitar_bridges:GTR_Hardware62;CAS_Guitar_Knobs:GTR62b_Knob_Type01;CAS_Guitar_Pickups:GTR60b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\esp\\ESP_Fretboard_24frt|tex\\models\\Characters\\Layers\\CAG\\ESP\\24frt_LD_05,36"},
+    {"MetallicaClown", "bass", "Clown", "CAS_Bass_Body:Bass5_ESP_Clown_05;CAS_Bass_Neck:Bass_Fretboard_24c;CAS_Bass_Head:Bass5_Neckhead_05;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass5_Pkup_Type1_02;cas_bass_bridges:Bass5_Bridge_5str;CAS_Bass_Knobs:Bass5_ESP_Knob_10_05", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d_03|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_24_inlay_05,4,grey_4,grey_5guitar"},
+    {"ESP_Explorer_Rusty", "guitar", "ESP Explorer Rusty", "CAS_Guitar_Body:GTR63e_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63e_Neckhead;CAS_Guitar_Pickguards:gtr63e_esp_pg1;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63_Knob_Type1;CAS_Guitar_Pickups:GTR60b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60b_ESP_Inlay_01,36,grey_5"},
+    {"ESP_V_BlackCream", "guitar", "ESP V Black Cream", "CAS_Guitar_Body:GTR12b_ESP_BC;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12b_Neckhead;CAS_Guitar_Pickguards:GTR12b_ESP_PG;cas_guitar_bridges:GTR12b_Bridge;CAS_Guitar_Knobs:GTR12b_Knob;CAS_Guitar_Pickups:GTR12b_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d4_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60b_ESP_Inlay_01,36,grey_5"},
+    {"MetallicaMagneticGrey", "bass", "Magnetic Grey", "CAS_Bass_Body:Bass8_ESP_Grey_08;CAS_Bass_Neck:Bass_Fretboard_24;CAS_Bass_Head:Bass8_Neckhead_08;CAS_Bass_Pickguards:none;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass1_Bridge_5str_01;CAS_Bass_Knobs:Bass7_ESP_Knob_10_04", "CAS_Bass_Head:material1=grey_2guitar;CAS_Bass_Pickups:material1=grey_3guitar;cas_bass_bridges:material1=grey_2guitar;CAS_Bass_Knobs:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_24_d|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_Clear,4,grey_4"},
+    {"ESP_Explorer_DiamondPlate", "guitar", "ESP Explorer Diamond Plate", "CAS_Guitar_Body:GTR63c_ESP_EX;CAS_Guitar_Neck:GTR_Fretboard_01;CAS_Guitar_Head:GTR63c_Neckhead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware63c;CAS_Guitar_Knobs:GTR63c_Knob_Type1;CAS_Guitar_Pickups:GTR63c_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR63c_ESP_Inlay,36,grey_5"},
+    {"ESP_V_FlyingDevil", "guitar", "ESP V Flying Devil", "CAS_Guitar_Body:GTR12E_ESP_FD;CAS_Guitar_Neck:GTR_Fretboard_04;CAS_Guitar_Head:GTR12E_Neckhead;CAS_Guitar_Pickguards:GTR12E_ESP_PG;cas_guitar_bridges:GTR_Bridge12E;CAS_Guitar_Knobs:GTR12e_Knob;CAS_Guitar_Pickups:GTR12e_Pkup_EMG", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\ESP\\gtr_fretboard_d4_01|tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_06,36,grey_5"},
+    {"MetallicaBlackPBass", "bass", "Black PBass", "CAS_Bass_Body:Bass16_ESP_Surveyor_02;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass16_Neckhead_04;CAS_Bass_Pickguards:Bass16_Pickguard_01;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass16_Bridge_4str_01;CAS_Bass_Knobs:Bass16_ESP_Knob_10_03", "CAS_Bass_Pickups:material1=grey_2guitar;cas_bass_bridges:material1=grey_2guitar", "CAS_Bass_Neck>tex\\models\\Car_Instruments\\Bass\\ESP\\bass_fretboard_22_d_02|tex\\models\\Characters\\Layers\\CAB\\ESP\\Bass_Fretboard_Inlay_06,4,grey_5guitar"},
+    {"ESP_KH_Dracula", "guitar", "ESP KH Dracula", "CAS_Guitar_Body:GTR33_Drac;CAS_Guitar_Neck:GTR33_FBoard_Drac;CAS_Guitar_Head:GTR33_NekHed_Drac;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR_Hardware02b;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_Drac", "", ""},
+    {"ESP_KH_Anniversary", "guitar", "ESP KH Anniversary", "CAS_Guitar_Body:GTR33_ANNI;CAS_Guitar_Neck:GTR_Fretboard_24;CAS_Guitar_Head:GTR33D_NekHed;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware01Z;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_EMG", "CAS_Guitar_Head:material1=grey_2guitar;cas_guitar_bridges:material1=grey_2guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\esp\\ESP_Fretboard_24frt|tex\\models\\Characters\\Layers\\CAG\\ESP\\ESP_FBrd_24_INLY_ANI,36"},
+    {"ESP_JH_Rat_Rod", "guitar", "ESP JH Rat Rod", "CAS_Guitar_Body:GTR12_Rat_Rod;CAS_Guitar_Neck:GTR_Fretboard24_01;CAS_Guitar_Head:GTR12_Neckhead12;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR12_ESP_Bridge_12;CAS_Guitar_Knobs:GTR12_ESP_Knob_10_3;CAS_Guitar_Pickups:GTR12_ESP_Pkup_2", "", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\esp\\gtr_fretboard24_d1_02|tex\\models\\Characters\\Layers\\CAG\\ESP\\24frt_LD_07,36"},
+    {"ESP_KH_Bride", "guitar", "ESP KH Bride", "CAS_Guitar_Body:GTR33D_Bride;CAS_Guitar_Neck:GTR_FBoard_V1000;CAS_Guitar_Head:GTR33Brideshead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware01Z;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_Pickup_Bride", "CAS_Guitar_Head:material1=grey_2guitar;cas_guitar_bridges:material1=grey_2guitar", "CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\esp\\ESP_Fretboard_24frt|tex\\models\\Characters\\Layers\\CAG\\ESP\\Bride_Inlay,36,grey_4guitar"},
+    {"GHM_James_Truckster", "guitar", "ESP Truckster, James Hetfield", "CAS_Guitar_Body:GTR1_ESP_Truckster_01;CAS_Guitar_Neck:GTR_Fretboard_03;CAS_Guitar_Head:GTR1_Neckhead_01;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR1_ESP_Bridge_01;CAS_Guitar_Knobs:GTR1_ESP_Knob_10_03;CAS_Guitar_Pickups:GTR1_ESP_EMG_Pkup_2", "", ""},
+    {"GHM_Kirk_KH2", "guitar", "ESP KH-2, Kirk Hammett", "CAS_Guitar_Body:GTR33_ESP_KH2;CAS_Guitar_Neck:GTR33_FBoard_KH2Vint;CAS_Guitar_Head:GTR33_NeckHead;CAS_Guitar_Pickguards:none;cas_guitar_bridges:GTR33_Hardware02;CAS_Guitar_Knobs:GTR33_Knobs_KH2;CAS_Guitar_Pickups:GTR33_EMG", "", ""},
+    {"GHM_Band_Surveyor", "bass", "ESP Surveyor, Metallica", "CAS_Bass_Body:Bass16_ESP_Surveyor_02;CAS_Bass_Neck:Bass_Fretboard_22a;CAS_Bass_Head:Bass16_Neckhead_04;CAS_Bass_Pickguards:Bass16_Pickguard_01;CAS_Bass_Pickups:Bass_Pkup_Type1_Blk_2;cas_bass_bridges:Bass16_Bridge_4str_01;CAS_Bass_Knobs:Bass16_ESP_Knob_10_03", "", ""},
+    {"GHM_Lemmy_Bass", "bass", "Bass, Lemmy", "CAS_Bass_Body:Bass15_Custom_Lemmy;CAS_Bass_Neck:Bass_Fretboard_22b;CAS_Bass_Head:Bass15_Neckhead_01;CAS_Bass_Pickguards:Bass15_Pickguard_01;CAS_Bass_Pickups:Bass15_Pickup_01;cas_bass_bridges:Bass15_Bridge_4str_03;CAS_Bass_Knobs:Bass15_Knob9_03", "", ""},
+};
+constexpr WtImage kGhmImages[] = {
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60b_ESP_Inlay_01", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR8_Inlay_Spider_D", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_05", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\gtr1_esp_inlay_01", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR63d_ESP_Inlay", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR5_Inlay_Cliff_D", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_08", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\esp\\esp_fboard_22B_d", "models\\CAR_Instruments\\Guitar\\ESP\\GTR_FBoard_22B"},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\ESP_FBrd_22_INLY_ESP", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR60c_ESP_Inlay_01", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_07", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\esp\\ESP_Fretboard_24frt", "models\\CAR_Instruments\\Guitar\\ESP\\GTR_FBoard_ESP_24Fret"},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\24frt_LD_05", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\GTR63c_ESP_Inlay", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\22frt_LD_06", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\ESP_FBrd_24_INLY_ANI", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\24frt_LD_07", ""},
+    {"tex\\models\\Characters\\Layers\\CAG\\ESP\\Bride_Inlay", ""},
+};
+constexpr WtSong kGhmSongs[] = {
+    {"aceofspades", 0x59773DDA, 0xBA3D637F, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", ""},
+    {"allnightmarelong", 0x5EE0B5BA, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_V_FlyingDevil", "MetallicaMexicali", "ESP_Explorer_Rusty"},
+    {"battery", 0x3A05DD00, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Spider", "MetallicaMeanGreen", "ESP_V_Kill_Em_All"},
+    {"brokenbeatandscarred", 0x60BB303F, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Dracula", "MetallicaBlackPBass", "ESP_JH_Rat_Rod"},
+    {"creepingdeath", 0xD2C706BE, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaBlueflame", "ESP_JH_IronCross"},
+    {"cyanide", 0x6525555E, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Bride", "MetallicaBlueflame", "ESP_JH_Black_Truckster"},
+    {"disposeableheroes", 0xC8527DB3, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaArmy", "ESP_Explorer_So_What"},
+    {"dyerseve", 0x12A3F125, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaScorched", "ESP_JH_Grey_Truckster"},
+    {"entersandman", 0x5C5BAD2E, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaArmy", "ESP_Explorer_Ken_Lawrence"},
+    {"evil", 0x0ABD7744, 0x9653E084, "Band_KingDiamond", "", "", "", "GHM_KingDiamond_1", "", "", "", ""},
+    {"fadetoblack", 0x729E9363, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Midnight_Eclipse", "MetallicaLowrider", "ESP_Explorer_Ken_Lawrence"},
+    {"fightfirewithfire", 0xC688460C, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Mummy", "MetallicaScorched", "ESP_V_Kill_Em_All"},
+    {"forwhomthebelltolls", 0x044C591B, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaLowrider", "ESP_JH_Black_Truckster"},
+    {"frantic", 0x8B6CF123, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Tiger_Stripe_Eclipse", "MetallicaMexicali", "ESP_JH_Grynch"},
+    {"fuel", 0x4870BDB1, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Mummy", "MetallicaRedTiger", "ESP_JH_IronCross"},
+    {"hitthelights", 0x3118F3A9, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Wavecaster", "MetallicaScorched", "ESP_V_Kill_Em_All"},
+    {"kingnothing", 0x2C15ACA9, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Mummy", "MetallicaSacredBlue", "ESP_V_GreenFlames"},
+    {"masterofpuppets", 0xAA2A4580, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_V_CherryRed", "MetallicaArmy", "ESP_Explorer_Ken_Lawrence"},
+    {"mercyfulfate", 0x9653E084, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Spider", "MetallicaBlueInfection", "ESP_JH_IronCross"},
+    {"myapocalypse", 0x677994A6, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Dracula", "MetallicaMagneticGrey", "ESP_V_Kill_Em_All"},
+    {"noleafclover", 0x5D547E22, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Tiger_Stripe_Eclipse", "MetallicaTiki", "ESP_Explorer_Ken_Lawrence"},
+    {"nothingelsematters", 0x518FC812, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Red_Eclipse", "MetallicaBluescale", "ESP_Explorer_Ken_Lawrence"},
+    {"one", 0xFC128186, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaBlueInfection", "ESP_Explorer_Ken_Lawrence"},
+    {"orion", 0x20D713D7, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Boris", "MetallicaBlueflame", "ESP_JH_CliffBurton"},
+    {"sadbuttrue", 0xADA1AD1B, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Alexi_Jackson_rhodes", "MetallicaClown", "ESP_Explorer_Black_DiamondPlate"},
+    {"sanitarium", 0x58A9349D, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Red_Eclipse", "MetallicaBluescale", "ESP_Explorer_Ken_Lawrence"},
+    {"seekanddestroy", 0x95F3E276, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_V_BlackCream", "MetallicaMexicali", "ESP_Explorer_Rusty"},
+    {"suicideandredemptionj", 0xF381C77A, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Anniversary", "MetallicaScorched", "ESP_Explorer_Ken_Lawrence"},
+    {"suicideandredemptionk", 0x3F2BC7E4, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Anniversary", "MetallicaScorched", "ESP_Explorer_Ken_Lawrence"},
+    {"thatwasjustyourlife", 0xF8DE7350, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Anniversary", "MetallicaMeanGreen", "ESP_JH_IronCross"},
+    {"thedaythatnevercomes", 0xBD0CAC2C, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_V_CherryRed", "MetallicaBluescale", "ESP_JH_Black_Truckster"},
+    {"thejudaskiss", 0x92C46FD5, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Anniversary", "MetallicaMagneticGrey", "ESP_JH_Rat_Rod"},
+    {"thememoryremains", 0x9C509AD1, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Mummy", "MetallicaTiki", "ESP_JH_CliffBurton"},
+    {"theshorteststraw", 0x484B7ACD, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Spider", "MetallicaMagneticGrey", "ESP_JH_IronCross"},
+    {"thethingthat", 0x5B01626F, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_V_FlyingDevil", "MetallicaRedTiger", "ESP_Explorer_DiamondPlate"},
+    {"theunforgiven", 0xB5DC0AC8, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Red_Eclipse", "MetallicaSacredBlue", "ESP_Explorer_Ken_Lawrence"},
+    {"theunforgiveniii", 0xA66E82F5, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Midnight_Eclipse", "MetallicaSacredBlue", "ESP_Explorer_Ken_Lawrence"},
+    {"whereverimayroam", 0xC4C7CE24, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaBlackPBass", "ESP_Explorer_Rusty"},
+    {"whiplash", 0x0982AE19, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Wavecaster", "MetallicaBlueInfection", "ESP_V_Kill_Em_All"},
 };
 constexpr WtLookInstruments kGhmLookInstruments[] = {
     {"James", "GHM_James_Truckster", "GHM_Band_Surveyor"},
@@ -961,9 +1035,11 @@ struct WtGame {
   std::span<const WtSong> songs = {};
   const WtKit* kit = nullptr;
   std::span<const WtLookInstruments> look_instruments = {};
+  std::span<const WtImage> images = {};
 };
-constexpr WtGame kGhm{"ghm",   "GH Metallica", "GHM",      kGhmLooks, true,     kGhmParts,           kGhmPresets,
-                      kGhvhInstrumentPaks,     nullptr,    nullptr,   {},       &kGhmKit,            kGhmLookInstruments};
+constexpr WtGame kGhm{"ghm",     "GH Metallica",      "GHM",      kGhmLooks, true,     kGhmParts,
+                      kGhmPresets, kGhvhInstrumentPaks, nullptr,    nullptr,   kGhmSongs, &kGhmKit,
+                      kGhmLookInstruments, kGhmImages};
 constexpr WtGame kGhvh{"ghvh",         "GH Van Halen",       "GHVH",
                        kGhvhLooks,     true,                 kGhvhParts,
                        kGhvhPresets,   kGhvhInstrumentPaks,  "VH_Red_Frankenstrat",
@@ -1036,6 +1112,24 @@ WtInstruments ConvertWtInstruments(const WtGame& game, const SourceFiles& files,
     out.parts.push_back(std::move(fields));
     ++result.instruments;
   }
+  // The images the presets' cap names that WoR lacks: a layer image as the game has it, a base texture made an image
+  // from its part's .tex (gh::TexEntryToImg).
+  for (const WtImage& image : game.images) {
+    const std::string name = image.name;
+    try {
+      if (!*image.part) {
+        auto img = paks.find(gh::Key(name + ".img"));
+        if (img == paks.end()) throw Failure("not found");
+        out.files.emplace_back(name + ".img", img->second);
+      } else {
+        auto tex = paks.find(gh::Key(std::string(image.part) + ".tex"));
+        if (tex == paks.end()) throw Failure(std::string(image.part) + ".tex not found");
+        out.files.emplace_back(name + ".img", gh::TexEntryToImg(tex->second, gh::Key(name + ".dds")));
+      }
+    } catch (const std::runtime_error& e) {
+      result.skipped.push_back(name + ".img: " + e.what() + " (its inlay not drawn)");
+    }
+  }
   std::set<std::string> ours;
   for (const WtPart& part : game.parts) ours.insert(LowerAscii(part.id));
   for (const WtPreset& preset : game.presets) {
@@ -1054,6 +1148,8 @@ WtInstruments ConvertWtInstruments(const WtGame& game, const SourceFiles& files,
                            {"instrument", preset.instrument},
                            {"name", std::string(preset.name) + " (" + game.title + ")"},
                            {"parts", preset.parts}});
+    if (*preset.colors) out.presets.back().emplace_back("colors", preset.colors);
+    if (*preset.cap) out.presets.back().emplace_back("cap", preset.cap);
   }
   return out;
 }
@@ -1220,7 +1316,11 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       fields.emplace_back(position, id);
     }
     if (*song.vocalist_part) fields.emplace_back("vocalist_part", song.vocalist_part);
-    if (*song.guitarist_instrument && what.instruments) fields.emplace_back("guitarist_instrument", song.guitarist_instrument);
+    for (const auto& [key, value] : {std::pair{"guitarist_instrument", song.guitarist_instrument},
+                                     std::pair{"bassist_instrument", song.bassist_instrument},
+                                     std::pair{"vocalist_instrument", song.vocalist_instrument}}) {
+      if (*value && what.instruments) fields.emplace_back(key, value);
+    }
     pack.Define(fields, "song");
   }
   if (progress) progress(done, total);
@@ -1706,9 +1806,12 @@ std::unique_ptr<SourceFiles> DiscSource(const std::filesystem::path& image) { re
 const std::vector<SourceGameInfo>& SourceGames() {
   // GH Van Halen's band: off, its looks of the game's own songs, its young (retro) looks, its alternate band.
   static constexpr const char* kGhvhBand[] = {"off", "normal", "alternate"};
+  // GH Metallica's: off, its looks of today, its 80s (ALT) looks, its zombie band.
+  static constexpr const char* kGhmBand[] = {"off", "normal", "alternate", "zombie"};
   static const std::vector<SourceGameInfo> games = {
       {SourceGame::kGh3, "gh3", "Guitar Hero III: Legends of Rock", 0x415607F7},
-      {SourceGame::kGhm, "ghm", "Guitar Hero: Metallica", 0x41560830, nullptr, {}, "imported_venue_brightness_ghm"},
+      {SourceGame::kGhm, "ghm", "Guitar Hero: Metallica", 0x41560830, "imported_band_look_ghm", kGhmBand,
+       "imported_venue_brightness_ghm"},
       {SourceGame::kGh5, "gh5", "Guitar Hero 5", 0x41560840, nullptr, {}, "imported_venue_brightness_gh5"},
       {SourceGame::kBh, "bh", "Band Hero", 0x4156085C, nullptr, {}, "imported_venue_brightness_bh"},
       {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand,

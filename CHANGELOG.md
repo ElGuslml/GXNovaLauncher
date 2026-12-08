@@ -30,9 +30,15 @@ local_docs/114 section 2):
 - Mods > Import's Instruments tick for GH Metallica: the 42 guitars and basses James, Kirk and Rob play in its songs
   and four of its profiles' own (`kGhmParts`, `kGhmPresets`, made by `121_ghm_instruments/build_ghm_instruments.py`):
   174 parts WoR lacks (a part WoR has by its id stays WoR's), each look's guitar and bass by its character
-  (`WtLookInstruments`). The presets keep their parts only: GH Metallica's fretboard inlays (cap) and hardware colours
-  (chosen_materials) are left out. `WtTemplates`: 97631405 (GH5's 14 parameters, then Gh5SkinToWor's rule), 295D9C09
+  (`WtLookInstruments`). The presets carry GH Metallica's hardware colours (`colors=`, its chosen_materials) and
+  fretboard inlays (`cap=`, its create-a-part layers, the images by WoR's names); the 18 images WoR lacks go into the
+  pack (`kGhmImages`): 16 of GH Metallica's layer `.img` as they are, 2 base textures made `.img` from their part's
+  `.tex` (`gh::TexEntryToImg`, checked on 379 of WoR's 407 pairs). `WtTemplates`: 97631405 (GH5's 14 parameters, then Gh5SkinToWor's rule), 295D9C09
   and 9893D156 (one parameter). A preset is whole when every part of the game's table it names came out.
+- GH Metallica's songs' band (`kGhmSongs`, 39 songs: 37 of Metallica's, Death Magnetic's among them, by WoR's lists; Lemmy
+  in Ace of Spades, King Diamond in Evil), with WoR's title and artist keys, and each member's instrument in the song
+  (`guitarist_instrument`, `bassist_instrument`, `vocalist_instrument`: James sings with his guitar). Mods > Characters
+  shows "Band in their songs" for GH Metallica (`imported_band_look_ghm`: off, normal, young, zombie).
 - Lars Ulrich's own kit, with the characters (`WtKit`, `kGhmKit`): his `lars_drumkit` without the sticks' records
   (`gh::WtSkinWithoutRecords`), a hidden `CAS_Drums` part, and each Lars look's drummer skeleton with the kit's bones
   from GH Metallica's own (`gh::TakeKitBones`, `kit=` / `kit_skeleton=`).
