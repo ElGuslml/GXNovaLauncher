@@ -63,7 +63,8 @@ first, then each game moves its submodule to it and is checked (recomp-tools' `T
 
 ## Contributing
 
-- Pull requests target `ghmetal`, the branch the games' submodules follow.
+- Pull requests target `main`. Since 3.45.0 one launcher builds with either ReXGlue SDK (the old `recomp` line and 0.13),
+  so every game follows `main`; `ghmetal` (3.44.0) is kept until every game has moved past it.
 - A pull request adds its `CHANGELOG.md` entry under `## Unreleased` and leaves `launcher_version.h` as it is: the
   version is given at merge, in the order merged.
 - A row only some games can use is behind a flag in `game_types.h` (off where a game does not set it); every new

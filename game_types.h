@@ -185,11 +185,12 @@ enum class DlcForeign {
   kUnused,       // it passes it by (GH Metallica reads only Death Magnetic's adl1.pak)
   kDamaged,      // it reports the package damaged at start (GH Warriors of Rock)
   kDisablesAll,  // it reports a damaged package and turns off every DLC (Guitar Hero 5)
+  kSongsFail,    // it lists the package's songs, which do not play, and some close it (The Beatles: Rock Band)
 };
 
 // Which installed packages the game reads (game.h's kDlcRule; the DLC page, dlc.cpp). One it does not read is turned
-// off, moved out of the game's content folder, until the player turns it on. With neither `files` nor
-// `manifest_prefix`, every package is read: no check.
+// off, moved out of the game's content folder, until the player turns it on. With none of `files`, `manifest_prefix`
+// and `song_origin`, every package is read: no check.
 struct DlcRule {
   // The package holds one of these files at its root, in lower case (GH Metallica: "adl1.pak.xen").
   std::span<const char* const> files;
@@ -200,6 +201,10 @@ struct DlcRule {
   const char* manifest_prefix = nullptr;
   size_t name_length = 128;
   std::span<const uint32_t> known_names;
+  // Harmonix's song packages (launcher 3.43): the package's songs\songs.dta gives a song this game_origin, in lower
+  // case (The Beatles: Rock Band's "beatles"; the other Rock Bands' songs say rb1, rb2, rb3, ugc or nothing). The
+  // header's title ID cannot tell: the community's packages for a game carry its title ID or another one.
+  const char* song_origin = nullptr;
   DlcForeign foreign = DlcForeign::kUnused;
 };
 
@@ -330,6 +335,10 @@ inline constexpr bool kCharacterImport = false;
 // The looks the game takes switched on at once (its cap; GHWoRRecomp's local_docs/112). Mods > Characters counts the
 // looks on in the packs that are on against it, and says past it how many the game leaves out. 0: no count.
 inline constexpr int kCharacterImportMaxLooks = 0;
+
+// The "In a song" rows' open note on Guitar Hero III's layout (kHasGh3PadLayout, launcher 3.44): a Guitar Hero game's
+// bass plays it. False: no row, for a game without open notes (Rock Band's), and the SDK's binding of it stays as it is.
+inline constexpr bool kHasOpenNote = true;
 }  // namespace defaults
 using namespace defaults;
 

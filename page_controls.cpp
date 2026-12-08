@@ -303,6 +303,8 @@ constexpr const char* kSongActionNames[kSongActions] = {"green", "red",    "yell
                                                         "orange", "open", "star",   "whammy"};
 constexpr int kInputLeftStick = 34;
 constexpr int kInputRightStick = 35;
+constexpr int kSongOpen = 5;
+constexpr int kSongStar = 6;
 constexpr int kSongWhammy = 7;
 // Each control's two chips (an input's token each, "" for none); Guitar Hero III's own, the SDK's defaults.
 using SongTokens = std::array<std::array<std::string, 2>, kSongActions>;
@@ -838,12 +840,33 @@ void App::AssignSong(const std::string& token) {
   pad_release_wait_ = true;
 }
 
+// Texts of the game's own about Guitar Hero III's layout (launcher 3.44), which only some games' GameTexts declare: a game
+// whose controller code is not Guitar Hero III's says so in its own words (Rock Band's joypad guitar, its Overdrive's
+// name). Null where its game.h has none: the launcher's own (texts.cpp).
+template <typename T>
+const char* OwnGh3LayoutTip(const T& own) {
+  if constexpr (requires { own.gh3_layout_tip; }) return own.gh3_layout_tip;
+  return nullptr;
+}
+template <typename T>
+const char* OwnGh3KeyboardTip(const T& own) {
+  if constexpr (requires { own.gh3_keyboard_tip; }) return own.gh3_keyboard_tip;
+  return nullptr;
+}
+template <typename T>
+const char* OwnSongStar(const T& own) {
+  if constexpr (requires { own.song_star; }) return own.song_star;
+  return nullptr;
+}
+
 float App::SongRows(ImVec2 origin, float width, SDL_JoystickID id, SDL_GamepadType type) {
   const std::string key = PadKey(id);
   SongTokens tokens = SongTokensOf(settings_.o.song_binds, key);
   float y = origin.y;
   constexpr float kSlot = 128.0f;
+  const char* own_star = OwnSongStar(game::GameTextsFor(language_));
   for (int a = 0; a < kSongActions; ++a) {
+    if (a == kSongOpen && !game::kHasOpenNote) continue;  // a game without open notes
     ImRect r(ImVec2(origin.x, y), ImVec2(origin.x + width, y + Px(kMappingRow)));
     ImRect slots[2];
     slots[1] = MappingChipRect(r, kSlot);
@@ -855,7 +878,8 @@ float App::SongRows(ImVec2 origin, float width, SDL_JoystickID id, SDL_GamepadTy
       focused = focused || RowFocused(ImGui::GetID("##song"));
       ImGui::PopID();
     }
-    MappingRow(r, kSongColors[a] ? Hex(kSongColors[a]) : 0, t_.song_actions[a], slots[0].Min.x - Px(16.0f),
+    const char* name = a == kSongStar && own_star ? own_star : t_.song_actions[a];
+    MappingRow(r, kSongColors[a] ? Hex(kSongColors[a]) : 0, name, slots[0].Min.x - Px(16.0f),
                song_listen_ == a, focused);
     std::array<ImGuiID, 2> chips{};
     for (int slot = 0; slot < 2; ++slot) {
@@ -1524,7 +1548,10 @@ void App::ControlsPage(const ImRect& rect) {
       if (game::kHasDrums && drums) tips.push_back(t_.help_tip_drum_kit);
       const bool gh3 = game::kHasGh3PadLayout && !guitar && !drums &&
                        Gh3StyleOf(settings_.o.guitar_layouts, PadKey(pad->id), settings_.o.gh3_pad);
-      if (game::kHasGh3PadLayout && !guitar && !drums) tips.push_back(t_.help_tip_gh3_layout);
+      if (game::kHasGh3PadLayout && !guitar && !drums) {
+        const char* own = OwnGh3LayoutTip(game::GameTextsFor(language_));
+        tips.push_back(own ? own : t_.help_tip_gh3_layout);
+      }
       if (*game::kKeyboardTapTarget && !guitar && !drums && !gh3) tips.push_back(t_.help_tip_gamepad_tap);
       if (game::kHasWhammy && !drums && !gh3) {
         tips.push_back(t_.help_tip_whammy);
@@ -1540,9 +1567,12 @@ void App::ControlsPage(const ImRect& rect) {
       // Its play style (launcher 3.33, game::kHasGh3PadLayout): what each does; the strum switch only as a guitar.
       const bool keyboard_guitar = !KeyboardDrums(settings_.o) && !(game::kHasMicrophones && Sings(kKeyboardKey));
       const bool keyboard_gh3 = game::kHasGh3PadLayout && keyboard_guitar && settings_.o.gh3_keyboard;
-      if (game::kHasGh3PadLayout && keyboard_guitar) tips.push_back(t_.help_tip_gh3_keyboard);
-      // The game's own switch (game.h, kKeyboardTapTarget): what it does.
+      // The game's own texts (game.cpp): its play style's tip, its switch's (kKeyboardTapTarget).
       const game::GameTexts& own = game::GameTextsFor(language_);
+      if (game::kHasGh3PadLayout && keyboard_guitar) {
+        const char* own_tip = OwnGh3KeyboardTip(own);
+        tips.push_back(own_tip ? own_tip : t_.help_tip_gh3_keyboard);
+      }
       if (*game::kKeyboardTapTarget && own.keyboard_tap_hint && !keyboard_gh3) tips.push_back(own.keyboard_tap_hint);
       tips.push_back(t_.help_tip_escape);
       tips.push_back(t_.help_tip_clear);

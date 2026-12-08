@@ -227,6 +227,54 @@ itself still to come):
   languages, `dlc_covered_by_import`). A package that shares only some songs stays on: the game resolves the imported
   folders first (GHWoRRecomp's `Downloads_EnumContent` patch).
 
+## 3.45.1
+
+The Controls page reads Xbox One guitars' tilt through GameInput with the ReXGlue SDK 0.13 too (2026-12-07): that SDK
+keeps GameInput's reader in `src/hid/sdl3` (its feat/sdk-0.13 changes 110 and 114), where `RecompLauncher.cmake` now
+looks first, before the older SDKs' `src/input/sdl`. Without either the page reads those guitars as SDL gives them, as
+before.
+
+## 3.45.0
+
+Builds with the ReXGlue SDK 0.13 too (2026-12-07, The Beatles: Rock Band's move to it): that SDK builds Dear ImGui into
+its rexbase library and SDL3 as a DLL, with no `imgui` target, so `RecompLauncher.cmake` compiles ImGui's sources itself
+when the SDK has no such target, and links SDL3's DLL (beside the game's executable already). Nothing else changes:
+the launcher still writes the settings' names before SDK 0.13, which that SDK reads as aliases (its feat/sdk-0.13
+change 141), so one launcher serves the games on either SDK.
+
+## 3.44.0
+
+Guitar Hero III's layout in a game whose own controller code plays it (2026-12-06, The Beatles: Rock Band and Rock
+Band 2: Harmonix's joypad guitar, frets on LT, LB, RB, RT and A, a fret pressed strums, Overdrive on Back; their
+`src/controller_layout.cpp`):
+- `game::kHasOpenNote` (game_types.h's defaults, true): false hides the "In a song" rows' open note, for a game without
+  open notes. The SDK's binding of it is left as it is.
+- Three optional texts of the game's own (`GameTexts`, game.cpp), read only where the game's game.h declares them
+  (`requires`): `gh3_layout_tip` and `gh3_keyboard_tip`, the help's tips for a controller's and the keyboard's Play
+  style (the launcher's say "Guitar Hero III's own controller code" and name the open note), and `song_star`, the
+  "In a song" row of Star Power (Rock Band's Overdrive, Beatlemania).
+A game that declares none of them is as before: no change needed.
+
+## 3.43.0
+
+Song packages told apart by their songs (2026-12-04, The Beatles: Rock Band: testers whose DLC folder also held the
+other Rock Bands' packages got their songs in the game's list, which did not play, and the game can close at its start
+with the first Rock Band's):
+- `DlcRule::song_origin` (game_types.h): the game reads a package whose `songs\songs.dta` gives a song this
+  `game_origin` (`"beatles"`); the others are turned off as any package the rule leaves out, and the player can turn
+  them on. The DLC folder's scan reads that file of each package (`ReadPackageInfo`, along its blocks: a few KB, at
+  most 16 MB), the extracted packages' check (kInstall) its copy on disk. The header's title ID cannot tell: the
+  community's packages for one game carry its title ID or another one (the dashboard's FFFE07D1).
+- `DlcForeign::kSongsFail`: the page's note for them, "its songs are in the song list but do not play, and some close
+  the game" (`dlc_foreign_songs`, in the five languages).
+- The DLC page names the group of the game's own title ID after the game (`game::kName`), not after its packages'
+  headers: The Beatles: Rock Band's community packages say "Rock Band 3" there, and its group looked like Rock Band 3's
+  packages turned on. Every game: its own group shows its name (its official packages spelled it in several ways).
+- With `song_origin`, a package whose songs the game reads is in the game's own group whatever its header's title ID:
+  The Beatles: Rock Band's community packages carry 454108B1 or the dashboard's FFFE07D1 ("Rock Band 0", a group of
+  its own before).
+A game without `song_origin` (every other game) reads the packages as before: no change needed.
+
 ## 3.42.0
 
 The Mods tab's **Characters** section (2026-11-30, GH Warriors of Rock: characters of the player's other Guitar Hero

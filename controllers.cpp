@@ -24,7 +24,11 @@
 
 #if defined(LAUNCHER_HAS_GAMEINPUT)
 #include "gameinput_instruments.h"
+#if defined(LAUNCHER_GAMEINPUT_IN_HID)
+namespace gameinput = rex::hid::sdl3::gameinput;  // SDK 0.13's place
+#else
 namespace gameinput = rex::input::sdl::gameinput;
+#endif
 #endif
 
 namespace launcher {

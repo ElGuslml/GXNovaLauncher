@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <utility>
 
 #include "game.h"
@@ -49,6 +51,8 @@ constexpr uint32_t kDirectoryEntryBytes = 0x40;
 // A folder is searched this deep, and this many entries at most (a drive chosen by mistake).
 constexpr int kMaxDepth = 6;
 constexpr int kMaxEntries = 20000;
+// songs\songs.dta read for game::DlcRule::song_origin: at most this much (a pack of a thousand songs has about 2 MB).
+constexpr size_t kMaxSongsDtaBytes = size_t(16) << 20;
 
 uint32_t ReadU32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
 
@@ -120,6 +124,7 @@ struct PackageInfo {
   std::wstring game_name;       // the name the game gets: the header's English one as is (the SDK's), else the file's
   std::vector<std::wstring> root_files;    // the files at its root, in lower case
   std::vector<std::wstring> root_folders;  // the folders at its root, in lower case (launcher 3.40)
+  std::string songs_dta;  // songs\songs.dta's text, read only for game::DlcRule::song_origin (launcher 3.43)
 };
 
 // An STFS block's offset in the package: the hash tables before it skipped (the SDK's BlockToOffsetSTFS).
@@ -148,6 +153,69 @@ uint32_t NextBlock(std::ifstream& file, uint32_t header_size, uint32_t block, ui
   file.seekg(std::streamoff(offset));
   file.read(reinterpret_cast<char*>(info), 4);
   return file ? ReadU32(info) & 0xFFFFFF : 0xFFFFFF;
+}
+
+// A package's file, from its first block: the next ones in a row (a file marked contiguous) or along the hash tables'
+// chain; at most `max_bytes`, less if the package ends first.
+std::string ReadPackageFile(std::ifstream& file, uint32_t header_size, uint32_t tables_per_level, uint32_t block,
+                            uint32_t size, bool contiguous, size_t max_bytes) {
+  std::string data;
+  size_t remaining = std::min<size_t>(size, max_bytes);
+  std::array<char, kBlockSize> buffer{};
+  while (remaining && block != 0xFFFFFF) {
+    size_t n = std::min<size_t>(kBlockSize, remaining);
+    file.seekg(std::streamoff(BlockOffset(header_size, block, tables_per_level)));
+    if (!file.read(buffer.data(), std::streamsize(n))) {
+      break;
+    }
+    data.append(buffer.data(), n);
+    remaining -= n;
+    block = contiguous ? block + 1 : NextBlock(file, header_size, block, tables_per_level);
+  }
+  return data;
+}
+
+// A song of this DTA text gives `origin` as its game_origin: "(game_origin beatles)", the value quoted or not, in any
+// case. A key after a ';' on its line is a comment's.
+bool HasSongOrigin(std::string_view dta, std::string_view origin) {
+  constexpr std::string_view kKey = "game_origin";
+  auto space = [](char c) { return std::isspace(uint8_t(c)) != 0; };
+  for (size_t at = dta.find(kKey); at != std::string_view::npos; at = dta.find(kKey, at + 1)) {
+    size_t before = at;
+    while (before > 0 && space(dta[before - 1])) --before;
+    if (before == 0 || dta[before - 1] != '(') continue;  // a key opens its array
+    size_t line = dta.rfind('\n', at);
+    line = line == std::string_view::npos ? 0 : line + 1;
+    if (dta.substr(line, at - line).find(';') != std::string_view::npos) continue;
+    size_t p = at + kKey.size();
+    if (p >= dta.size() || !space(dta[p])) continue;  // another key (game_origins)
+    while (p < dta.size() && space(dta[p])) ++p;
+    if (p < dta.size() && (dta[p] == '\'' || dta[p] == '"')) ++p;
+    if (dta.size() - p < origin.size()) continue;
+    bool same = true;
+    for (size_t k = 0; k < origin.size() && same; ++k) {
+      same = std::tolower(uint8_t(dta[p + k])) == std::tolower(uint8_t(origin[k]));
+    }
+    size_t end = p + origin.size();
+    if (same && (end == dta.size() || dta[end] == ')' || dta[end] == '\'' || dta[end] == '"' || space(dta[end]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A file on disk (an extracted package's songs\songs.dta), at most `max_bytes`; empty if it is not there.
+std::string ReadTextFile(const std::filesystem::path& path, size_t max_bytes) {
+  std::error_code ec;
+  uintmax_t size = std::filesystem::file_size(path, ec);
+  if (ec) {
+    return {};
+  }
+  std::string data(size_t(std::min<uintmax_t>(size, max_bytes)), '\0');
+  std::ifstream in(path, std::ios::binary);
+  in.read(data.data(), std::streamsize(data.size()));
+  data.resize(size_t(in.gcount()));
+  return data;
 }
 
 // A package file's header and the names at its root (its file table, along the hash tables' chain): a few KB.
@@ -187,6 +255,16 @@ bool ReadPackageInfo(const std::filesystem::path& path, PackageInfo& out) {
   uint32_t tables_per_level = (descriptor[2] & 1) ? 1 : 2;  // read-only packages keep one copy of each table
   uint32_t table_blocks = uint32_t(descriptor[3] | descriptor[4] << 8);
   uint32_t block = uint32_t(descriptor[5] | descriptor[6] << 8 | descriptor[7] << 16);
+  // songs\songs.dta, for game::DlcRule::song_origin: the files of that name and the root's songs folder, matched by the
+  // folder's index in the file table (a file's parent) once the table is read.
+  const bool want_songs = game::kDlcRule.song_origin != nullptr;
+  struct DtaFile {
+    uint16_t parent;
+    uint32_t block, size;
+    bool contiguous;
+  };
+  std::vector<DtaFile> dta_files;
+  uint32_t songs_folder = 0xFFFF;
   std::array<uint8_t, kBlockSize> directory{};
   for (uint32_t n = 0; n < table_blocks && n < 1024 && block != 0xFFFFFF; ++n) {
     file.seekg(std::streamoff(BlockOffset(header_size, block, tables_per_level)));
@@ -199,15 +277,32 @@ bool ReadPackageInfo(const std::filesystem::path& path, PackageInfo& out) {
       uint8_t flags = entry[40];
       bool is_directory = flags & 0x80;
       uint16_t parent = uint16_t(entry[50] << 8 | entry[51]);
+      if (parent != 0xFFFF && !want_songs) {
+        continue;
+      }
+      std::wstring name;
+      for (size_t c = 0; c < size_t(flags & 0x3F); ++c) {
+        name.push_back(wchar_t(std::towlower(entry[c])));
+      }
       if (parent == 0xFFFF) {
-        std::wstring name;
-        for (size_t c = 0; c < size_t(flags & 0x3F); ++c) {
-          name.push_back(wchar_t(std::towlower(entry[c])));
+        if (is_directory && name == L"songs") {
+          songs_folder = uint32_t(n * (kBlockSize / kDirectoryEntryBytes) + i);
         }
         (is_directory ? out.root_folders : out.root_files).push_back(std::move(name));
+      } else if (!is_directory && name == L"songs.dta") {
+        dta_files.push_back({parent, uint32_t(entry[47] | entry[48] << 8 | entry[49] << 16), ReadU32(&entry[52]),
+                             (flags & 0x40) != 0});
       }
     }
     block = n + 1 < table_blocks ? NextBlock(file, header_size, block, tables_per_level) : 0xFFFFFF;
+  }
+  for (const DtaFile& dta : dta_files) {
+    if (dta.parent == songs_folder) {
+      file.clear();
+      out.songs_dta = ReadPackageFile(file, header_size, tables_per_level, dta.block, dta.size, dta.contiguous,
+                                      kMaxSongsDtaBytes);
+      break;
+    }
   }
   return true;
 }
@@ -345,7 +440,7 @@ std::vector<bool> CheckPackages(const std::vector<std::filesystem::path>& packag
                                 const std::vector<std::wstring>& names, const std::vector<bool>& on) {
   const game::DlcRule& rule = game::kDlcRule;
   std::vector<bool> result(packages.size(), true);
-  if (rule.files.empty() && !rule.manifest_prefix) {
+  if (rule.files.empty() && !rule.manifest_prefix && !rule.song_origin) {
     return result;
   }
   std::vector<Checked> checked(packages.size());
@@ -362,6 +457,10 @@ std::vector<bool> CheckPackages(const std::vector<std::filesystem::path>& packag
       if (std::filesystem::is_regular_file(c.path / WideFromUtf8(file), ec)) {
         c.fits = true;
       }
+    }
+    if (rule.song_origin &&
+        HasSongOrigin(ReadTextFile(c.path / L"songs" / L"songs.dta", kMaxSongsDtaBytes), rule.song_origin)) {
+      c.fits = true;
     }
     if (!rule.manifest_prefix) {
       continue;
@@ -418,7 +517,7 @@ std::vector<bool> CheckPackages(const std::vector<std::filesystem::path>& packag
 // package's manifest is not seen here (every official pack carries its own). root_files: lower case.
 bool FitsByNames(const std::vector<std::wstring>& root_files, const std::wstring& game_name) {
   const game::DlcRule& rule = game::kDlcRule;
-  if (rule.files.empty() && !rule.manifest_prefix) {
+  if (rule.files.empty() && !rule.manifest_prefix && !rule.song_origin) {
     return true;
   }
   auto has = [&root_files](const std::wstring& name) {
@@ -441,6 +540,15 @@ bool FitsByNames(const std::vector<std::wstring>& root_files, const std::wstring
   wchar_t hex[16];
   std::swprintf(hex, std::size(hex), L"%x", key);
   return has(own + hex + L".pak.xen");
+}
+
+// The rule for a package file of the DLC folder: its songs (game::DlcRule::song_origin), or its names.
+bool FitsPackage(const PackageInfo& info) {
+  const game::DlcRule& rule = game::kDlcRule;
+  if (rule.song_origin && HasSongOrigin(info.songs_dta, rule.song_origin)) {
+    return true;
+  }
+  return FitsByNames(info.root_files, info.game_name);
 }
 
 // A package the DLC folder's scan takes: downloadable content (type 2), or a saved game (type 1) the game reads as such
@@ -883,7 +991,7 @@ DlcLibrary ScanDlcLibrary(const std::filesystem::path& exe_dir) {
     package.title_id = info.title_id;
     package.title_name = info.title_name;
     package.bytes = it->file_size(file_ec);
-    package.fits = FitsByNames(info.root_files, info.game_name);
+    package.fits = FitsPackage(info);
     package.covered = Covered(SongPaks(info.root_files), imported);
     package.on = package.fits && !package.covered ? !settings.off.count(package.relative)
                                                   : settings.on.count(package.relative) != 0;

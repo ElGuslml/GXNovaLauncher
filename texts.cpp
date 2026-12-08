@@ -439,6 +439,8 @@ const Texts kEnglish = {
     .dlc_foreign_damaged = "Not made for this game: while it is on, the game reports it damaged when it starts.",
     .dlc_foreign_all =
         "Not made for this game: while it is on, the game reports a damaged package and turns off all your DLC.",
+    .dlc_foreign_songs = "Not made for this game: while it is on, its songs are in the song list but do not play, and "
+                         "some close the game.",
     .dlc_library_found = "%d packages, %d for this game",
     .dlc_library_unavailable = "The folder is not available: is its drive connected?",
     .dlc_change_folder = "Change folder…",
@@ -1381,6 +1383,8 @@ const Texts kGerman = {
     .dlc_foreign_damaged = "Nicht für dieses Spiel: Solange es an ist, meldet das Spiel es beim Start als beschädigt.",
     .dlc_foreign_all = "Nicht für dieses Spiel: Solange es an ist, meldet das Spiel ein beschädigtes Paket und schaltet "
                        "alle deine DLC aus.",
+    .dlc_foreign_songs = "Nicht für dieses Spiel: Solange es an ist, stehen seine Songs in der Songliste, lassen sich "
+                         "aber nicht spielen, und manche schließen das Spiel.",
     .dlc_library_found = "%d Pakete, %d für dieses Spiel",
     .dlc_library_unavailable = "Der Ordner ist nicht verfügbar: Ist sein Laufwerk angeschlossen?",
     .dlc_change_folder = "Ordner ändern…",
@@ -2323,6 +2327,8 @@ const Texts kFrench = {
         "Pas conçu pour ce jeu : tant qu'il est activé, le jeu le signale comme endommagé au démarrage.",
     .dlc_foreign_all = "Pas conçu pour ce jeu : tant qu'il est activé, le jeu signale un paquet endommagé et désactive "
                        "tous tes DLC.",
+    .dlc_foreign_songs = "Pas conçu pour ce jeu : tant qu'il est activé, ses chansons sont dans la liste mais ne se "
+                         "jouent pas, et certaines ferment le jeu.",
     .dlc_library_found = "%d paquets, dont %d pour ce jeu",
     .dlc_library_unavailable = "Le dossier n'est pas disponible : son disque est-il branché ?",
     .dlc_change_folder = "Changer de dossier…",
@@ -3264,6 +3270,8 @@ const Texts kSpanish = {
     .dlc_foreign_damaged = "No es para este juego: mientras esté encendido, el juego lo da por dañado al iniciar.",
     .dlc_foreign_all = "No es para este juego: mientras esté encendido, el juego dice que un paquete está dañado y "
                        "apaga todo tu DLC.",
+    .dlc_foreign_songs = "No es para este juego: mientras esté encendido, sus canciones salen en la lista pero no se "
+                         "pueden tocar, y algunas cierran el juego.",
     .dlc_library_found = "%d paquetes, %d para este juego",
     .dlc_library_unavailable = "La carpeta no está disponible: ¿está conectado su disco?",
     .dlc_change_folder = "Cambiar carpeta…",
@@ -4205,6 +4213,8 @@ const Texts kItalian = {
     .dlc_foreign_damaged = "Non è per questo gioco: finché è attivo, il gioco lo segnala come danneggiato all'avvio.",
     .dlc_foreign_all = "Non è per questo gioco: finché è attivo, il gioco segnala un pacchetto danneggiato e disattiva "
                        "tutti i tuoi DLC.",
+    .dlc_foreign_songs = "Non è per questo gioco: finché è attivo, i suoi brani sono nella scaletta ma non si possono "
+                         "suonare, e alcuni chiudono il gioco.",
     .dlc_library_found = "%d pacchetti, %d per questo gioco",
     .dlc_library_unavailable = "La cartella non è disponibile: il suo disco è collegato?",
     .dlc_change_folder = "Cambia cartella…",

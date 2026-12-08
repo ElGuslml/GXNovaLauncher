@@ -459,6 +459,7 @@ struct Texts {
   const char* dlc_foreign_unused;
   const char* dlc_foreign_damaged;
   const char* dlc_foreign_all;
+  const char* dlc_foreign_songs;  // launcher 3.43: DlcForeign::kSongsFail
   // Launcher 3.16: the DLC folder.
   const char* dlc_library_found;  // %d packages, %d the game reads
   const char* dlc_library_unavailable;
