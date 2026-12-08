@@ -1117,6 +1117,105 @@ std::vector<uint8_t> WtInstrumentTex(Span tex) {
   return out;
 }
 
+std::vector<uint32_t> SkinTextureKeys(Span skin) {
+  if (skin.size() < 0x90) Fail("not a skin");
+  std::vector<uint32_t> keys;
+  const uint32_t count = BE16(skin, 0x82);
+  size_t a = 0x90;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t size = W(skin, a + 0x94);
+    if (size == 0 || a + size > skin.size()) Fail("a material's size not understood");
+    const uint32_t ntex = W(skin, a + 0x88), toff = W(skin, a + 0x8C);
+    if (ntex > 64 || toff + 4 * size_t(ntex) > size) Fail("a material's textures not understood");
+    for (uint32_t t = 0; t < ntex; ++t) {
+      const uint32_t key = W(skin, a + toff + 4 * size_t(t));
+      if (key && std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
+    }
+    a += size;
+  }
+  return keys;
+}
+
+std::vector<uint32_t> TexKeys(Span tex) {
+  if (tex.size() < 16 || W(tex, 0) != 0xFACECAA7) Fail("not a texture dictionary");
+  const uint32_t count = BE16(tex, 6), table = W(tex, 8);
+  std::vector<uint32_t> keys;
+  for (uint32_t n = 0; n < count; ++n) keys.push_back(W(tex, table + size_t(n) * 40 + 4));
+  return keys;
+}
+
+std::vector<uint8_t> TexWithTexture(Span tex, Span from, uint32_t key) {
+  constexpr size_t kEntry = 40, kHeader = 0x34, kPage = 0x1000;
+  if (tex.size() < 0x1C || W(tex, 0) != 0xFACECAA7 || from.size() < 0x1C || W(from, 0) != 0xFACECAA7) {
+    Fail("not a texture dictionary");
+  }
+  if (BE16(tex, 4) != BE16(from, 4)) Fail("texture dictionaries of two versions");
+  // The texture to add: its entry, header and data (its mips inside the data).
+  const uint32_t from_count = BE16(from, 6), from_table = W(from, 8);
+  size_t source = SIZE_MAX;
+  for (uint32_t n = 0; n < from_count && source == SIZE_MAX; ++n) {
+    if (W(from, from_table + size_t(n) * kEntry + 4) == key) source = from_table + size_t(n) * kEntry;
+  }
+  if (source == SIZE_MAX) Fail("no texture " + Hex8(key) + " in the dictionary");
+  const uint32_t src_header = W(from, source + 28), src_size = W(from, source + 32), src_data = W(from, source + 36),
+                 src_mips = W(from, source + 24);
+  if (src_size == 0 || size_t(src_data) + src_size > from.size() || size_t(src_header) + kHeader > from.size()) {
+    Fail("texture " + Hex8(key) + " past its dictionary's end");
+  }
+  if (src_mips && (src_mips < src_data || src_mips >= src_data + src_size)) Fail("texture " + Hex8(key) + "'s mips outside its data");
+  // Our dictionary's entries, headers and data (from the first 4 KB page after its headers to its end).
+  const uint32_t count = BE16(tex, 6), table = W(tex, 8);
+  const size_t old_base = Align(W(tex, 12), kPage);
+  if (table + size_t(count) * kEntry > tex.size() || old_base > tex.size()) Fail("a texture dictionary's layout not understood");
+  for (uint32_t n = 0; n < count; ++n) {
+    const size_t e = table + size_t(n) * kEntry;
+    const uint32_t mips = W(tex, e + 24), data = W(tex, e + 36);
+    if (size_t(W(tex, e + 28)) + kHeader > tex.size() || data < old_base || (mips && mips < old_base)) {
+      Fail("a texture dictionary's layout not understood");
+    }
+  }
+  const uint32_t new_count = count + 1;
+  uint32_t bits = 1;
+  while ((1u << (bits - 1)) < new_count) ++bits;
+  const size_t new_table = 0x38 + (size_t(12) << bits), headers = new_table + size_t(new_count) * kEntry,
+               end = headers + size_t(new_count) * kHeader, new_base = Align(end, kPage);
+  const size_t shift = new_base > old_base ? new_base - old_base : 0;
+  const size_t base = old_base + shift;
+  Bytes out(base, 0);
+  PutBE32(out, 0, 0xFACECAA7);
+  out[4] = tex[4];
+  out[5] = tex[5];
+  out[6] = uint8_t(new_count >> 8);
+  out[7] = uint8_t(new_count);
+  PutBE32(out, 8, uint32_t(new_table));
+  PutBE32(out, 12, uint32_t(end));
+  PutBE32(out, 16, 0xFFFFFFFF);
+  PutBE32(out, 20, bits);
+  PutBE32(out, 24, 0x1C);
+  std::fill(out.begin() + 0x1C, out.begin() + new_table, uint8_t(0xEF));
+  for (uint32_t n = 0; n < count; ++n) {
+    const size_t e = table + size_t(n) * kEntry, o = new_table + size_t(n) * kEntry;
+    std::memcpy(out.data() + o, tex.data() + e, kEntry);
+    std::memcpy(out.data() + headers + size_t(n) * kHeader, tex.data() + W(tex, e + 28), kHeader);
+    PutBE32(out, o + 28, uint32_t(headers + size_t(n) * kHeader));
+    if (const uint32_t mips = W(tex, e + 24)) PutBE32(out, o + 24, uint32_t(mips + shift));
+    PutBE32(out, o + 36, uint32_t(W(tex, e + 36) + shift));
+  }
+  out.insert(out.end(), tex.begin() + old_base, tex.end());
+  // The added texture on the next page.
+  const size_t at = Align(out.size(), kPage);
+  out.resize(at, 0);
+  out.insert(out.end(), from.begin() + src_data, from.begin() + src_data + src_size);
+  out.resize(Align(out.size(), kPage), 0);
+  const size_t o = new_table + size_t(count) * kEntry;
+  std::memcpy(out.data() + o, from.data() + source, kEntry);
+  std::memcpy(out.data() + headers + size_t(count) * kHeader, from.data() + src_header, kHeader);
+  PutBE32(out, o + 28, uint32_t(headers + size_t(count) * kHeader));
+  if (src_mips) PutBE32(out, o + 24, uint32_t(at + (src_mips - src_data)));
+  PutBE32(out, o + 36, uint32_t(at));
+  return out;
+}
+
 std::vector<uint8_t> Gh5MaterialToWor(Span material) { return ConvertMaterial(material); }
 
 const std::map<uint32_t, uint32_t>& WtCharacterTemplates() {

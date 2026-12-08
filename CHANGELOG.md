@@ -4,6 +4,15 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+Imported characters' shared textures (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's crash at the main menu):
+- A look's skin may name textures its own .tex lacks: its game's shared ones (`DATA/COMPRESSED/PAK/global_model_tex`,
+  `ZONES/global`). GH Smash Hits' Mario Greendale and GH Metallica's Zach Harmon (both looks) wear their game's
+  create-a-rocker male skin, whose normal map DC8B816A WoR does not keep loaded: WoR left it null and its light-volume
+  pass read it (the game crashed at the main menu with Mario in the band). Each look's .tex now gets every texture its
+  materials name that neither it nor WoR's resident dictionaries (`compressed\PAK\global_model_tex`, `ZONES\global`)
+  hold, copied from its game's shared ones (`gh::TexWithTexture`); one found nowhere is written to the log. GH III's,
+  GH Van Halen's, GH5's and Band Hero's looks need none; GH Smash Hits and GH Metallica are imported again.
+
 Imported characters' hair and clothes physics (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/93 section 9):
 - A group of cloth particles with no pin of its own was pinned where it lay, rigid on its vertex's body bone: GH Van
   Halen David Lee Roth's sash (look 2) was held at knee height on the pelvis, James Hetfield's hair ends (GH Metallica,

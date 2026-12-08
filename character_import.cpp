@@ -371,6 +371,117 @@ class PackWriter {
   std::unique_ptr<gh::ArchiveWriter> archive_;
 };
 
+// --- the textures a look's materials name ------------------------------------------------------------------------------
+
+// A look's skin may name textures its own .tex does not hold: its game's shared ones, which that game keeps loaded
+// (DATA/COMPRESSED/PAK/global_model_tex, ZONES/global). GH Smash Hits' Mario Greendale wears its create-a-rocker male
+// skin, whose normal map DC8B816A is in Smash Hits' global_model_tex but not in WoR's: WoR left that texture null and
+// its light-volume pass read it, a crash at the main menu whenever he was in the band (GHWoRRecomp, 2026-12-08). Each
+// look's .tex gets the textures neither it nor WoR's own resident dictionaries hold, from its game's shared ones; a
+// texture found in none of them is noted (the launcher's log).
+constexpr const char* kSharedTexturePaks[] = {"DATA/COMPRESSED/PAK/global_model_tex", "DATA/COMPRESSED/ZONES/global"};
+
+std::string Hex8(uint32_t v) {
+  char s[16];
+  std::snprintf(s, sizeof s, "%08X", v);
+  return s;
+}
+
+// A pak's .tex files, unwrapped: its own files, or its .pab's when it has one (the World Tour-era games' ZONES/global).
+std::vector<std::vector<uint8_t>> PakTextures(std::span<const uint8_t> pak, const std::vector<uint8_t>* pab) {
+  std::vector<std::vector<uint8_t>> out;
+  const uint32_t kTex = gh::Key(".tex");
+  if (pab) {
+    for (const ghqb::Entry& e : ghqb::ReadSplitPak(pak, *pab)) {
+      if (e.kind == kTex) out.push_back(gh::Unwrap(e.data));
+    }
+  } else {
+    for (const gh::PakEntry& e : gh::PakEntries(pak)) {
+      if (e.kind == kTex) out.push_back(gh::Unwrap(pak.subspan(e.at, e.size)));
+    }
+  }
+  return out;
+}
+
+std::optional<std::vector<uint8_t>> ReadWhole(const std::filesystem::path& path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) return std::nullopt;
+  return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+class SharedTextures {
+ public:
+  // `wor_archives`: WoR's pak\archive (its resident dictionaries in ..\..\compressed).
+  SharedTextures(const SourceFiles& files, const std::filesystem::path& wor_archives, ImportResult& result) {
+    const std::filesystem::path compressed = wor_archives.parent_path().parent_path() / "compressed";
+    for (const std::filesystem::path& pak :
+         {compressed / "PAK" / "global_model_tex.pak.xen", compressed / "ZONES" / "global.pak.xen"}) {
+      try {
+        const auto raw = ReadWhole(pak);
+        if (!raw) throw std::runtime_error("not found");
+        for (const std::vector<uint8_t>& tex : PakTextures(gh::Inflate(*raw), nullptr)) {
+          for (uint32_t key : gh::TexKeys(tex)) wor_.insert(key);
+        }
+      } catch (const std::runtime_error& e) {
+        result.notes.push_back("WoR's " + Utf8(pak) + ": " + e.what() + " (its textures counted as missing)");
+      }
+    }
+    for (const char* stem : kSharedTexturePaks) {
+      try {
+        const auto pak = files.Read(std::string(stem) + ".pak.xen");
+        if (!pak) continue;
+        const auto pab_raw = files.Read(std::string(stem) + ".pab.xen");
+        const std::vector<uint8_t> pab = pab_raw ? gh::Inflate(*pab_raw) : std::vector<uint8_t>();
+        for (std::vector<uint8_t>& tex : PakTextures(gh::Inflate(*pak), pab_raw ? &pab : nullptr)) {
+          const std::vector<uint32_t> keys = gh::TexKeys(tex);
+          for (uint32_t key : keys) where_.emplace(key, dicts_.size());
+          dicts_.push_back(std::move(tex));
+        }
+      } catch (const std::runtime_error& e) {
+        result.notes.push_back(std::string(stem) + ": " + e.what() + " (its shared textures not read)");
+      }
+    }
+  }
+
+  // `tex` with the textures `skin`'s materials name that neither it nor WoR's resident dictionaries hold, from the
+  // game's shared ones; each one added, not added or found nowhere noted under `look`.
+  std::vector<uint8_t> Complete(const std::string& look, std::span<const uint8_t> skin,
+                                std::vector<uint8_t> tex, ImportResult& result) const {
+    std::string added, failed, missing;
+    try {
+      const std::vector<uint32_t> own = gh::TexKeys(tex);
+      for (uint32_t key : gh::SkinTextureKeys(skin)) {
+        if (std::find(own.begin(), own.end(), key) != own.end() || wor_.count(key)) continue;
+        auto it = where_.find(key);
+        if (it == where_.end()) {
+          missing += (missing.empty() ? "" : ", ") + Hex8(key);
+          continue;
+        }
+        try {
+          tex = gh::TexWithTexture(tex, dicts_[it->second], key);
+          added += (added.empty() ? "" : ", ") + Hex8(key);
+        } catch (const std::runtime_error& e) {
+          failed += (failed.empty() ? "" : ", ") + Hex8(key) + " (" + e.what() + ")";
+        }
+      }
+    } catch (const std::runtime_error& e) {
+      result.notes.push_back(look + ": its materials' textures not checked: " + e.what());
+    }
+    if (!added.empty()) result.notes.push_back(look + ": its game's shared textures added to its .tex: " + added);
+    if (!failed.empty()) result.notes.push_back(look + ": its game's shared textures not added: " + failed);
+    if (!missing.empty()) {
+      result.notes.push_back(look + ": textures its materials name found in neither its .tex, WoR's nor its game's "
+                                    "shared ones (drawn without them): " + missing);
+    }
+    return tex;
+  }
+
+ private:
+  std::set<uint32_t> wor_;                      // WoR's resident textures
+  std::vector<std::vector<uint8_t>> dicts_;     // the game's shared dictionaries
+  std::unordered_map<uint32_t, size_t> where_;  // a texture -> the first of them that holds it
+};
+
 ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wor_archives,
                        const std::filesystem::path& out_dir, const ImportTexts& texts,
                        const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
@@ -391,6 +502,7 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
     }
   }
   const WorRefs refs(wor_archives);
+  const SharedTextures shared(files, wor_archives, result);
   const std::vector<Job> jobs = Gh3Jobs(files);
   if (jobs.empty()) throw Failure("no GH III character found in " + files.Describe());
   PackWriter pack(out_dir, "gh3");
@@ -433,7 +545,7 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
     }
     const std::string mesh = "models\\GH3\\" + job.who + "\\" + base;
     pack.archive().Add(mesh + ".skin", wor_skin);
-    pack.archive().Add(mesh + ".tex", tex);
+    pack.archive().Add(mesh + ".tex", shared.Complete("GH3_" + base, wor_skin, std::move(tex), result));
     const auto key = std::make_pair(job.who, job.outfit);
     if (!skeletons_done.count(key)) {
       const Skeletons sk = BuildSkeletons(refs, like, gskel);
@@ -1304,6 +1416,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
   const auto parts = PakFiles(files, kWtParts);
   const auto skeletons = PakFiles(files, kWtSkeletons);
   const WorRefs refs(wor_archives);
+  const SharedTextures shared(files, wor_archives, result);
   PackWriter pack(out_dir, game.id);
   pack.defs = std::string("# ") + game.title + "'s characters, imported by the launcher from " + files.Describe() +
               "\n\n";
@@ -1388,7 +1501,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       const std::string rocker = "skeletons\\" + prefix + "_Rocker_" + base,
                         drum = "skeletons\\" + prefix + "_Drummer_" + base;
       pack.archive().Add(mesh + ".skin", wor_skin);
-      pack.archive().Add(mesh + ".tex", tex->second);
+      pack.archive().Add(mesh + ".tex", shared.Complete(prefix + "_" + base, wor_skin, tex->second, result));
       pack.archive().Add(rocker + ".ske", built.guitar);
       pack.archive().Add(drum + ".ske", built.drummer);
       if (!hair.clt.empty()) pack.archive().Add(mesh + ".clt", hair.clt);
@@ -1787,6 +1900,7 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
     return it != names.end() ? it->second : otherwise;
   };
   const WorRefs refs(wor_archives);
+  const SharedTextures shared(files, wor_archives, result);
   PackWriter pack(out_dir, id);
   pack.defs = "# " + title + "'s characters, imported by the launcher from " + files.Describe() + "\n\n";
   std::map<std::string, int> looks_of;  // a celebrity's looks so far: Outfit N
@@ -1858,7 +1972,7 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
       const std::string rocker = "skeletons\\" + prefix + "_Rocker_" + base,
                         drum_path = "skeletons\\" + prefix + "_Drummer_" + base;
       pack.archive().Add(mesh + ".skin", wor_skin);
-      pack.archive().Add(mesh + ".tex", *tex);
+      pack.archive().Add(mesh + ".tex", shared.Complete(prefix + "_" + base, wor_skin, *tex, result));
       pack.archive().Add(rocker + ".ske", guitar_ske);
       pack.archive().Add(drum_path + ".ske", drummer);
       if (!hair.clt.empty()) pack.archive().Add(mesh + ".clt", hair.clt);

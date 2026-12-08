@@ -83,6 +83,20 @@ std::vector<uint8_t> TexEntryToImg(std::span<const uint8_t> tex, uint32_t key);
 // diffuse) read with its alpha a constant 1 (the fetch constant's swizzle 0x60A -> 0xA0A, as all 631 of WoR's), since
 // WoR's instrument shaders use that alpha and GH Van Halen's 1-bit alpha is mostly 0 (a black guitar otherwise).
 std::vector<uint8_t> WtInstrumentTex(std::span<const uint8_t> tex);
+// The texture keys a WoR-layout .skin's materials name (Gh5SkinToWor's output: the materials from 0x90, their count
+// at 0x82, each its size at +0x94 and its textures' keys at +0x8C, their count at +0x88), each once, in the
+// materials' order; 0 left out.
+std::vector<uint32_t> SkinTextureKeys(std::span<const uint8_t> skin);
+// The texture keys of a .tex dictionary, in its table's order.
+std::vector<uint32_t> TexKeys(std::span<const uint8_t> tex);
+// `tex` with the texture `key` of the dictionary `from` (the same version) added after its own, the dictionary laid
+// out again as the games lay theirs: the header (FACECAA7, version, count, the table's offset, the headers' end,
+// FFFFFFFF, the runtime hash's size in bits for that count, 0x1C), that hash (0x1C + 12 << bits bytes of 0xEF), the
+// 40-byte entries (+24 the mips' offset, +28 the texture header's, +32 the data's size, +36 its offset), the 0x34-byte
+// texture headers, the data from the next 4 KB page (moved down by whole pages when the headers grew past their first
+// page, each entry's offsets with it), the added texture's data (its mips inside it) on the next page after, the file
+// padded to a page. Throws when the texture is not there or its mips are outside its data.
+std::vector<uint8_t> TexWithTexture(std::span<const uint8_t> tex, std::span<const uint8_t> from, uint32_t key);
 // The World Tour-era character templates (the prototype's ghm_to_wor.PARAMS: SkinShader, HairShader, the eyes' ...;
 // not the instrument templates WtInstrumentToGh5 also maps) and how many float4 parameters WoR's version of each has.
 // The venues' converter (venue_wt_models.cpp) tells a character's material from a venue's by these, and re-lays a
