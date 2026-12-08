@@ -60,6 +60,8 @@ constexpr uint32_t kControlLeg = 0x067184E3;    // Control_Leg
 constexpr double kSpacing = 0.025, kPinWithin = 0.03, kBlendReach = 0.10, kBlendFloor = 0.1, kRadius = 0.012;
 constexpr double kGravity = -6.0, kClothPin = 0.4;
 constexpr double kDepth = 1.2, kSide = 0.10, kOver = 0.01, kUnder = 0.03, kReach = 0.05;
+// Clothes: a particle gets a wall only within this of a body vertex of the bones its chain hangs from.
+constexpr double kWallReach = 0.08;
 const char* const kTorso[] = {"Bone_Chest",         "Bone_Collar_L", "Bone_Collar_R", "Bone_Neck",
                               "Bone_Stomach_Upper", "Bone_Bicep_L",  "Bone_Bicep_R"};
 const char* const kCollisionBones[] = {"Bone_Head",     "Bone_Neck",    "Bone_Chest",  "Bone_Collar_R",
@@ -255,7 +257,7 @@ bool WritePiece(Bytes& out, std::string& report, const PieceKind& kind, const st
                 const std::vector<double>& key, const std::vector<double>& blend, std::vector<size_t> chosen,
                 std::vector<bool> pinned, const std::vector<Mat4>& worlds,
                 const std::vector<std::pair<int, std::vector<V3>>>& sets, const std::vector<SkinMesh>& meshes,
-                bool surface) {
+                bool surface, const std::set<int>* wall_bones, const std::unordered_map<int, int>& leg_side) {
   const size_t k = chosen.size();
   std::vector<V3> Q(k);
   for (size_t i = 0; i < k; ++i) Q[i] = verts[chosen[i]].pos;
@@ -272,37 +274,87 @@ bool WritePiece(Bytes& out, std::string& report, const PieceKind& kind, const st
       if (!(pinned[i] && pinned[j])) edges.insert({std::min(i, j), std::max(i, j)});
     }
   }
+  // Every group joined by edges reaches a pin: a group without one is joined by an edge to the nearest particle
+  // outside it (the closest pair, then the lower indices) until every group holds a pin. A pin made where such a
+  // group lay held a sash at knee height on the pelvis and hair ends on the back. Only when no particle is pinned at
+  // all is one pinned, the lowest key. A join never crosses the legs (its two particles' nearest body vertices on
+  // opposite thighs or knees: a coat tore at a kick); a group with no other join is pinned where it lies, its lowest
+  // key, as before.
+  if (k > 0 && std::none_of(pinned.begin(), pinned.end(), [](bool b) { return b; })) {
+    size_t best = 0;
+    for (size_t x = 1; x < k; ++x) {
+      if (key[chosen[x]] < key[chosen[best]]) best = x;
+    }
+    pinned[best] = true;
+  }
+  std::vector<int> side(k, 0);
+  for (size_t i = 0; i < k; ++i) {
+    int owner = -1;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (const auto& [bone, list] : sets) {
+      for (const V3& b : list) {
+        const double d = Sq(b - Q[i]);
+        if (d < nearest) {
+          nearest = d;
+          owner = bone;
+        }
+      }
+    }
+    const auto it = leg_side.find(owner);
+    if (it != leg_side.end()) side[i] = it->second;
+  }
+  std::vector<size_t> group(k);
+  std::iota(group.begin(), group.end(), size_t(0));
+  auto find = [&](size_t x) {
+    while (group[x] != x) {
+      group[x] = group[group[x]];
+      x = group[x];
+    }
+    return x;
+  };
+  for (const auto& [a, b] : edges) group[find(a)] = find(b);
+  for (;;) {
+    std::set<size_t> held;
+    for (size_t i = 0; i < k; ++i) {
+      if (pinned[i]) held.insert(find(i));
+    }
+    size_t first = k;
+    for (size_t i = 0; i < k && first == k; ++i) {
+      if (!held.count(find(i))) first = i;
+    }
+    if (first == k) break;
+    const size_t g = find(first);
+    double best = std::numeric_limits<double>::infinity();
+    size_t ba = 0, bb = 0;
+    bool found = false;
+    for (size_t a = 0; a < k; ++a) {
+      if (find(a) != g) continue;
+      for (size_t b = 0; b < k; ++b) {
+        if (find(b) == g) continue;
+        if (side[a] && side[b] && side[a] != side[b]) continue;
+        if (!found || D[a][b] < best) {
+          best = D[a][b];
+          ba = a;
+          bb = b;
+          found = true;
+        }
+      }
+    }
+    if (!found) {
+      size_t low = first;
+      for (size_t x = first + 1; x < k; ++x) {
+        if (find(x) == g && key[chosen[x]] < key[chosen[low]]) low = x;
+      }
+      pinned[low] = true;
+      continue;
+    }
+    edges.insert({std::min(ba, bb), std::max(ba, bb)});
+    group[find(ba)] = find(bb);
+  }
   std::vector<std::vector<size_t>> adj(k);
   for (const auto& [a, b] : edges) {
     adj[a].push_back(b);
     adj[b].push_back(a);
-  }
-  // Every group joined by edges holds a pin (its lowest key's particle pinned otherwise).
-  std::vector<bool> seen(k, false);
-  for (size_t start = 0; start < k; ++start) {
-    if (seen[start]) continue;
-    std::vector<size_t> comp;
-    std::deque<size_t> dq{start};
-    seen[start] = true;
-    while (!dq.empty()) {
-      const size_t x = dq.front();
-      dq.pop_front();
-      comp.push_back(x);
-      for (size_t y : adj[x]) {
-        if (!seen[y]) {
-          seen[y] = true;
-          dq.push_back(y);
-        }
-      }
-    }
-    if (std::none_of(comp.begin(), comp.end(), [&](size_t x) { return bool(pinned[x]); })) {
-      size_t best = comp[0];
-      for (size_t x : comp) {
-        const double a = key[chosen[x]], b = key[chosen[best]];
-        if (a < b || (a == b && x < best)) best = x;
-      }
-      pinned[best] = true;
-    }
   }
   if (std::all_of(pinned.begin(), pinned.end(), [](bool b) { return b; })) return false;
   // Inverse masses: a ladder from the pins.
@@ -324,16 +376,19 @@ bool WritePiece(Bytes& out, std::string& report, const PieceKind& kind, const st
       }
     }
   }
-  // The walls: a box a free particle on the body bone of its nearest body vertex.
+  // The walls: a box a free particle on the body bone of its nearest body vertex. Clothes only on the bones their
+  // chains hang from (`wall_bones`) and within kWallReach of them: a box on a thigh took a sash along with a kick;
+  // farther particles hang free, the collision bones keep them out of the legs.
   std::vector<Box> boxes;
   std::vector<uint32_t> inbox(k, 0xFFFFFFFF);
   std::vector<std::pair<Mat4, std::vector<V3>>> local(sets.size());  // per set: the bone's inverse, its vertices in it
   std::vector<bool> made(sets.size(), false);
   for (size_t i = 0; i < k; ++i) {
     if (pinned[i]) continue;
-    size_t owner = 0;
+    size_t owner = sets.size();
     double best = std::numeric_limits<double>::infinity();
     for (size_t si = 0; si < sets.size(); ++si) {
+      if (wall_bones && !wall_bones->count(sets[si].first)) continue;
       for (const V3& b : sets[si].second) {
         const double d = Sq(b - Q[i]);
         if (d < best) {
@@ -342,6 +397,7 @@ bool WritePiece(Bytes& out, std::string& report, const PieceKind& kind, const st
         }
       }
     }
+    if (owner == sets.size() || (wall_bones && !(std::sqrt(best) <= kWallReach))) continue;
     const int bone = sets[owner].first;
     if (!made[owner]) {
       local[owner].first = worlds[bone].Inverse();
@@ -563,6 +619,13 @@ HairCloth MakeHairCloth(std::span<const uint8_t> skin, const Skeleton& s, bool c
   for (int i = 0; i < s.count; ++i) {
     if (acc[i]) chain[i] = root(i);
   }
+  // The legs' sides (a join between particles never crosses them, WritePiece).
+  std::unordered_map<int, int> leg_side;
+  for (const auto& [name, sd] : {std::pair{"Bone_Thigh_L", 1}, std::pair{"Bone_Knee_L", 1},
+                                 std::pair{"Bone_Thigh_R", 2}, std::pair{"Bone_Knee_R", 2}}) {
+    auto it = idx.find(Key(name));
+    if (it != idx.end()) leg_side.emplace(it->second, sd);
+  }
 
   const std::vector<SkinMesh> meshes = ReadMeshes(skin);
   std::vector<VertexInfo> vinfo;
@@ -735,8 +798,10 @@ HairCloth MakeHairCloth(std::span<const uint8_t> skin, const Skeleton& s, bool c
                       : key[chosen[i]] < kClothPin;
     }
     std::string report;
+    const std::set<int>* wall_bones =
+        kind.kind == Kind::kTorso ? &torso_roots : nullptr;
     if (!WritePiece(out, report, kind, verts, key, blend, chosen, pinned, worlds, sets, meshes,
-                    kind.kind == Kind::kHair)) {
+                    kind.kind == Kind::kHair, wall_bones, leg_side)) {
       reports.push_back(std::string(kind.name) + ": every particle pinned, nothing would move");
       continue;
     }

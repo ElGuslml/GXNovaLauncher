@@ -4,6 +4,17 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+Imported characters' hair and clothes physics (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/93 section 9):
+- A group of cloth particles with no pin of its own was pinned where it lay, rigid on its vertex's body bone: GH Van
+  Halen David Lee Roth's sash (look 2) was held at knee height on the pelvis, James Hetfield's hair ends (GH Metallica,
+  look 2) on his back. Such a group is now joined by an edge to the nearest particle outside it (never across the
+  legs; when there is none, pinned as before).
+- Clothes hanging from the torso get walls only on the torso's bones and within 8 cm of them: a wall on a thigh took
+  the sash along with a kick and stretched it. Farther particles hang free; the collision bones keep them out of the
+  legs.
+- `hair_cloth.cpp` follows the prototype (`hair_clt.py`) again: GH Metallica's 15 and GH Van Halen's 7 cloth files the
+  same within 9e-8; only the cloth files change (11 of GH Metallica's, 2 of GH Van Halen's), the players import again.
+
 GH Smash Hits' character, guitars and highways (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/123 step 1):
 - Mods > Import offers GH Smash Hits the Characters and Instruments ticks too. Characters: Mario Greendale, its only
   full body (CAS_Full_Body FolkSpecial), through the World Tour path as GH Metallica's looks (`kGhsh`, prefix GHSH, no
