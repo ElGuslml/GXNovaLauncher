@@ -1916,6 +1916,8 @@ const std::vector<SourceGameInfo>& SourceGames() {
        "imported_guests_bh", kGuests},
       {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand,
        "imported_venue_brightness_ghvh", "imported_kit_ghvh", kGhvhKits},
+      // Its songs only for now (GHWoRRecomp's local_docs/123): its venues and characters to come.
+      {SourceGame::kGhsh, "ghsh", "Guitar Hero: Smash Hits", 0x4156083E},
   };
   return games;
 }
@@ -1926,6 +1928,7 @@ bool HasGame(const SourceFiles& files, SourceGame game) {
       return files.Exists(kZones) && files.Exists(std::string(kPakDir) + "Axel_1.pak.xen");
     case SourceGame::kGhm:
     case SourceGame::kGhvh:
+    case SourceGame::kGhsh:
       return files.Exists(kWtParts) && files.Exists(kWtSkeletons);
     case SourceGame::kGh5:
     case SourceGame::kBh:
@@ -1970,14 +1973,15 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         result = ImportGh3(files, wor_archives, work, texts, progress, cancel);
         break;
       case SourceGame::kGhm:
-      case SourceGame::kGhvh: {
+      case SourceGame::kGhvh:
+      case SourceGame::kGhsh: {
         // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h),
-        // then its songs (song_import.h), one bar for all.
+        // then its songs (song_import.h), one bar for all. GH Smash Hits: its songs only for now.
         const int venues = what.venues ? VenueCount(game) : 0;
         const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
         const int song_count = songs ? SongCount(game) : 0;
         int looks = 0;
-        if (what.characters || what.instruments) {
+        if ((what.characters || what.instruments) && game != SourceGame::kGhsh) {
           result = ImportWt(
               game == SourceGame::kGhm ? kGhm : kGhvh, files, wor_archives, work, texts,
               [&](int done, int total) {
@@ -2014,7 +2018,7 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
           for (const std::string& n : s.notes) result.notes.push_back(n);
         }
         // Only its songs ticked: the pack stays as it is.
-        write_pack = what.characters || what.instruments || venues || highways;
+        write_pack = ((what.characters || what.instruments) && game != SourceGame::kGhsh) || venues || highways;
         break;
       }
       case SourceGame::kGh5:

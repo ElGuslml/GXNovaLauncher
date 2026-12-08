@@ -57,6 +57,7 @@ struct KeyName {
 };
 #include "song_recipes.inc"
 #include "song_recipes_ghvh.inc"
+#include "song_recipes_ghsh.inc"
 
 // --- small helpers ----------------------------------------------------------------------------------------------------
 
@@ -978,8 +979,45 @@ std::vector<Row> MarkerRows(std::vector<Row> rows, const Sections& sec, const Te
   return out;
 }
 
-// ghm_song.mid_qb.
-Bytes MidQb(const Mid& a, const std::string& key, const std::string& dlc, const std::vector<Row>& rows) {
+// ghm_song.rebuild_drum_layer (GH Smash Hits, GHWoRRecomp's local_docs/123): <song>_drums_notes' upper layer (notes
+// 73-85, the drummer's limbs) should be its lower layer (60-72, the kit's hits) + 13 at the same time, as Activision
+// and AddyMills rebuilt it; the disc's is incomplete in most songs (Beast and the Harlot: the drummer at half speed).
+// Where fewer than 90 % of the lower notes have their + 13, the upper layer is made again: each lower note's word with
+// its note + 13 (the same length and velocity), before it at the same time; other notes as they are. Null: as it is.
+ValuePtr RebuiltDrumLayer(const ValuePtr& v) {
+  if (!v || v->elems.size() < 2) return nullptr;
+  std::vector<std::pair<uint32_t, uint32_t>> pairs;
+  for (size_t i = 0; i + 1 < v->elems.size(); i += 2) pairs.emplace_back(v->elems[i]->word, v->elems[i + 1]->word);
+  auto note = [](uint32_t w) { return (w >> 16) & 0xFF; };
+  std::set<std::pair<uint32_t, uint32_t>> have;
+  for (const auto& [t, w] : pairs) have.insert({t, note(w)});
+  size_t lower = 0, covered = 0;
+  for (const auto& [t, w] : pairs) {
+    if (note(w) < 60 || note(w) > 72) continue;
+    ++lower;
+    covered += have.count({t, note(w) + 13});
+  }
+  if (!lower || double(covered) >= 0.9 * double(lower)) return nullptr;
+  std::vector<ValuePtr> elems;
+  for (const auto& [t, w] : pairs) {
+    const uint32_t n = note(w);
+    if (n >= 73 && n <= 85) continue;
+    if (n >= 60 && n <= 72) {
+      elems.push_back(WordV(t));
+      elems.push_back(WordV((w & 0xFF00FFFFu) | ((n + 13) << 16)));
+    }
+    elems.push_back(WordV(t));
+    elems.push_back(WordV(w));
+  }
+  auto out = std::make_shared<qb::Value>(*v);
+  out->elems = std::move(elems);
+  return out;
+}
+
+// ghm_song.mid_qb. rebuild_drums: the drummer's layer of _drums_notes made again where it is incomplete
+// (RebuiltDrumLayer; GH Smash Hits).
+Bytes MidQb(const Mid& a, const std::string& key, const std::string& dlc, const std::vector<Row>& rows,
+            bool rebuild_drums) {
   std::vector<OutItem> items;
   for (const char* suf : kMidItems) {
     uint8_t ty = 0;
@@ -987,6 +1025,9 @@ Bytes MidQb(const Mid& a, const std::string& key, const std::string& dlc, const 
     if (!v) {
       ty = 0x0C;
       v = ArrayV(0, {}, 0u);
+    }
+    if (rebuild_drums && std::string_view(suf) == "_drums_notes") {
+      if (ValuePtr r = RebuiltDrumLayer(v)) v = std::move(r);
     }
     items.push_back(Item(K(dlc + suf), ty, v));
   }
@@ -1081,8 +1122,12 @@ struct Cam {
   uint32_t t, length, note;
 };
 
-// ghm_song.autocut.
+// ghm_song.autocut. Notes the autocut never keeps are left out before the frames are taken: GH Smash Hits' camera
+// track has a note 110 (and 111-124) beside nearly every cut, at the same time, which sorted after the shot's note
+// won the frame and dropped the cut (GHWoRRecomp's local_docs/123). GH Metallica's and GH Van Halen's such notes never
+// share a frame with a shot, so their cuts are the same.
 std::vector<Cam> Autocut(std::vector<Cam> notes) {
+  std::erase_if(notes, [](const Cam& c) { return !AutocutKeep(c.note) && !MomentNote(c.note); });
   std::sort(notes.begin(), notes.end(), [](const Cam& a, const Cam& b) {
     return std::tie(a.t, a.length, a.note) < std::tie(b.t, b.length, b.note);
   });
@@ -1144,8 +1189,31 @@ void AppendCam(Bytes& out, const Cam& c) {
   A8(out, c.note);
 }
 
-// ghm_song.perf_file.
-Bytes PerfFile(const Mid& a, const std::string& key, const std::string& dlc) {
+// ghm_song.song_anim_structs (GH Smash Hits, GHWoRRecomp's local_docs/123): the disc song scripts'
+// car_<sex>_anim_struct_<key> as sex -> member -> field -> its word. Its members (guitar, Bass, Vocals, drum) name
+// GH5-family loop sets WoR has.
+using AnimStructs = std::map<std::string, std::map<uint32_t, std::map<uint32_t, uint32_t>>>;
+AnimStructs SongAnimStructs(const Bytes& scripts, const std::string& key) {
+  AnimStructs out;
+  const std::vector<QbItem> items = Items(scripts);
+  for (const char* sex : {"male", "female"}) {
+    for (const QbItem& it : items) {
+      if (it.key != K(std::string("car_") + sex + "_anim_struct_" + key) || it.type != 0x0A) continue;
+      const ValuePtr v = Decode(scripts, it);
+      auto& members = out[sex];
+      members.clear();
+      for (const qb::Comp& m : v ? v->comps : std::vector<qb::Comp>()) {
+        auto& fields = members[m.name];
+        for (const qb::Comp& f : m.v ? m.v->comps : std::vector<qb::Comp>()) fields[f.name] = f.v ? f.v->word : 0;
+      }
+    }
+  }
+  return out;
+}
+
+// ghm_song.perf_file. structs (SongAnimStructs; GH Smash Hits): the guitar, bass and vocals members take the song's
+// own sets (pak, anim_set and the anim fields it names; the rest stays ActorLoops'), plain and _alt alike.
+Bytes PerfFile(const Mid& a, const std::string& key, const std::string& dlc, const AnimStructs* structs) {
   const auto v = a.Words(key + "_cameras_notes");
   std::vector<Cam> notes;
   for (size_t i = 0; i + 1 < v.size(); i += 2) notes.push_back({v[i], v[i + 1] & 0xFFFF, (v[i + 1] >> 16) & 0xFF});
@@ -1165,7 +1233,26 @@ Bytes PerfFile(const Mid& a, const std::string& key, const std::string& dlc) {
     A32(out, K(std::string("car_") + sex + "_" + alt + "anim_struct_" + dlc));
     A32(out, 1);
     A32(out, kActorLoops);
-    Append(out, ActorLoops(sex));
+    Bytes rec = ActorLoops(sex);
+    if (structs) {
+      static const char* const kFields[] = {"pak", "anim_set", "finger_anims", "fret_anims", "strum_anims",
+                                            "facial_anims"};
+      static const std::pair<const char*, int> kSlots[] = {{"guitar", 0}, {"bass", 6}, {"vocals", 12}};
+      auto s = structs->find(sex);
+      for (const auto& [mem, at] : kSlots) {
+        if (s == structs->end()) break;
+        auto m = s->second.find(K(mem));
+        if (m == s->second.end()) continue;
+        auto set = m->second.find(K("anim_set"));
+        if (set == m->second.end() || !set->second) continue;
+        for (int i = 0; i < 6; ++i) {
+          auto f = m->second.find(K(kFields[i]));
+          if (f == m->second.end()) continue;
+          for (int b = 0; b < 4; ++b) rec[size_t(at + i) * 4 + b] = uint8_t(f->second >> (24 - 8 * b));
+        }
+      }
+    }
+    Append(out, rec);
   }
   return out;
 }
@@ -1877,6 +1964,7 @@ struct Shared {
   std::map<std::string, venue_wt::MicShift> shifts;
   std::map<std::string, std::vector<Entry>> paks;  // inflated GH Metallica paks of DATA/COMPRESSED/PAK, read once
   std::unordered_map<uint32_t, std::string> anim_paks, loop_names;
+  bool band_loops = true;  // the band loop sets the songs name (build_mocap_test.band_loops; not GH Smash Hits')
 
   const std::vector<Entry>& Pak(const std::string& name) {
     auto it = paks.find(name);
@@ -2168,7 +2256,7 @@ Merged MergedSongPak(Shared& sh, const Bytes& song_pak, const Bytes& anims_pak, 
     if (auto d = DrumToWor(e.data, sh.drum)) shifted[e.name] = std::move(*d);
   }
   std::vector<std::pair<Entry, Bytes>> loop_entries;
-  if (auto got = BandLoopsOf(sh, song, disc, dlc, stem)) {
+  if (auto got = sh.band_loops ? BandLoopsOf(sh, song, disc, dlc, stem) : std::nullopt) {
     replace[K("songs\\" + dlc + "_song_scripts.qb")] = got->scripts;
     for (const auto& [k, v] : got->sets) sets_out[k] = v;
     for (const Entry& pe : song) {
@@ -2251,8 +2339,10 @@ struct SongTexts {
   std::array<std::unordered_map<std::string, Texts>, 5> by_lang;  // kLangs' order: song key -> section names
 };
 
+// song_sets, rebuild_drums: GH Smash Hits' (GHWoRRecomp's local_docs/123): the .perf's anim structs from the song's
+// own loop sets, and the drummer's animation layer made again where the disc's is incomplete (RebuiltDrumLayer).
 Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std::string& dlc, const SongTexts& st,
-              const OfficialSong* fix, bool star_from_expert) {
+              const OfficialSong* fix, bool star_from_expert, bool song_sets, bool rebuild_drums) {
   const Bytes* m = FileOf(disc, K("songs\\" + key + ".mid.qb"));
   if (!m) throw Failure("the disc's songs\\" + key + ".mid.qb not found");
   const Mid a(*m);
@@ -2276,7 +2366,7 @@ Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std:
   rows = MarkerRows(std::move(rows), sec, en, tr);
   std::vector<Entry> entries;
   const uint32_t kd = K(dlc);
-  entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + ".mid.qb"), kd, MidQb(a, key, dlc, rows)));
+  entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + ".mid.qb"), kd, MidQb(a, key, dlc, rows, rebuild_drums)));
   entries.push_back(MakeEntry(kNote, K("songs/" + dlc + ".note"), kd, NoteFile(dlc, sec)));
   const auto qsf = QsFiles(rows);
   for (int l = 0; l < 5; ++l) {
@@ -2285,7 +2375,8 @@ Bytes SongPak(const std::vector<Entry>& disc, const std::string& key, const std:
   entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + "_song_scripts.qb"), K(dlc + "_song_scripts"),
                               SongScripts(*scripts, key, dlc)));
   entries.push_back(MakeEntry(kQb, K("songs\\" + dlc + ".perf.xml.qb"), kd, PerfXml(dlc)));
-  entries.push_back(MakeEntry(kPerf, K("songs/" + dlc + ".perf"), kd, PerfFile(a, key, dlc)));
+  const AnimStructs structs = song_sets ? SongAnimStructs(*scripts, key) : AnimStructs{};
+  entries.push_back(MakeEntry(kPerf, K("songs/" + dlc + ".perf"), kd, PerfFile(a, key, dlc, song_sets ? &structs : nullptr)));
   return ghqb::WritePak(entries);
 }
 
@@ -2400,12 +2491,19 @@ struct SongSource {
   bool global_clips;       // the songs' clips are the game's globals (GH Van Halen's), copied into the song scripts
   bool band_skeletons;     // GH Metallica's band skeletons (the mic chain's shift) and its permanent anims
   const OfficialTable& (*table)();
+  // GH Smash Hits' (GHWoRRecomp's local_docs/123): the .perf's anim structs from each song's own loop sets, no band
+  // loop sets, the drummer's animation layer made again where the disc's is incomplete.
+  bool song_sets = false;
+  bool band_loops = true;
+  bool rebuild_drums = false;
 };
 const SongSource kSongSources[] = {
     {SourceGame::kGhm, kGhmSongs, kGhmLoopAnimPaks, kGhmLoopNames, "imported-songs-ghm", 2108070, "gh4_1_songlist",
      false, false, true, &GhmOfficialTable},
     {SourceGame::kGhvh, kGhvhSongs, kGhvhLoopAnimPaks, kGhvhLoopNames, "imported-songs-ghvh", 2108071,
      "gh4_3_songlist", true, true, false, &GhvhOfficialTable},
+    {SourceGame::kGhsh, kGhshSongs, {}, {}, "imported-songs-ghsh", 2108072, "gh4_2_songlist", false, true, false,
+     &GhshOfficialTable, true, false, true},
 };
 const SongSource* SourceOf(SourceGame game) {
   for (const SongSource& s : kSongSources)
@@ -2598,6 +2696,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
       sh.mic_rotations = venue_wt::MicBindRotations(*gsb);
     }
   }
+  sh.band_loops = src->band_loops;
   for (const KeyName& k : src->loop_anim_paks) sh.anim_paks[k.key] = k.name;
   for (const KeyName& k : src->loop_names) sh.loop_names[k.key] = k.name;
   const SongTexts st = ReadSongTexts(files, src->songs);
@@ -2630,7 +2729,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     const OfficialSong* fix = nullptr;
     for (const auto& [d, o] : src->table())
       if (d == dlc) fix = &o;
-    Bytes song = SongPak(disc, key, dlc, st, fix, src->star_from_expert);
+    Bytes song = SongPak(disc, key, dlc, st, fix, src->star_from_expert, src->song_sets, src->rebuild_drums);
     if (src->global_clips) {
       int clips = 0;
       song = WithGlobalClips(song, dlc, sh.ghm, clips);
@@ -2740,5 +2839,6 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
 
 #include "song_official.inc"
 #include "song_official_ghvh.inc"
+#include "song_official_ghsh.inc"
 
 }  // namespace launcher

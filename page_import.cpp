@@ -38,7 +38,9 @@ struct Kind {
   bool ready;
 };
 std::vector<Kind> KindsOf(SourceGame game) {
-  std::vector<Kind> kinds = {{"characters", true}};
+  std::vector<Kind> kinds;
+  // GH Smash Hits: its songs only for now (GHWoRRecomp's local_docs/123).
+  if (game != SourceGame::kGhsh) kinds.push_back({"characters", true});
   if (game == SourceGame::kGhvh || game == SourceGame::kGhm) kinds.push_back({"instruments", true});
   if (VenueCount(game)) kinds.push_back({"venues", true});  // GH5's, Band Hero's, GH Metallica's, GH Van Halen's
   // GH Metallica's and GH Van Halen's highways, as pictures for Mods > Highway's gallery (highway_import.h); GH5's
@@ -46,7 +48,7 @@ std::vector<Kind> KindsOf(SourceGame game) {
   if (HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar) {
     kinds.push_back({"highways", true});
   }
-  if (SongCount(game)) kinds.push_back({"songs", true});  // GH Metallica's and GH Van Halen's (song_import.h)
+  if (SongCount(game)) kinds.push_back({"songs", true});  // GH Metallica's, GH Van Halen's, GH Smash Hits' (song_import.h)
   return kinds;
 }
 
@@ -74,7 +76,7 @@ bool App::ImportTicked(SourceGame game, const char* kind) {
 
 void App::StartImport(SourceGame game, const std::filesystem::path& source) {
   ImportWhat what;
-  what.characters = ImportTicked(game, "characters");
+  what.characters = game != SourceGame::kGhsh && ImportTicked(game, "characters");
   what.instruments = (game == SourceGame::kGhvh || game == SourceGame::kGhm) && ImportTicked(game, "instruments");
   what.venues = VenueCount(game) && ImportTicked(game, "venues");
   what.highways = HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar &&

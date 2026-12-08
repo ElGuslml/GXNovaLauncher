@@ -77,6 +77,9 @@ const OfficialTable& GhmOfficialTable();
 // GH Van Halen's (song_official_ghvh.inc: AddyMills's GHVH Export Pack's vocal star power, band moments and songlist
 // fields; GHWoRRecomp's local_docs/122).
 const OfficialTable& GhvhOfficialTable();
+// GH Smash Hits' (song_official_ghsh.inc: the official import's vocals, vocal star power and band moments for its 21
+// songs, AddyMills's for WoR's 26 placeholders; GHWoRRecomp's local_docs/123).
+const OfficialTable& GhshOfficialTable();
 
 struct SongImportResult {
   int songs = 0;

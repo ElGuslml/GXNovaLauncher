@@ -46,7 +46,7 @@ std::unique_ptr<SourceFiles> FolderSource(const std::filesystem::path& root);
 std::unique_ptr<SourceFiles> DiscSource(const std::filesystem::path& image);
 
 // The source games, in the order the game's menu shows them (GHWoRRecomp's src/imported_characters.cpp kGames).
-enum class SourceGame { kGh3, kGhm, kGh5, kBh, kGhvh };
+enum class SourceGame { kGh3, kGhm, kGh5, kBh, kGhvh, kGhsh };
 struct SourceGameInfo {
   SourceGame game;
   const char* id;     // the game's key in the files: cas_imported_<id>, Mods\imported-<id>

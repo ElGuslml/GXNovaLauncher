@@ -4,6 +4,21 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH Smash Hits' songs (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/123):
+- `SourceGame::kGhsh` ("Guitar Hero: Smash Hits", title 4156083E), its songs only for now: Mods > Import offers it
+  the Songs tick (no characters yet), its recomp's `assets\` found as the others'.
+- Its 48 songs WoR's disc defines (dlc401 .. dlc448) into `imported-songs-ghsh` (cdl 2108072, `gh4_2_songlist`), as
+  the Python prototype writes them (`ghm_package.py` with `GHM_SOURCE=ghsh`): its clips from the game's globals, its
+  own easy / medium / hard star power; `song_official_ghsh.inc` (`GhshOfficialTable`: the official import's vocals,
+  vocal star power and band moments for its 21 songs, AddyMills's for WoR's 26 placeholders with their durations and
+  difficulty ratings; Killer Queen's vocal star power by the rule), `song_recipes_ghsh.inc`.
+- `SongSource::song_sets`: the `.perf`'s anim structs take each song's own loop sets (`SongAnimStructs`);
+  `band_loops` off (its songs' sets are WoR's); `rebuild_drums`: the drummer's animation layer of `_drums_notes`
+  (notes 73-85 = the hits + 13) made again where under 90 % of the hits have theirs (`RebuiltDrumLayer`; 44 of 48 songs,
+  Beast and the Harlot's drummer at half speed before).
+- `Autocut` leaves out the camera notes it never keeps before taking the frames: Smash Hits' note 110 beside each cut
+  had dropped most cuts. GH Metallica's and GH Van Halen's packages are the same byte for byte.
+
 GH Van Halen's songs and Alex Van Halen's kits (GH Warriors of Rock, 2026-12-07; GHWoRRecomp's local_docs/122):
 - Mods > Import's Songs tick for GH Van Halen: the 47 songs WoR's disc defines (dlc451 .. dlc497) into
   `imported-songs-ghvh`, as GHWoRRecomp's Python prototype writes it (`ghm_package.py` with `GHM_SOURCE=ghvh`):
