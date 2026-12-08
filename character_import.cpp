@@ -515,6 +515,11 @@ constexpr WtLook kGhvhLooks[] = {
     {"david_lee_roth", "gh_rocker_male_dlr", "DLR", "David Lee Roth", 1},
     {"david_lee_roth_alt", "gh_rocker_male_dlralt", "DLR", "David Lee Roth", 2},
 };
+// GH Smash Hits' only full body (its rockers are create-a-rocker profiles; GHWoRRecomp's local_docs/123): Mario
+// Greendale, its own unlockable character (CAS_Full_Body FolkSpecial).
+constexpr WtLook kGhshLooks[] = {
+    {"m_folk_special", "gh_rocker_male_folk_special", "Mario", "Mario Greendale", 1},
+};
 // A World Tour-era game's instrument part (a guitar's or a bass's body, neck, head, pickguard, bridge, knobs or
 // pickups, each its own model rigid on Bone_Guitar_Body): its CAS array, its id, its model's path in the game's paks
 // (without the extension), its body's inclusions ("array:id,id;...") and its bridge's string properties
@@ -682,6 +687,118 @@ constexpr WtSong kGhvhSongs[] = {
 };
 constexpr const char* kGhvhInstrumentPaks[] = {"DATA/PAK/CAS/cas_guitarpak.pak.xen", "DATA/PAK/CAS/cas_guitarpak_nh.pak.xen",
                                                "DATA/PAK/CAS/cas_basspak.pak.xen", "DATA/PAK/CAS/cas_basspak_nh.pak.xen"};
+// GH Smash Hits' licensed guitars (GHWoRRecomp's local_docs/123): PRS Custom 24, PRS SC 250, Schecter Series C,
+// Ultra III and Devil Spine, every part of them (64: the rocker editor's create-a-guitar parts, alternate fretboards and
+// knobs among them) and the five factory presets of its cas_preset_guitars with their finish and inlay layers, whose
+// images WoR lacks (the finishes' trueskin images are in cas_guitarpak_finishes_0).
+// Made by GHWoRRecomp's local_docs/evidence/123_smash_hits/step1/build_sh_instruments.py --table.
+constexpr WtPart kGhshParts[] = {
+    {"CAS_Guitar_Body", "PRS_CUSTOM24_body", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_c24", "CAS_Guitar_Pickguards:None;CAS_Guitar_Pickups:PRS_CUSTOM24_pickup1,PRS_CUSTOM24_pickup2,PRS_CUSTOM24_pickup3,PRS_SC_250_pickup1,PRS_SC_250_pickup2,PRS_SC_250_pickup3;CAS_Guitar_Knobs:PRS_CUSTOM24_knobs,PRS_CUSTOM24_250_knobs;CAS_Guitar_Bridges:PRS_CUSTOM24_bridge,PRS_SC_250_bridge;CAS_Guitar_Head:PRS_CUSTOM24_Headstock,PRS_SC_250_Headstock;CAS_Guitar_Neck:PRS_CUSTOM24_Fretboard,PRS_CUSTOM24_Fretboard_Marble,PRS_CUSTOM24_Fretboard_Rosewood,PRS_CUSTOM24_Fretboard_Maple,PRS_CUSTOM24_Fretboard_Scratched,PRS_CUSTOM24_Fretboard_Miscellaneous", ""},
+    {"CAS_Guitar_Body", "PRS_SC_250_Body", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250", "CAS_Guitar_Pickguards:None;CAS_Guitar_Pickups:PRS_CUSTOM24_pickup1,PRS_CUSTOM24_pickup2,PRS_CUSTOM24_pickup3,PRS_SC_250_pickup1,PRS_SC_250_pickup2,PRS_SC_250_pickup3;CAS_Guitar_Knobs:PRS_SC_250_knobs,PRS_SC_250_C24_knobs;CAS_Guitar_Bridges:PRS_CUSTOM24_bridge,PRS_SC_250_bridge;CAS_Guitar_Head:PRS_CUSTOM24_Headstock,PRS_SC_250_Headstock;CAS_Guitar_Neck:PRS_SC_250_Fretboard,PRS_Fretboard_Marble,PRS_Fretboard_Rosewood,PRS_Fretboard_Maple,PRS_Fretboard_Scratched,PRS_Fretboard_Miscellaneous", ""},
+    {"CAS_Guitar_Body", "SCHECTER_SERIEC_Body", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc", "CAS_Guitar_Pickguards:None;CAS_Guitar_Pickups:SCHECTER_SERIEC_Pickup1,SCHECTER_SERIEC_Pickup2,SCHECTER_SERIEC_Pickup3,SCHECTER_ULTRA_III_Pickup1,SCHECTER_ULTRA_III_Pickup2,SCHECTER_ULTRA_III_Pickup3,SCHECTER_DEVIL_SPINE_Pickup1,SCHECTER_DEVIL_SPINE_Pickup2,SCHECTER_DEVIL_SPINE_Pickup3;CAS_Guitar_Knobs:SCHECTER_SERIEC_Knobs,SCHECTER_SERIEC_U3_Knobs,SCHECTER_SERIEC_DS_Knobs;CAS_Guitar_Bridges:SCHECTER_SERIEC_Bridge,SCHECTER_ULTRA_III_Bridge,SCHECTER_DEVIL_SPINE_Bridge;CAS_Guitar_Head:SCHECTER_SERIEC_Headstock,SCHECTER_ULTRA_III_Headstock,SCHECTER_DEVIL_SPINE_Headstock;CAS_Guitar_Neck:SCHECTER_SERIEC_Fretboard,SCHECTER_Fretboard_Ebony,SCHECTER_Fretboard_Rosewood,SCHECTER_Fretboard_Dragon,SCHECTER_Fretboard_Fence,SCHECTER_Fretboard_Scracthes", ""},
+    {"CAS_Guitar_Body", "SCHECTER_ULTRA_III_Body", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3", "CAS_Guitar_Pickguards:SCHECTER_ULTRA_III_Pickguard,None;CAS_Guitar_Pickups:SCHECTER_SERIEC_Pickup1,SCHECTER_SERIEC_Pickup2,SCHECTER_SERIEC_Pickup3,SCHECTER_ULTRA_III_Pickup1,SCHECTER_ULTRA_III_Pickup2,SCHECTER_ULTRA_III_Pickup3,SCHECTER_DEVIL_SPINE_Pickup1,SCHECTER_DEVIL_SPINE_Pickup2,SCHECTER_DEVIL_SPINE_Pickup3;CAS_Guitar_Knobs:SCHECTER_ULTRA_III_Knobs,SCHECTER_ULTRA_III_SC_Knobs,SCHECTER_ULTRA_III_DS_Knobs;CAS_Guitar_Bridges:SCHECTER_SERIEC_Bridge,SCHECTER_ULTRA_III_Bridge,SCHECTER_DEVIL_SPINE_Bridge;CAS_Guitar_Head:SCHECTER_SERIEC_Headstock,SCHECTER_ULTRA_III_Headstock,SCHECTER_DEVIL_SPINE_Headstock;CAS_Guitar_Neck:SCHECTER_ULTRA_III_Fretboard,SCHECTER_Fretboard_Ebony,SCHECTER_Fretboard_Rosewood,SCHECTER_Fretboard_Dragon,SCHECTER_Fretboard_Fence,SCHECTER_Fretboard_Scracthes", ""},
+    {"CAS_Guitar_Body", "SCHECTER_DEVIL_SPINE_Body", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds", "CAS_Guitar_Pickguards:None;CAS_Guitar_Pickups:SCHECTER_SERIEC_Pickup1,SCHECTER_SERIEC_Pickup2,SCHECTER_SERIEC_Pickup3,SCHECTER_ULTRA_III_Pickup1,SCHECTER_ULTRA_III_Pickup2,SCHECTER_ULTRA_III_Pickup3,SCHECTER_DEVIL_SPINE_Pickup1,SCHECTER_DEVIL_SPINE_Pickup2,SCHECTER_DEVIL_SPINE_Pickup3;CAS_Guitar_Knobs:SCHECTER_DEVIL_SPINE_Knobs,SCHECTER_DEVIL_SPINE_SC_Knobs,SCHECTER_DEVIL_SPINE_U3_Knobs;CAS_Guitar_Bridges:SCHECTER_SERIEC_Bridge,SCHECTER_ULTRA_III_Bridge,SCHECTER_DEVIL_SPINE_Bridge;CAS_Guitar_Head:SCHECTER_SERIEC_Headstock,SCHECTER_ULTRA_III_Headstock,SCHECTER_DEVIL_SPINE_Headstock;CAS_Guitar_Neck:SCHECTER_DEVIL_SPINE_Fretboard,SCHECTER_Fretboard_Ebony,SCHECTER_Fretboard_Rosewood,SCHECTER_Fretboard_Dragon,SCHECTER_Fretboard_Fence,SCHECTER_Fretboard_Scracthes", ""},
+    {"CAS_Guitar_Neck", "PRS_CUSTOM24_Fretboard", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_C24_Fretboard_24", "", ""},
+    {"CAS_Guitar_Neck", "PRS_CUSTOM24_Fretboard_Marble", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_marble_24", "", ""},
+    {"CAS_Guitar_Neck", "PRS_CUSTOM24_Fretboard_Rosewood", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_rosewood_24", "", ""},
+    {"CAS_Guitar_Neck", "PRS_CUSTOM24_Fretboard_Maple", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_maple_24", "", ""},
+    {"CAS_Guitar_Neck", "PRS_CUSTOM24_Fretboard_Scratched", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_scrat_24", "", ""},
+    {"CAS_Guitar_Neck", "PRS_CUSTOM24_Fretboard_Miscellaneous", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_misc_24", "", ""},
+    {"CAS_Guitar_Neck", "PRS_SC_250_Fretboard", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250_fretboard", "", ""},
+    {"CAS_Guitar_Neck", "PRS_Fretboard_Marble", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_marble", "", ""},
+    {"CAS_Guitar_Neck", "PRS_Fretboard_Rosewood", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_rosewood", "", ""},
+    {"CAS_Guitar_Neck", "PRS_Fretboard_Maple", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_maple", "", ""},
+    {"CAS_Guitar_Neck", "PRS_Fretboard_Scratched", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_scratched", "", ""},
+    {"CAS_Guitar_Neck", "PRS_Fretboard_Miscellaneous", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_Fretboard_misc", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_SERIEC_Fretboard", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Fretboard", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_ULTRA_III_Fretboard", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Fretboard", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_DEVIL_SPINE_Fretboard", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Fretboard", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_Fretboard_Ebony", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_Fretboard_ebony", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_Fretboard_Rosewood", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_Fretboard_rosewood", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_Fretboard_Dragon", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_Fretboard_dragon", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_Fretboard_Fence", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_Fretboard_fence", "", ""},
+    {"CAS_Guitar_Neck", "SCHECTER_Fretboard_Scracthes", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_Fretboard_scratches", "", ""},
+    {"CAS_Guitar_Head", "PRS_CUSTOM24_Headstock", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_c24_Neckhead", "", ""},
+    {"CAS_Guitar_Head", "PRS_SC_250_Headstock", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250_Neckhead", "", ""},
+    {"CAS_Guitar_Head", "SCHECTER_SERIEC_Headstock", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Neckhead", "", ""},
+    {"CAS_Guitar_Head", "SCHECTER_ULTRA_III_Headstock", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Neckhead", "", ""},
+    {"CAS_Guitar_Head", "SCHECTER_DEVIL_SPINE_Headstock", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Neckhead", "", ""},
+    {"CAS_Guitar_Pickguards", "SCHECTER_ULTRA_III_Pickguard", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Pickguard", "", ""},
+    {"cas_guitar_bridges", "PRS_CUSTOM24_bridge", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_c24_bridge", "", ""},
+    {"cas_guitar_bridges", "PRS_SC_250_bridge", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250_bridge", "", ""},
+    {"cas_guitar_bridges", "SCHECTER_SERIEC_Bridge", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Bridge", "", ""},
+    {"cas_guitar_bridges", "SCHECTER_ULTRA_III_Bridge", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Bridge", "", ""},
+    {"cas_guitar_bridges", "SCHECTER_DEVIL_SPINE_Bridge", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Bridge", "", ""},
+    {"CAS_Guitar_Knobs", "PRS_CUSTOM24_knobs", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_C24_Knob", "", ""},
+    {"CAS_Guitar_Knobs", "PRS_SC_250_C24_knobs", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_250_Knob_C24", "", ""},
+    {"CAS_Guitar_Knobs", "PRS_CUSTOM24_250_knobs", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_C24_Knob_250", "", ""},
+    {"CAS_Guitar_Knobs", "PRS_SC_250_knobs", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_250_Knob", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_SERIEC_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Knob", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_SERIEC_U3_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Knob_U3", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_SERIEC_DS_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Knob_DS", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_ULTRA_III_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Knob", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_ULTRA_III_SC_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Knob_SC", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_ULTRA_III_DS_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Knob_DS", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_DEVIL_SPINE_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Knob", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_DEVIL_SPINE_SC_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Knob_SC", "", ""},
+    {"CAS_Guitar_Knobs", "SCHECTER_DEVIL_SPINE_U3_Knobs", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Knob_U3", "", ""},
+    {"CAS_Guitar_Pickups", "PRS_CUSTOM24_pickup1", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_C24_Pickup_x1", "", ""},
+    {"CAS_Guitar_Pickups", "PRS_CUSTOM24_pickup2", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_c24_pickup", "", ""},
+    {"CAS_Guitar_Pickups", "PRS_CUSTOM24_pickup3", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_C24_Pickup_x3", "", ""},
+    {"CAS_Guitar_Pickups", "PRS_SC_250_pickup1", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_250_Pickup_x1", "", ""},
+    {"CAS_Guitar_Pickups", "PRS_SC_250_pickup2", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250_pickup", "", ""},
+    {"CAS_Guitar_Pickups", "PRS_SC_250_pickup3", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_250_Pickup_x3", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_SERIEC_Pickup1", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_SC_Pickup_x1", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_SERIEC_Pickup2", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Pickup", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_SERIEC_Pickup3", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_SC_Pickup_x3", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_ULTRA_III_Pickup1", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_U3_Pickup_x1", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_ULTRA_III_Pickup2", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_U3_Pickup_x2", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_ULTRA_III_Pickup3", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Pickup", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_DEVIL_SPINE_Pickup1", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Pickup", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_DEVIL_SPINE_Pickup2", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_DS_Pickup_x2", "", ""},
+    {"CAS_Guitar_Pickups", "SCHECTER_DEVIL_SPINE_Pickup3", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_SCH_DS_Pickup_x3", "", ""},
+};
+constexpr WtPreset kGhshPresets[] = {
+    {"GHSH_PRS_Custom24", "guitar", "PRS Custom 24", "CAS_Guitar_Body:PRS_CUSTOM24_body;CAS_Guitar_Neck:PRS_CUSTOM24_Fretboard;CAS_Guitar_Head:PRS_CUSTOM24_Headstock;CAS_Guitar_Pickguards:None;cas_guitar_bridges:PRS_CUSTOM24_bridge;CAS_Guitar_Knobs:PRS_CUSTOM24_knobs;CAS_Guitar_Pickups:PRS_CUSTOM24_pickup2", "", "CAS_Guitar_Body>tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_c24_D|tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_c24_trueskin_D,4;CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\PRS\\GTR_prs_c24_fretboard_24_D|tex\\models\\Characters\\Layers\\CAG\\GTR_prs_c24_inlay_D,4,grey_5;CAS_Guitar_Head>tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_c24_neckhead_D|tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_c24_neckhead_trueskin_D,4"},
+    {"GHSH_PRS_SC250", "guitar", "PRS SC 250", "CAS_Guitar_Body:PRS_SC_250_Body;CAS_Guitar_Neck:PRS_SC_250_Fretboard;CAS_Guitar_Head:PRS_SC_250_Headstock;CAS_Guitar_Pickguards:None;cas_guitar_bridges:PRS_SC_250_bridge;CAS_Guitar_Knobs:PRS_SC_250_knobs;CAS_Guitar_Pickups:PRS_SC_250_pickup2", "", "CAS_Guitar_Body>tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_250_D|tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_250_trueskin_D,4;CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\PRS\\GTR_prs_250_fretboard_D|tex\\models\\Characters\\Layers\\CAG\\GTR_prs_250_inlay_D,4,grey_5;CAS_Guitar_Head>tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_250_neckhead_D|tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_250_neckhead_trueskin_D,4"},
+    {"GHSH_Schecter_SeriesC", "guitar", "Schecter Series C", "CAS_Guitar_Body:SCHECTER_SERIEC_Body;CAS_Guitar_Neck:SCHECTER_SERIEC_Fretboard;CAS_Guitar_Head:SCHECTER_SERIEC_Headstock;CAS_Guitar_Pickguards:None;cas_guitar_bridges:SCHECTER_SERIEC_Bridge;CAS_Guitar_Knobs:SCHECTER_SERIEC_Knobs;CAS_Guitar_Pickups:SCHECTER_SERIEC_Pickup2", "", "CAS_Guitar_Body>tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_D|tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_trueskin_D,4;CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_fretboard_D|tex\\models\\Characters\\Layers\\CAG\\GTR_sch_sc_inlay_D,4,grey_5;CAS_Guitar_Head>tex\\models\\Car_Instruments\\Guitars\\schecter\\GTR_sch_sc_neckhead_D|tex\\models\\CAR_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_neckhead_trueskin_D,4"},
+    {"GHSH_Schecter_UltraIII", "guitar", "Schecter Ultra III", "CAS_Guitar_Body:SCHECTER_ULTRA_III_Body;CAS_Guitar_Neck:SCHECTER_ULTRA_III_Fretboard;CAS_Guitar_Head:SCHECTER_ULTRA_III_Headstock;CAS_Guitar_Pickguards:SCHECTER_ULTRA_III_Pickguard;cas_guitar_bridges:SCHECTER_ULTRA_III_Bridge;CAS_Guitar_Knobs:SCHECTER_ULTRA_III_Knobs;CAS_Guitar_Pickups:SCHECTER_ULTRA_III_Pickup3", "", "CAS_Guitar_Body>tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_D|tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_trueskin_D,4;CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_fretboard_D|tex\\models\\Characters\\Layers\\CAG\\GTR_sch_u3_inlay_D,4,grey_5;CAS_Guitar_Head>tex\\models\\Car_Instruments\\Guitars\\schecter\\GTR_sch_u3_neckhead_D|tex\\models\\CAR_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_neckhead_trueskin_D,4"},
+    {"GHSH_Schecter_DevilSpine", "guitar", "Schecter Devil Spine", "CAS_Guitar_Body:SCHECTER_DEVIL_SPINE_Body;CAS_Guitar_Neck:SCHECTER_DEVIL_SPINE_Fretboard;CAS_Guitar_Head:SCHECTER_DEVIL_SPINE_Headstock;CAS_Guitar_Pickguards:None;cas_guitar_bridges:SCHECTER_DEVIL_SPINE_Bridge;CAS_Guitar_Knobs:SCHECTER_DEVIL_SPINE_Knobs;CAS_Guitar_Pickups:SCHECTER_DEVIL_SPINE_Pickup1", "", "CAS_Guitar_Body>tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_D|tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_trueskin_D,4;CAS_Guitar_Neck>tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_fretboard_D|tex\\models\\Characters\\Layers\\CAG\\GTR_sch_ds_Inlay_D,4,grey_5;CAS_Guitar_Head>tex\\models\\Car_Instruments\\Guitars\\schecter\\GTR_sch_ds_neckhead_D|tex\\models\\CAR_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_neckhead_trueskin_D,4"},
+};
+constexpr WtImage kGhshImages[] = {
+    {"tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_c24_D", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_c24"},
+    {"tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_c24_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\PRS\\GTR_prs_c24_fretboard_24_D", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_PRS_C24_Fretboard_24"},
+    {"tex\\models\\Characters\\Layers\\CAG\\GTR_prs_c24_inlay_D", ""},
+    {"tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_c24_neckhead_D", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_c24_Neckhead"},
+    {"tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_c24_neckhead_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_250_D", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250"},
+    {"tex\\models\\Car_Instruments\\Guitars\\prs\\GTR_prs_250_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\PRS\\GTR_prs_250_fretboard_D", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250_fretboard"},
+    {"tex\\models\\Characters\\Layers\\CAG\\GTR_prs_250_inlay_D", ""},
+    {"tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_250_neckhead_D", "models\\CAR_Instruments\\Guitar\\PRS\\GTR_prs_250_Neckhead"},
+    {"tex\\models\\CAR_Instruments\\Guitars\\PRS\\GTR_prs_250_neckhead_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc"},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_fretboard_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Fretboard"},
+    {"tex\\models\\Characters\\Layers\\CAG\\GTR_sch_sc_inlay_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\schecter\\GTR_sch_sc_neckhead_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_sc_Neckhead"},
+    {"tex\\models\\CAR_Instruments\\Guitars\\SCHECTER\\GTR_sch_sc_neckhead_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3"},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_fretboard_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Fretboard"},
+    {"tex\\models\\Characters\\Layers\\CAG\\GTR_sch_u3_inlay_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\schecter\\GTR_sch_u3_neckhead_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_u3_Neckhead"},
+    {"tex\\models\\CAR_Instruments\\Guitars\\SCHECTER\\GTR_sch_u3_neckhead_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds"},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_trueskin_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_fretboard_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Fretboard"},
+    {"tex\\models\\Characters\\Layers\\CAG\\GTR_sch_ds_Inlay_D", ""},
+    {"tex\\models\\Car_Instruments\\Guitars\\schecter\\GTR_sch_ds_neckhead_D", "models\\CAR_Instruments\\Guitar\\Schecter\\GTR_sch_ds_Neckhead"},
+    {"tex\\models\\CAR_Instruments\\Guitars\\SCHECTER\\GTR_sch_ds_neckhead_trueskin_D", ""},
+};
+constexpr const char* kGhshInstrumentPaks[] = {"DATA/PAK/CAS/cas_guitarpak.pak.xen", "DATA/PAK/CAS/cas_guitarpak_nh.pak.xen",
+                                               "DATA/PAK/CAS/cas_guitarpak_finishes_0.pak.xen"};
 
 // A look's own guitar and bass presets, by its character (WtLook::who): "" for the game's default (WtGame).
 struct WtLookInstruments {
@@ -1066,6 +1183,9 @@ constexpr WtGame kGhvh{"ghvh",         "GH Van Halen",       "GHVH",
                        kGhvhLooks,     true,                 kGhvhParts,
                        kGhvhPresets,   kGhvhInstrumentPaks,  "VH_Red_Frankenstrat",
                        "VH_Blue_Bass", kGhvhSongs,           &kGhvhKit};
+constexpr WtGame kGhsh{"ghsh",       "GH Smash Hits",     "GHSH",   kGhshLooks, true,    kGhshParts,
+                       kGhshPresets, kGhshInstrumentPaks, nullptr, nullptr,   {},      nullptr,
+                       {},           kGhshImages};
 constexpr const char* kWtParts = "DATA/PAK/CAS/cas_full_parts.pak.xen";
 constexpr const char* kWtSkeletons = "DATA/COMPRESSED/PAK/global_rag_skel.pak.xen";
 
@@ -1916,7 +2036,7 @@ const std::vector<SourceGameInfo>& SourceGames() {
        "imported_guests_bh", kGuests},
       {SourceGame::kGhvh, "ghvh", "Guitar Hero: Van Halen", 0x4156083D, "imported_band_look_ghvh", kGhvhBand,
        "imported_venue_brightness_ghvh", "imported_kit_ghvh", kGhvhKits},
-      // Its songs and venues (GHWoRRecomp's local_docs/123): its characters to come.
+      // Mario Greendale, its licensed guitars, venues, highways and songs (GHWoRRecomp's local_docs/123).
       {SourceGame::kGhsh, "ghsh", "Guitar Hero: Smash Hits", 0x4156083E, nullptr, {}, "imported_venue_brightness_ghsh"},
   };
   return games;
@@ -1976,14 +2096,14 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
       case SourceGame::kGhvh:
       case SourceGame::kGhsh: {
         // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h),
-        // then its songs (song_import.h), one bar for all. GH Smash Hits: its venues and songs only for now.
+        // then its songs (song_import.h), one bar for all.
         const int venues = what.venues ? VenueCount(game) : 0;
         const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
         const int song_count = songs ? SongCount(game) : 0;
         int looks = 0;
-        if ((what.characters || what.instruments) && game != SourceGame::kGhsh) {
+        if (what.characters || what.instruments) {
           result = ImportWt(
-              game == SourceGame::kGhm ? kGhm : kGhvh, files, wor_archives, work, texts,
+              game == SourceGame::kGhm ? kGhm : game == SourceGame::kGhvh ? kGhvh : kGhsh, files, wor_archives, work, texts,
               [&](int done, int total) {
                 looks = total;
                 if (progress) progress(done, total + venues + highways + song_count);
@@ -2017,8 +2137,8 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
           result.songs = s.songs;
           for (const std::string& n : s.notes) result.notes.push_back(n);
         }
-        // Only its songs ticked: the pack stays as it is (GH Smash Hits' venues go into its pack).
-        write_pack = ((what.characters || what.instruments) && game != SourceGame::kGhsh) || venues || highways;
+        // Only its songs ticked: the pack stays as it is.
+        write_pack = what.characters || what.instruments || venues || highways;
         break;
       }
       case SourceGame::kGh5:

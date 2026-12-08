@@ -4,6 +4,19 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH Smash Hits' character, guitars and highways (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/123 step 1):
+- Mods > Import offers GH Smash Hits the Characters and Instruments ticks too. Characters: Mario Greendale, its only
+  full body (CAS_Full_Body FolkSpecial), through the World Tour path as GH Metallica's looks (`kGhsh`, prefix GHSH, no
+  cloth comes out); its 14 rockers are create-a-rocker profiles, not imported.
+- Instruments: its five licensed guitars (PRS Custom 24, PRS SC 250, Schecter Series C, Ultra III, Devil Spine), every
+  part of them (64, the alternate fretboards and knobs among them) and the five factory presets of its
+  `cas_preset_guitars` with their finish and inlay layers; the 30 images WoR lacks from its guitar paks and
+  `cas_guitarpak_finishes_0` (`kGhshParts`, `kGhshPresets`, `kGhshImages`, made by GHWoRRecomp's
+  `build_sh_instruments.py --table`). The pack's files and definitions are the Python prototype's byte for byte.
+- Highways: its 23 (`highway_import.cpp` `kGhsh`): 17 of its own as "GH Smash Hits - <name>", and six World Tour
+  pictures it names otherwise ("Tribal" is World Tour's "Rock") under World Tour's English name
+  (`Highway::world_tour_name`): the same files GH Metallica's import writes, so the gallery has each once.
+
 GH Smash Hits' venues (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's local_docs/123):
 - Mods > Import's Venues tick for GH Smash Hits: its 8 venues (Amazon Rain Forest, Grand Canyon, The Great Wall of
   China, Polar Ice Cap, London Sewerage System, The Sphinx, The Lost City of Atlantis, Quebec City) into
