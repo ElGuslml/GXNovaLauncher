@@ -158,3 +158,26 @@ constexpr GhmSong kBhSongs[] = {
     {"dlc667", "youbelongwithme", "YouBelongWithMe"},
     {"dlc668", "youhadme", "YouHadMe"},
 };
+
+// The guest songs' clip animations made on GH5's guitar singer's mic stand (local_docs/126, the stretched arms):
+// their Bone_Mic_Adjust_Height / _Angle translation tracks get that stand's difference from WoR's (the forward
+// kinematics of arms/scan_guest_clips.py: the slave hand targets on the palms; each line its distance before and
+// after).
+struct SongAnim {
+  const char* dlc;
+  uint32_t anim;
+};
+constexpr SongAnim kGuitarSingerStand[] = {
+    {"dlc550", 0x93ED1F29},  // 0.207 m -> 0.002 m
+    {"dlc550", 0x0AE44E93},  // 0.208 m -> 0.004 m
+    {"dlc550", 0x7DE37E05},  // 0.207 m -> 0.003 m
+    {"dlc550", 0xE387EBA6},  // 0.208 m -> 0.003 m
+    {"dlc551", 0x24092519},  // 0.241 m -> 0.048 m
+    {"dlc551", 0xBD0074A3},  // 0.247 m -> 0.057 m
+    {"dlc551", 0xCA074435},  // 0.245 m -> 0.053 m
+    {"dlc667", 0xF0C1CF1E},  // 0.207 m -> 0.001 m
+    {"dlc667", 0x92B315CA},  // 0.207 m -> 0.001 m
+    {"dlc667", 0x0BBA4470},  // 0.212 m -> 0.011 m
+    {"dlc667", 0x7CBD74E6},  // 0.218 m -> 0.036 m
+    {"dlc667", 0x69C89EA4},  // 0.207 m -> 0.001 m
+};

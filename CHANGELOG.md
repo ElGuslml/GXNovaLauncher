@@ -4,6 +4,14 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH5's and Band Hero's guest songs: the singer with a guitar's mic stand (GH Warriors of Rock, 2026-12-09;
+GHWoRRecomp's local_docs/126, the stretched arms):
+- Johnny Cash's, Matt Bellamy's and Taylor Swift's (You Belong With Me) singing captures were made on GH5's guitar
+  singer's mic stand (Bone_Mic_Adjust_Height 1.1587, _Angle 0.3507 / 0.0147) and WoR plays them on its own (1.3709;
+  0.0574): the hands' slave targets hang from the mic, so the strumming arm reached 20 cm out. The import shifts those
+  12 clip animations' two translation tracks by the difference (`GuitarSingerStand`, `kGuitarSingerStand`, chosen by
+  forward kinematics in the prototype: the targets on the palms within 0.1-5 cm). C++ = Python on the songs.
+
 GH5's and Band Hero's guests' guitars and basses (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's local_docs/126 "C"):
 - Mods > Import offers GH5 and Band Hero the Instruments tick: their guests' own instruments (Johnny Cash, Carlos
   Santana, Matt Bellamy, Kurt Cobain, Shirley Manson; Tom Dumont, Tony Kanal, Taylor Swift, Adam Levine), 13 presets,

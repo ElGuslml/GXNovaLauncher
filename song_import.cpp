@@ -2379,6 +2379,56 @@ Bytes RenamedSongPak(Bytes b, const std::string& internal, const std::string& dl
   return b;
 }
 
+// arms/stand_shift.py (GHWoRRecomp's local_docs/evidence/126_gh5_guests): the guest songs' clip animations made on
+// GH5's guitar singer's mic stand (Bone_Mic_Adjust_Height at x 1.1587, Bone_Mic_Adjust_Angle at 0.3507, 0.0147:
+// Johnny Cash's own skeleton) and played on WoR's (1.3709; 0.0574, 0): the two bones' translation tracks (a 0x1F4
+// .ska's translations are deltas on the bind) get the difference, so the slave hand targets hanging from the mic land
+// on the capture's palms (the singer's strumming arm stretched out otherwise). kGuitarSingerStand names them.
+Bytes GuitarSingerStand(Bytes b, const std::string& dlc) {
+  std::vector<uint32_t> anims;
+  for (const SongAnim& a : kGuitarSingerStand)
+    if (dlc == a.dlc) anims.push_back(a.anim);
+  if (anims.empty()) return b;
+  const double kHeight[3] = {double(1.1587f) - double(1.3709f), 0.0, 0.0};
+  const double kAngle[3] = {double(0.3507f) - double(0.0574f), double(0.0147f), 0.0};
+  auto f = [&](size_t at) {
+    const uint32_t w = gh::BE32(b, at);
+    float v;
+    std::memcpy(&v, &w, 4);
+    return v;
+  };
+  int shifted = 0;
+  for (size_t i = 0; i + 32 <= b.size(); i += 32) {
+    const uint32_t kind = gh::BE32(b, i);
+    if (kind == 0 || kind == ghqb::kLast) break;
+    if (kind != kSka || std::find(anims.begin(), anims.end(), gh::BE32(b, i + 20)) == anims.end()) continue;
+    const size_t a = i + gh::BE32(b, i + 4), size = gh::BE32(b, i + 8);
+    if (size < 0x88 || a + size > b.size()) throw Failure("a guest song's animation not understood");
+    const uint32_t nb = uint32_t(b[a + 0x2C]) << 8 | b[a + 0x2D];
+    const size_t t0 = gh::BE32(b, a + 0x7C), ts = gh::BE32(b, a + 0x84);
+    size_t at = a + t0;
+    for (uint32_t k = 0; k < nb; ++k) {
+      const size_t tsz = size_t(b[a + ts + 2 * k]) << 8 | b[a + ts + 2 * k + 1];
+      if (k == 123 || k == 124) {
+        if (!tsz) throw Failure("a guest song's animation without its mic stand's track");
+        const double* d = k == 123 ? kHeight : kAngle;
+        for (size_t key = at; key + 16 <= at + tsz; key += 16) {
+          for (int c = 0; c < 3; ++c) {
+            const float v = float(double(f(key + 4 + 4 * c)) + d[c]);
+            uint32_t w;
+            std::memcpy(&w, &v, 4);
+            gh::PutBE32(b, key + 4 + 4 * c, w);
+          }
+        }
+      }
+      at += tsz;
+    }
+    ++shifted;
+  }
+  if (shifted != int(anims.size())) throw Failure("a guest song's animation to put on GH5's mic stand not found");
+  return b;
+}
+
 // ghm_song.song_pak: the disc's song pak -> the import's b<dlc>_song.pak.xen (without the disc pak's anims).
 struct SongTexts {
   std::array<std::unordered_map<std::string, Texts>, 5> by_lang;  // kLangs' order: song key -> section names
@@ -2784,8 +2834,9 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     const size_t loops_before = loop_sets.size();
     Merged merged;
     if (src->renamed) {
-      merged.pak = RenamedSongPak(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")),
-                                  stem, dlc);
+      merged.pak = GuitarSingerStand(
+          RenamedSongPak(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")), stem, dlc),
+          dlc);
       for (const Entry& e : Entries(merged.pak)) merged.ska += e.kind == kSka;
     } else {
       const std::vector<Entry> disc =
