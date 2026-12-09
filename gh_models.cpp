@@ -1279,6 +1279,139 @@ std::vector<uint8_t> Gh5SkinToWor(Span g, Span extra_nodes) {
   return out;
 }
 
+namespace {
+
+// A float into IEEE half precision, rounded to the nearest even (Python's struct "e"); a value past its range fails.
+uint16_t FloatToHalf(uint32_t x) {
+  const uint32_t sign = (x >> 16) & 0x8000;
+  uint32_t mant = x & 0x007FFFFF;
+  const int exp = int((x >> 23) & 0xFF);
+  if (exp == 0xFF) Fail("a vertex position not a number");
+  const int e = exp - 127 + 15;
+  if (e >= 0x1F) Fail("a vertex position past a half float's range");
+  if (e <= 0) {
+    if (exp == 0) return uint16_t(sign);
+    const int shift = 14 - e;
+    if (shift > 24) return uint16_t(sign);
+    mant |= 0x00800000;
+    uint32_t half = mant >> shift;
+    const uint32_t rem = mant & ((1u << shift) - 1), halfway = 1u << (shift - 1);
+    if (rem > halfway || (rem == halfway && (half & 1))) ++half;
+    return uint16_t(sign | half);
+  }
+  uint32_t half = sign | (uint32_t(e) << 10) | (mant >> 13);
+  const uint32_t rem = mant & 0x1FFF;
+  if (rem > 0x1000 || (rem == 0x1000 && (half & 1))) ++half;
+  if ((half & 0x7C00) == 0x7C00) Fail("a vertex position past a half float's range");
+  return uint16_t(half);
+}
+
+}  // namespace
+
+// static_gh5_to_wor.convert (GHWoRRecomp's local_docs/evidence/126_gh5_guests/instruments).
+std::vector<uint8_t> Gh5StaticToWor(Span g) {
+  if (g.size() < 0x90 || W(g, 0) != 0) Fail("not a static model");
+  const uint32_t mb = W(g, 0x84);
+  const size_t s0 = Align(0x80 + size_t(mb), 0x80);
+  if (s0 + 0x84 > g.size()) Fail("a static model's scene past the file's end");
+  Bytes mats;
+  size_t a = 0x90;
+  for (int i = 0; i < g[0x83]; ++i) {
+    const uint32_t size = W(g, a + 0x94);
+    if (size == 0 || a + size > g.size()) Fail("a material's size not understood");
+    AppendBytes(mats, ConvertMaterial(g.subspan(a, size)));
+    a += size;
+  }
+  if (a != 0x80 + size_t(mb)) Fail("the materials do not fill their block");
+  const size_t new_mb = 0x10 + mats.size();
+  const size_t s0n = Align(0x80 + new_mb, 0x80);
+  Bytes head(g.begin(), g.begin() + 0x90);
+  PutBE32(head, 0x84, uint32_t(new_mb));
+  const uint8_t fill = 0x80 + mb < s0 ? g[0x80 + mb] : 0;
+  const Span sc = g.subspan(s0);
+  auto slice = [&](size_t from, size_t to) {   // the Python's sc[from:to]
+    to = std::min(to, sc.size());
+    return from < to ? sc.subspan(from, to - from) : Span();
+  };
+  const uint32_t nrec = W(sc, 0x4C), r0 = W(sc, 0x80);
+  if (nrec == 0 || r0 + 0x90 * size_t(nrec) > sc.size()) Fail("a static model's records not understood");
+  std::vector<Span> recs;
+  for (uint32_t i = 0; i < nrec; ++i) recs.push_back(sc.subspan(r0 + 0x90 * i, 0x90));
+  std::vector<uint32_t> order(nrec);
+  for (uint32_t i = 0; i < nrec; ++i) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](uint32_t x, uint32_t y) { return W(recs[x], 0x10) < W(recs[y], 0x10); });
+  constexpr size_t D = 0x20;   // the records' offsets count from here
+  const uint32_t first = W(recs[order[0]], 0x10);
+  if (D + first > sc.size()) Fail("a static model's data not understood");
+  Bytes out(sc.begin(), sc.begin() + D + first);
+  const uint32_t pre = W(sc, 0x7C);
+  if (pre + 12 > out.size()) Fail("a static model's header not understood");
+  PutBE32(out, pre, 0x947D3610);
+  PutBE32(out, pre + 4, 0xFFFFFFFF);
+  PutBE32(out, pre + 8, 0);
+  std::vector<Bytes> rec_out(nrec);
+  for (size_t n = 0; n < order.size(); ++n) {
+    const Span r = recs[order[n]];
+    const uint32_t vb = W(r, 0x10), vsize = W(r, 0x1C), ib = W(r, 0x30), isize = W(r, 0x3C);
+    const uint32_t icount = uint32_t(r[0x60]) << 8 | r[0x61], vcount = uint32_t(r[0x62]) << 8 | r[0x63];
+    if (vcount == 0 || vsize % vcount || vsize / vcount < 16) Fail("a static model's vertices not understood");
+    const uint32_t stride = vsize / vcount;
+    Bytes rec(0x90, 0);
+    std::copy(r.begin(), r.begin() + 0x14, rec.begin());
+    PutBE32(rec, 0x14, ((stride - 4) << 24) | vcount);
+    std::copy(r.begin() + 0x20, r.begin() + 0x24, rec.begin() + 0x20);
+    PutBE32(rec, 0x24, W(r, 0x24) | 0x8001);
+    std::copy(r.begin() + 0x28, r.begin() + 0x2C, rec.begin() + 0x28);
+    std::copy(r.begin() + 0x30, r.begin() + 0x54, rec.begin() + 0x30);
+    PutBE32(rec, 0x54, 0xFFFFFFFF);
+    PutBE32(rec, 0x58, 0xFFFFFFFF);
+    std::copy(r.begin() + 0x5C, r.begin() + 0x60, rec.begin() + 0x5C);
+    std::copy(r.begin() + 0x7C, r.begin() + 0x80, rec.begin() + 0x64);
+    PutBE32(rec, 0x68, 0xFFFFFFFF);
+    PutBE32(rec, 0x78, icount);
+    PutBE32(rec, 0x7C, vcount << 16);
+    PutBE32(rec, 0x80, W(r, 0x68) >> 16);
+    rec[0x85] = r[0x6D];
+    rec[0x86] = r[0x6E];
+    if (n) {
+      // up to the indices' end rounded up to 0x10, + 0x20: the source's bytes after its indices, zeros past its gap
+      const Span prev = recs[order[n - 1]];
+      const size_t count = Align(out.size() - D, 0x10) - (out.size() - D) + 0x20;
+      const size_t src_end = W(prev, 0x30) + size_t(W(prev, 0x3C));
+      const Span gap = slice(D + src_end, D + std::min<size_t>(src_end + count, vb));
+      AppendBytes(out, gap);
+      out.resize(out.size() + (count - gap.size()), 0);
+    }
+    PutBE32(rec, 0x10, uint32_t(out.size() - D));
+    if (D + size_t(vb) + vsize > sc.size()) Fail("a static model's vertices past its end");
+    for (size_t at = D + vb; at < D + size_t(vb) + vsize; at += stride) {
+      for (int c = 0; c < 3; ++c) {
+        const uint16_t hf = FloatToHalf(W(sc, at + 4 * c));
+        out.push_back(uint8_t(hf >> 8));
+        out.push_back(uint8_t(hf));
+      }
+      out.push_back(0x3C);
+      out.push_back(0x00);
+      out.insert(out.end(), sc.begin() + at + 12, sc.begin() + at + stride);
+    }
+    AppendBytes(out, slice(D + vb + size_t(vsize), D + vb + size_t(vsize) + 0x20));
+    PutBE32(rec, 0x30, uint32_t(out.size() - D));
+    AppendBytes(out, slice(D + ib, D + size_t(ib) + isize));
+    rec_out[order[n]] = std::move(rec);
+  }
+  for (uint32_t i = 0; i < nrec; ++i) std::copy(rec_out[i].begin(), rec_out[i].end(), out.begin() + r0 + 0x90 * i);
+  const uint32_t q = W(sc, 0x78);
+  out.resize(Align(out.size(), 0x80), 0);
+  PutBE32(out, 0x78, uint32_t(out.size()));
+  AppendBytes(out, slice(q, size_t(q) + 0x200));
+  Bytes body = head;
+  AppendBytes(body, mats);
+  body.resize(body.size() + (s0n - 0x80 - new_mb), fill);
+  AppendBytes(body, out);
+  PutBE32(body, s0n + 0x3C, uint32_t(body.size() - 0x80));
+  return body;
+}
+
 std::vector<uint8_t> Gh5EyeCubeMaps(Span g) {
   Bytes out(g.begin(), g.end());
   if (out.size() < 0x90) return out;

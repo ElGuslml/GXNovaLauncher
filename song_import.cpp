@@ -58,6 +58,7 @@ struct KeyName {
 #include "song_recipes.inc"
 #include "song_recipes_ghvh.inc"
 #include "song_recipes_ghsh.inc"
+#include "song_recipes_gh5.inc"
 
 // --- small helpers ----------------------------------------------------------------------------------------------------
 
@@ -2334,6 +2335,50 @@ Bytes AnimsPak(const std::vector<Entry>& disc, const std::vector<Entry>* mocap) 
   return ghqb::WritePak(out);
 }
 
+// gh5_song.convert: a GH5 / Band Hero song pak (inflated) -> the import's b<dlc>_song.pak.xen. GH5's song paks are
+// already the GH5 / WoR engine's (the chart, the scripts, the capture and its clips in WoR's format), so only the
+// names change, as Activision's imports did: the index's keys (the .qs, .note and .perf by the songs/<dlc> paths, the
+// rest through the key map), the keys inside the .qb and .note files at each word, and inside the .perf at any byte
+// (packed records), its words 0x10-0x1B the gh5_actor_loops section's header. The pak is written as it is, in place
+// (GHWoRRecomp's local_docs/108 section 8.2, 126 "B").
+Bytes RenamedSongPak(Bytes b, const std::string& internal, const std::string& dlc) {
+  const auto m = KeyMap(Lower(internal), dlc);
+  auto mapped = [&](uint32_t k) {
+    auto it = m.find(k);
+    return it == m.end() ? k : it->second;
+  };
+  const uint32_t kQsPath = K("songs/" + dlc + ".mid.qs"), kNotePath = K("songs/" + dlc + ".note"),
+                 kPerfPath = K("songs/" + dlc + ".perf");
+  for (size_t i = 0; i + 32 <= b.size(); i += 32) {
+    const uint32_t kind = gh::BE32(b, i), off = gh::BE32(b, i + 4), size = gh::BE32(b, i + 8);
+    if (kind == 0) break;
+    bool is_qs = false;
+    for (const char* ext : {".qs.en", ".qs.fr", ".qs.it", ".qs.de", ".qs.es"}) is_qs |= kind == gh::Key(ext);
+    const uint32_t full = gh::BE32(b, i + 16);
+    gh::PutBE32(b, i + 16, is_qs ? kQsPath : kind == kNote ? kNotePath : kind == kPerf ? kPerfPath : mapped(full));
+    gh::PutBE32(b, i + 20, mapped(gh::BE32(b, i + 20)));
+    gh::PutBE32(b, i + 12, mapped(gh::BE32(b, i + 12)));
+    if (kind == ghqb::kLast) break;
+    const size_t a = i + off;
+    if (a > b.size() || size > b.size() - a) throw Failure("a song pak's file past its end");
+    if (kind == kQb || kind == kNote) {
+      for (size_t at = a; at + 4 <= a + size; at += 4) gh::PutBE32(b, at, mapped(gh::BE32(b, at)));
+    } else if (kind == kPerf) {
+      // at every byte, each word read after the ones before it were changed (the Python's swap_words(step=1))
+      for (size_t at = a; at + 4 <= a + size; ++at) {
+        const uint32_t w = gh::BE32(b, at);
+        const uint32_t n = mapped(w);
+        if (n != w) gh::PutBE32(b, at, n);
+      }
+      if (size < 0x1C) throw Failure("a .perf too short");
+      gh::PutBE32(b, a + 0x10, 0x0930B9AE);  // gh5_actor_loops
+      gh::PutBE32(b, a + 0x14, 0x6C);
+      gh::PutBE32(b, a + 0x18, 0);
+    }
+  }
+  return b;
+}
+
 // ghm_song.song_pak: the disc's song pak -> the import's b<dlc>_song.pak.xen (without the disc pak's anims).
 struct SongTexts {
   std::array<std::unordered_map<std::string, Texts>, 5> by_lang;  // kLangs' order: song key -> section names
@@ -2496,7 +2541,14 @@ struct SongSource {
   bool song_sets = false;
   bool band_loops = true;
   bool rebuild_drums = false;
+  // GH5's and Band Hero's (GHWoRRecomp's local_docs/126 "B"): the disc's song paks are the GH5 / WoR engine's, renamed
+  // only (RenamedSongPak); no chart, capture or loop work.
+  bool renamed = false;
 };
+const OfficialTable& NoOfficialTable() {
+  static const OfficialTable t;
+  return t;
+}
 const SongSource kSongSources[] = {
     {SourceGame::kGhm, kGhmSongs, kGhmLoopAnimPaks, kGhmLoopNames, "imported-songs-ghm", 2108070, "gh4_1_songlist",
      false, false, true, &GhmOfficialTable},
@@ -2504,6 +2556,10 @@ const SongSource kSongSources[] = {
      "gh4_3_songlist", true, true, false, &GhvhOfficialTable},
     {SourceGame::kGhsh, kGhshSongs, {}, {}, "imported-songs-ghsh", 2108072, "gh4_2_songlist", false, true, false,
      &GhshOfficialTable, true, false, true},
+    {SourceGame::kGh5, kGh5Songs, {}, {}, "imported-songs-gh5", 2108073, "gh5_0_songlist", false, false, false,
+     &NoOfficialTable, false, false, false, true},
+    {SourceGame::kBh, kBhSongs, {}, {}, "imported-songs-bh", 2108074, "gh5_1_songlist", false, false, false,
+     &NoOfficialTable, false, false, false, true},
 };
 const SongSource* SourceOf(SourceGame game) {
   for (const SongSource& s : kSongSources)
@@ -2640,7 +2696,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
   if (!src) return result;
   Shared sh;
   sh.files = &files;
-  {
+  if (!src->renamed) {
     const Bytes index = ReadSource(files, "DATA/COMPRESSED/PAK/qb.pak.xen");
     const Bytes pab = ReadSource(files, "DATA/COMPRESSED/PAK/qb.pab.xen");
     sh.ghm = ReadGlobals(gh::Inflate(index), gh::Inflate(pab));
@@ -2651,7 +2707,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     sh.wor = ReadGlobals(gh::Inflate(index), gh::Inflate(pab));
     sh.wor_texts = GameTexts16(gh::Inflate(ReadFileBytes(wor_data / "compressed" / "PAK" / "qs.pak.xen")));
   }
-  {  // GH Metallica's band skeletons, WoR's Axel, the mic chain's bind rotations
+  if (!src->renamed) {  // GH Metallica's band skeletons, WoR's Axel, the mic chain's bind rotations
     const Bytes pak = gh::Inflate(ReadSource(files, "DATA/COMPRESSED/PAK/global_rag_skel.pak.xen"));
     for (const auto& [profile, skel] : src->band_skeletons ? std::span(kProfileSkeletons)
                                                            : std::span<const std::pair<const char*, const char*>>()) {
@@ -2699,7 +2755,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
   sh.band_loops = src->band_loops;
   for (const KeyName& k : src->loop_anim_paks) sh.anim_paks[k.key] = k.name;
   for (const KeyName& k : src->loop_names) sh.loop_names[k.key] = k.name;
-  const SongTexts st = ReadSongTexts(files, src->songs);
+  const SongTexts st = src->renamed ? SongTexts{} : ReadSongTexts(files, src->songs);
 
   std::error_code ec;
   std::filesystem::create_directories(out_dir, ec);
@@ -2722,21 +2778,28 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
   for (const GhmSong* s : songs) {
     if (cancel && cancel->load()) throw Failure("cancelled");
     const std::string dlc = s->dlc, key = s->key, stem = s->stem;
-    const std::vector<Entry> disc =
-        Entries(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")));
-    const auto mocap_name = MocapPak(sh.ghm, key);
-    const std::vector<Entry>* mocap = mocap_name ? &sh.Pak(*mocap_name) : nullptr;
     const OfficialSong* fix = nullptr;
     for (const auto& [d, o] : src->table())
       if (d == dlc) fix = &o;
-    Bytes song = SongPak(disc, key, dlc, st, fix, src->star_from_expert, src->song_sets, src->rebuild_drums);
-    if (src->global_clips) {
-      int clips = 0;
-      song = WithGlobalClips(song, dlc, sh.ghm, clips);
-    }
     const size_t loops_before = loop_sets.size();
-    const Merged merged = MergedSongPak(sh, song, AnimsPak(disc, mocap), disc, dlc, stem, loop_sets);
-    if (mocap_name) sh.paks.erase(*mocap_name);  // a song's own capture: not needed again
+    Merged merged;
+    if (src->renamed) {
+      merged.pak = RenamedSongPak(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")),
+                                  stem, dlc);
+      for (const Entry& e : Entries(merged.pak)) merged.ska += e.kind == kSka;
+    } else {
+      const std::vector<Entry> disc =
+          Entries(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")));
+      const auto mocap_name = MocapPak(sh.ghm, key);
+      const std::vector<Entry>* mocap = mocap_name ? &sh.Pak(*mocap_name) : nullptr;
+      Bytes song = SongPak(disc, key, dlc, st, fix, src->star_from_expert, src->song_sets, src->rebuild_drums);
+      if (src->global_clips) {
+        int clips = 0;
+        song = WithGlobalClips(song, dlc, sh.ghm, clips);
+      }
+      merged = MergedSongPak(sh, song, AnimsPak(disc, mocap), disc, dlc, stem, loop_sets);
+      if (mocap_name) sh.paks.erase(*mocap_name);  // a song's own capture: not needed again
+    }
     const std::vector<Entry> inflated = Entries(merged.pak);
     const Bytes* scripts = FileOf(inflated, K("songs\\" + dlc + "_song_scripts.qb"));
     if (!scripts) throw Failure("the merged song pak without its song scripts");
@@ -2745,7 +2808,10 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
       words.push_back("vocalist_guitar");
       if (SingerPlaysBass(*scripts)) words.push_back("vocalist_bass");
     }
-    if (WorBand(sh.wor, dlc)) words.push_back("default_band");
+    // GH5's and Band Hero's songs with a band of their own are the guests' (Band_JohnnyCash, ...): the game plays their
+    // clips while that game's guests are on (GHWoRRecomp's src/imported_characters.cpp g_guest_songs), otherwise as
+    // WoR plays them.
+    if (!src->renamed && WorBand(sh.wor, dlc)) words.push_back("default_band");
     if (!DrummerAnims(*scripts).empty()) words.push_back("drummer_capture");
     if (merged.kit) words.push_back("kit_notes");
     if (merged.round_flags) words.push_back("round_flags");

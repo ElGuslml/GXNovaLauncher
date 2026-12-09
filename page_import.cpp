@@ -37,13 +37,16 @@ struct Kind {
   const char* key;
   bool ready;
 };
+// GH Van Halen's, GH Metallica's, GH Smash Hits' (its licensed guitars), GH5's and Band Hero's (their guests' guitars
+// and basses).
+bool HasInstruments(SourceGame game) {
+  return game == SourceGame::kGhvh || game == SourceGame::kGhm || game == SourceGame::kGhsh || game == SourceGame::kGh5 ||
+         game == SourceGame::kBh;
+}
 std::vector<Kind> KindsOf(SourceGame game) {
   std::vector<Kind> kinds;
   kinds.push_back({"characters", true});
-  // GH Van Halen's, GH Metallica's, GH Smash Hits' (its licensed guitars)
-  if (game == SourceGame::kGhvh || game == SourceGame::kGhm || game == SourceGame::kGhsh) {
-    kinds.push_back({"instruments", true});
-  }
+  if (HasInstruments(game)) kinds.push_back({"instruments", true});
   // GH5's, Band Hero's, GH Metallica's, GH Van Halen's, GH Smash Hits'
   if (VenueCount(game)) kinds.push_back({"venues", true});
   // GH Metallica's, GH Van Halen's and GH Smash Hits' highways, as pictures for Mods > Highway's gallery (highway_import.h); GH5's
@@ -51,7 +54,7 @@ std::vector<Kind> KindsOf(SourceGame game) {
   if (HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar) {
     kinds.push_back({"highways", true});
   }
-  if (SongCount(game)) kinds.push_back({"songs", true});  // GH Metallica's, GH Van Halen's, GH Smash Hits' (song_import.h)
+  if (SongCount(game)) kinds.push_back({"songs", true});  // the games with songs (song_import.h's sources)
   return kinds;
 }
 
@@ -80,8 +83,7 @@ bool App::ImportTicked(SourceGame game, const char* kind) {
 void App::StartImport(SourceGame game, const std::filesystem::path& source) {
   ImportWhat what;
   what.characters = ImportTicked(game, "characters");
-  what.instruments = (game == SourceGame::kGhvh || game == SourceGame::kGhm || game == SourceGame::kGhsh) &&
-                     ImportTicked(game, "instruments");
+  what.instruments = HasInstruments(game) && ImportTicked(game, "instruments");
   what.venues = VenueCount(game) && ImportTicked(game, "venues");
   what.highways = HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar &&
                   ImportTicked(game, "highways") && !settings_.o.highway_folder.empty();

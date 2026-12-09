@@ -114,6 +114,11 @@ const std::set<uint32_t>& Gh5MaterialRuleTemplates();
 // A .skin in the GH5 layout (GH5's, Band Hero's, Gh3SkinToGh5's or WtSkinToGh5's) in WoR's; `extra_nodes` WoR node
 // records (0x60 each) after the skin's own (a cloth's control nodes).
 std::vector<uint8_t> Gh5SkinToWor(std::span<const uint8_t> skin, std::span<const uint8_t> extra_nodes = {});
+// A GH5 / Band Hero static model (an instrument's part: word 0 is 0, no skinning) in WoR's static layout: the
+// materials as Gh5SkinToWor's, each vertex's position 3 x float32 -> 4 x float16 (x, y, z, 1.0), the stride 4
+// smaller, the format | 0x8001, the data laid out again (GHWoRRecomp's local_docs/126 "C"; Panchovix's appendix B,
+// read for the facts). Throws std::runtime_error when the file is not one.
+std::vector<uint8_t> Gh5StaticToWor(std::span<const uint8_t> model);
 // One material of a GH5-layout file (a .skin's or a static scene's .scn) in WoR's layout (the two templates whose
 // parameters differ re-laid; the others as they are): Gh5SkinToWor's, for the venues' scenes (venue_import.cpp).
 std::vector<uint8_t> Gh5MaterialToWor(std::span<const uint8_t> material);

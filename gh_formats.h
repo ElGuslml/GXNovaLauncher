@@ -82,6 +82,8 @@ class ArchiveWriter {
  public:
   explicit ArchiveWriter(std::ostream& data) : data_(data) {}
   void Add(std::string_view path, std::span<const uint8_t> file);
+  // A file by its path's key and its kind's key (a GH5 body's node array: a .qb path, the kind .mqb).
+  void AddKeyed(uint32_t full, uint32_t kind, std::span<const uint8_t> file);
   std::vector<uint8_t> Index() const;
   size_t count() const { return entries_.size() / 32; }
   uint64_t data_size() const { return size_; }

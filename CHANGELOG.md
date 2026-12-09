@@ -4,6 +4,34 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GH5's and Band Hero's guests' guitars and basses (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's local_docs/126 "C"):
+- Mods > Import offers GH5 and Band Hero the Instruments tick: their guests' own instruments (Johnny Cash, Carlos
+  Santana, Matt Bellamy, Kurt Cobain, Shirley Manson; Tom Dumont, Tony Kanal, Taylor Swift, Adam Levine), 13 presets,
+  each guest look's guitar= / bass=, the guest songs' band instruments. Only these, not the games' whole
+  create-a-guitar.
+- GH5's instrument parts are static models: `gh::Gh5StaticToWor` (positions 3 x float32 -> 4 x float16, the stride 4
+  smaller, the format | 0x8001, the data laid out again; Panchovix's appendix B read for the facts). Against his 58
+  converted models: 58 of 58 byte for byte (6 from Band Hero's copy of the same key).
+- Their child parts are placed on the body's node array (`node_meshes`, the body's `.mqb` copied, `AddKeyed` keeps its
+  `.qb` path with the `.mqb` kind), so each new part's whole descriptor goes in the definitions (`desc=`, the game's
+  value text: keys as #XXXXXXXX, the games' factored structs inlined, the paint layers' masks left out with WoR's hero
+  user_layer_settings); `[instrument_parent]` adds a new body to a WoR part's placements, `[global]` a string struct
+  WoR lacks; the ids WoR uses for other parts (Band Hero's GTR142_neckhead, GTR_Pickup_Type2_PAF1) are ported with
+  `_BH`. Part names from the game's own texts.
+- Checked against the prototype (`build_gh5_instruments.py`): GH5 34 of 34 blocks and 59 of 59 files, Band Hero 35 of
+  35 and 53 of 53 identical.
+- GH5's and Band Hero's songs (below) were not run by Mods > Import: the GH5 / Band Hero branch of `ImportCharacters`
+  never called `ImportSongs`; it does now, with the songs ticked.
+
+GH5's and Band Hero's songs (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's local_docs/126 "B"):
+- Mods > Import offers GH5 and Band Hero the Songs tick: their 85 and 65 songs WoR's disc defines (`dlc501`-`dlc586`,
+  `dlc601`-`dlc668`) into `imported-songs-gh5` / `imported-songs-bh`, under WoR's names, so the game and online play
+  take them as the official songs. Their song paks are the GH5 / WoR engine's already: renamed only
+  (`RenamedSongPak`, the prototype's `gh5_song.convert`: the index's keys, the keys inside the .qb and .note files at
+  each word and inside the .perf at any byte, the .perf's gh5_actor_loops header), the disc's banks re-keyed. Against
+  the prototype: 425 of 425 files the same for GH5, 325 of 325 for Band Hero. The guests' songs get no
+  `default_band` note: the game plays their clips while that game's guests are on.
+
 Imported characters' shared textures (GH Warriors of Rock, 2026-12-08; GHWoRRecomp's crash at the main menu):
 - A look's skin may name textures its own .tex lacks: its game's shared ones (`DATA/COMPRESSED/PAK/global_model_tex`,
   `ZONES/global`). GH Smash Hits' Mario Greendale and GH Metallica's Zach Harmon (both looks) wear their game's

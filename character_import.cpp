@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <set>
@@ -1780,6 +1781,19 @@ class SourceArchive {
     if (auto index = files.Read(stem + ".pak.xen")) index_ = std::move(*index);
   }
   bool Has(uint32_t key) const { return Find(key) != SIZE_MAX; }
+  // A file by its path's key, with its kind (the index's first word), as 90_cloth/arch.read reads it: a CHNK file
+  // inflated to its size, another as it is.
+  std::optional<std::vector<uint8_t>> ReadKey(uint32_t key, uint32_t* kind) const {
+    const size_t i = Find(key);
+    if (i == SIZE_MAX) return std::nullopt;
+    auto raw = files_.ReadRange(data_, BE32(i + 4), BE32(i + 8));
+    if (!raw) return std::nullopt;
+    if (kind) *kind = BE32(i);
+    if (raw->size() < 4 || std::memcmp(raw->data(), "CHNK", 4) != 0) return raw;
+    std::vector<uint8_t> out = gh::Inflate(*raw);
+    if (out.size() > BE32(i + 12)) out.resize(BE32(i + 12));
+    return out;
+  }
   std::optional<std::vector<uint8_t>> Read(std::string_view path) const {
     const size_t i = Find(gh::Key(path));
     if (i == SIZE_MAX) return std::nullopt;
@@ -1873,10 +1887,540 @@ void StickOffsets(const WorRefs& refs, std::span<const uint8_t> drummer, std::ar
   }
 }
 
+// --- GH5's and Band Hero's guests' guitars and basses (GHWoRRecomp's local_docs/126 "C";
+//     evidence/126_gh5_guests/instruments/build_gh5_instruments.py, step by step) -------------------------------------
+
+// A guest's own instrument (Gustavo, 2026-12-08: only the guests' guitars and basses): our look ("" for a preset only
+// a song plays), the guest's profile in the game's Preset_Musician_Profiles_Locked, guitar or bass, the preset's id
+// and its name.
+struct Gh5Guest {
+  const char* look;
+  const char* profile;
+  const char* instrument;
+  const char* preset;
+  const char* name;
+};
+constexpr Gh5Guest kGh5Guests[] = {
+    {"GH5_JohnnyCash_1", "GH_Rocker_JohnnyCash", "guitar", "GH5_JohnnyCash_Acoustic", "Johnny Cash's acoustic"},
+    {"GH5_Santana_1", "GH_Rocker_Santana", "guitar", "GH5_Santana_PRS", "Carlos Santana's PRS"},
+    {"GH5_M_Bellamy", "GH_Rocker_MattBellamy", "guitar", "GH5_MattBellamy_Manson", "Matt Bellamy's Manson"},
+    {"GH5_KurtCobain", "GH_Rocker_KurtCobain", "guitar", "GH5_KurtCobain_Guitar", "Kurt Cobain's guitar"},
+    {"GH5_ShirleyManson", "GH_Rocker_ShirleyManson", "guitar", "GH5_ShirleyManson_PRS", "Shirley Manson's PRS"},
+};
+constexpr Gh5Guest kBhGuests[] = {
+    {"BH_TomDumont", "GH_Rocker_TomDumont", "guitar", "BH_TomDumont_Schecter", "Tom Dumont's Schecter"},
+    {"", "GH_Rocker_TomDumont2", "guitar", "BH_TomDumont_Schecter2", "Tom Dumont's Schecter 2"},
+    {"BH_TonyKanal", "GH_Rocker_TonyKanal", "bass", "BH_TonyKanal_Bass", "Tony Kanal's bass"},
+    {"", "GH_Rocker_TonyKanal2", "bass", "BH_TonyKanal_Bass2", "Tony Kanal's bass 2"},
+    {"BH_TaylorSwift", "GH_Rocker_TaylorSwift", "guitar", "BH_TaylorSwift_Taylor", "Taylor Swift's Taylor"},
+    {"BH_TaylorSwift2", "GH_Rocker_TaylorSwift2", "guitar", "BH_TaylorSwift_Taylor2", "Taylor Swift's Taylor 2"},
+    {"", "GH_Rocker_TaylorSwift3", "guitar", "BH_TaylorSwift_Taylor3", "Taylor Swift's Taylor 3"},
+    {"BH_AdamLevine", "GH_Rocker_AdamLevine", "guitar", "BH_AdamLevine_PRS", "Adam Levine's PRS"},
+};
+// The guest songs whose band plays another preset than the look's own (Band_NoDoubt_DontSpeak's TomDumont2 and
+// TonyKanal2; Band_NoDoubt_JustAGirl's TomDumont_CareerOnly, TomDumont2's parts; Band_TaylorSwift3's vocalist with her
+// guitar). A singer who plays a guitar (vocalist_guitar) otherwise plays her look's own.
+struct Gh5SongPreset {
+  const char* song;
+  const char* position;
+  const char* preset;
+};
+constexpr Gh5SongPreset kBhSongPresets[] = {{"dlc613", "guitarist", "BH_TomDumont_Schecter2"},
+                                            {"dlc613", "bassist", "BH_TonyKanal_Bass2"},
+                                            {"dlc628", "guitarist", "BH_TomDumont_Schecter2"},
+                                            {"dlc628", "bassist", "BH_TonyKanal_Bass"},
+                                            {"dlc667", "vocalist", "BH_TaylorSwift_Taylor3"}};
+// The instrument part arrays, as the definitions name them.
+constexpr const char* kCasInstrumentArrays[] = {
+    "CAS_Guitar_Body", "CAS_Guitar_Neck", "CAS_Guitar_Head", "CAS_Guitar_Pickguards", "CAS_Guitar_Bridges",
+    "CAS_Guitar_Knobs", "CAS_Guitar_Pickups", "CAS_Guitar_Misc", "CAS_Bass_Body", "CAS_Bass_Neck", "CAS_Bass_Head",
+    "CAS_Bass_Pickguards", "CAS_Bass_Bridges", "CAS_Bass_Knobs", "CAS_Bass_Pickups", "CAS_Bass_Misc"};
+
+using QbValue = std::shared_ptr<qb::Value>;
+
+// key_append: QBKey(a + b) from QBKey(a) (the keys are the CRC's running state).
+uint32_t KeyAppend(uint32_t key, std::string_view more) {
+  std::vector<uint8_t> b;
+  for (char c : more) {
+    c = c == '/' ? '\\' : c;
+    b.push_back(uint8_t(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+  }
+  return qb::Crc(b, key);
+}
+
+std::string KeyText(uint32_t k) {
+  char t[16];
+  std::snprintf(t, sizeof t, "#%08X", k);
+  return t;
+}
+
+const qb::Comp* CompOf(const qb::Value& s, uint32_t name) {
+  for (const qb::Comp& c : s.comps)
+    if (c.name == name) return &c;
+  return nullptr;
+}
+
+// qbtyped.text.
+std::string ValueText(uint8_t type, const qb::Value& v) {
+  char t[24];
+  switch (type) {
+    case 0x01:
+      return std::to_string(int32_t(v.word));
+    case 0x02:
+      std::snprintf(t, sizeof t, "f:%08X", v.word);
+      return t;
+    case 0x03: {
+      const std::string s(v.str.begin(), v.str.end());
+      if (s.find('"') != std::string::npos || s.find('\n') != std::string::npos) throw Failure("a string with a quote");
+      return "\"" + s + "\"";
+    }
+    case 0x0D:
+    case 0x1A:
+      return KeyText(v.word);
+    case 0x1C:
+      std::snprintf(t, sizeof t, "qs:%08X", v.word);
+      return t;
+    case 0x0A: {
+      std::string out = "{";
+      for (size_t i = 0; i < v.comps.size(); ++i) {
+        const qb::Comp& c = v.comps[i];
+        if (i) out += ",";
+        out += c.name == 0 ? ValueText(c.type, *c.v) : KeyText(c.name) + "=" + ValueText(c.type, *c.v);
+      }
+      return out + "}";
+    }
+    case 0x0C: {
+      std::string out = "[";
+      for (size_t i = 0; i < v.elems.size(); ++i) out += (i ? "," : "") + ValueText(v.array_type, *v.elems[i]);
+      return out + "]";
+    }
+  }
+  std::snprintf(t, sizeof t, "%02X", type);
+  throw Failure(std::string("a value of type ") + t + " in a descriptor");
+}
+
+// Source.expand: unnamed references to the game's globals (factored structs, node types) inlined, recursively.
+QbValue ExpandRefs(const QbValue& v, uint8_t type, const ghqb::QbGlobals& g) {
+  if (type == 0x0A) {
+    auto out = std::make_shared<qb::Value>(*v);
+    out->comps.clear();
+    for (const qb::Comp& c : v->comps) {
+      if (c.name == 0 && c.type == 0x1A) {
+        uint8_t t = 0;
+        const QbValue s = g.FirstData(c.v->word, &t);
+        if (!s || t != 0x0A) throw Failure("an unnamed reference to a non-struct " + KeyText(c.v->word));
+        const QbValue e = ExpandRefs(s, 0x0A, g);
+        out->comps.insert(out->comps.end(), e->comps.begin(), e->comps.end());
+      } else {
+        out->comps.push_back({c.type, c.name, ExpandRefs(c.v, c.type, g)});
+      }
+    }
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (QbValue& e : out->elems) e = ExpandRefs(e, v->array_type, g);
+    return out;
+  }
+  return v;
+}
+
+// renamed: names the map gives another key.
+QbValue Renamed(const QbValue& v, uint8_t type, const std::map<uint32_t, uint32_t>& m) {
+  if (type == 0x0D) {
+    auto it = m.find(v->word);
+    if (it == m.end()) return v;
+    auto out = std::make_shared<qb::Value>(*v);
+    out->word = it->second;
+    return out;
+  }
+  if (type == 0x0A) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (qb::Comp& c : out->comps) c.v = Renamed(c.v, c.type, m);
+    return out;
+  }
+  if (type == 0x0C) {
+    auto out = std::make_shared<qb::Value>(*v);
+    for (QbValue& e : out->elems) e = Renamed(e, v->array_type, m);
+    return out;
+  }
+  return v;
+}
+
+std::vector<QbValue> ArrayElems(const qb::Value& s, uint32_t name) {
+  const qb::Comp* c = CompOf(s, name);
+  return c && c->type == 0x0C ? c->v->elems : std::vector<QbValue>();
+}
+
+// placements.
+std::vector<QbValue> Placements(const qb::Value& e) {
+  const qb::Comp* nm = CompOf(e, gh::Key("node_meshes"));
+  return nm && nm->type == 0x0A ? ArrayElems(*nm->v, gh::Key("placements")) : std::vector<QbValue>();
+}
+
+// meshes: the model paths' keys a part draws (its mesh, its placements' meshes), sorted.
+std::vector<uint32_t> PartMeshes(const qb::Value& e) {
+  std::set<uint32_t> out;
+  if (const qb::Comp* m = CompOf(e, gh::Key("mesh"))) out.insert(m->v->word);
+  for (const QbValue& p : Placements(e)) {
+    for (const QbValue& x : ArrayElems(*p, gh::Key("meshes"))) {
+      if (const qb::Comp* mm = CompOf(*x, gh::Key("mesh"))) out.insert(mm->v->word);
+    }
+  }
+  return {out.begin(), out.end()};
+}
+
+std::vector<uint32_t> PlacementParents(const qb::Value& p) {
+  std::vector<uint32_t> out;
+  for (const QbValue& x : ArrayElems(p, gh::Key("parents"))) out.push_back(x->word);
+  return out;
+}
+
+// textures: the keys of the texture names a descriptor or a cap names (base_tex, texture).
+void TextureKeys(uint8_t type, const qb::Value& v, std::vector<uint32_t>& out) {
+  if (type == 0x0A) {
+    for (const qb::Comp& c : v.comps) {
+      if ((c.name == gh::Key("base_tex") || c.name == gh::Key("texture")) && (c.type == 0x03 || c.type == 0x0D)) {
+        if (c.type == 0x0D) {
+          out.push_back(c.v->word);
+        } else {
+          std::string s(c.v->str.begin(), c.v->str.end());
+          std::replace(s.begin(), s.end(), '/', '\\');
+          const std::string low = LowerAscii(s);
+          if (low.size() > 4 && (low.ends_with(".dds") || low.ends_with(".img"))) s = s.substr(0, s.rfind('.'));
+          out.push_back(gh::Key(s));
+        }
+      } else {
+        TextureKeys(c.type, *c.v, out);
+      }
+    }
+  } else if (type == 0x0C) {
+    for (const QbValue& e : v.elems) TextureKeys(v.array_type, *e, out);
+  }
+}
+uint32_t TextureKeyOf(const qb::Comp& c) {
+  qb::Value s;
+  s.comps.push_back({c.type, gh::Key("texture"), c.v});
+  std::vector<uint32_t> k;
+  TextureKeys(0x0A, s, k);
+  if (k.empty()) throw Failure("a cap's texture not understood");
+  return k[0];
+}
+
+struct Gh5InstrumentPart {
+  int array;   // in kCasInstrumentArrays
+  uint32_t did;
+  QbValue node;
+};
+
+class Gh5Instruments {
+ public:
+  Gh5Instruments(const SourceFiles& files, const std::filesystem::path& wor_archives, bool bh, uint32_t language)
+      : bh_(bh), suffix_(bh ? "_BH" : "_GH5"), pieces_(files, kGh5Pieces), global_(files, kGh5Global) {
+    auto qb = [](const std::vector<uint8_t>& index, const std::vector<uint8_t>& pab) {
+      return ghqb::ReadQbPab(gh::Inflate(index), gh::Inflate(pab));
+    };
+    const auto index = files.Read("DATA/COMPRESSED/PAK/qb.pak.xen"), pab = files.Read("DATA/COMPRESSED/PAK/qb.pab.xen");
+    if (!index || !pab) throw Failure("the game's qb.pak not found");
+    src_ = qb(*index, *pab);
+    const std::filesystem::path wor_pak = wor_archives.parent_path().parent_path() / "compressed" / "PAK";
+    wor_ = qb(ReadWhole(wor_pak / "qb.pak.xen"), ReadWhole(wor_pak / "qb.pab.xen"));
+    for (const char* name : {"cas_pieces", "cas_globalarchive"}) {
+      const std::vector<uint8_t> idx = ReadWhole(wor_archives / (std::string(name) + ".pak.xen"));
+      for (size_t i = 0; i + 32 <= idx.size(); i += 32) {
+        if (gh::BE32(idx, i) == 0) break;
+        wor_files_.insert(gh::BE32(idx, i + 16));
+        if (gh::BE32(idx, i) == gh::Key(".last")) break;
+      }
+    }
+    ById(src_, src_parts_);
+    ById(wor_, wor_parts_);
+    uint8_t t = 0;
+    if (const QbValue v = src_.FirstData(gh::Key("Preset_Musician_Profiles_Locked"), &t); v && t == 0x0C) {
+      for (const QbValue& p : v->elems) {
+        if (const qb::Comp* n = CompOf(*p, gh::Key("name"))) profiles_[n->v->word] = p;   // the last of a name
+      }
+    }
+    texts_ = GameTexts(files, language);
+  }
+
+  // The parts a guest's profile plays on that instrument, in its appearance's order.
+  std::vector<Gh5InstrumentPart> Parts(const Gh5Guest& g) const {
+    auto it = profiles_.find(gh::Key(g.profile));
+    if (it == profiles_.end()) throw Failure(std::string("no profile ") + g.profile);
+    const qb::Comp* app = CompOf(*it->second, gh::Key("appearance"));
+    if (!app || app->type != 0x0A) throw Failure(std::string("no appearance in ") + g.profile);
+    std::vector<Gh5InstrumentPart> out;
+    const std::string prefix = std::string("cas_") + g.instrument;
+    for (const qb::Comp& c : app->v->comps) {
+      int a = -1;
+      for (int i = 0; i < int(std::size(kCasInstrumentArrays)); ++i)
+        if (gh::Key(kCasInstrumentArrays[i]) == c.name) a = i;
+      if (c.type != 0x0A || a < 0 || !LowerAscii(kCasInstrumentArrays[a]).starts_with(prefix)) continue;
+      const qb::Comp* d = CompOf(*c.v, gh::Key("desc_id"));
+      if (d && d->v->word != gh::Key("none")) out.push_back({a, d->v->word, c.v});
+    }
+    return out;
+  }
+
+  // rename_map: the ids WoR has for another part (other models), ported under the game's suffix.
+  void Renames(std::span<const Gh5Guest> guests) {
+    for (const Gh5Guest& g : guests) {
+      for (const Gh5InstrumentPart& p : Parts(g)) {
+        auto w = wor_parts_.find({p.array, p.did});
+        if (w != wor_parts_.end() && PartMeshes(*w->second) != PartMeshes(*Source(p))) {
+          renames_[p.did] = KeyAppend(p.did, suffix_);
+        }
+      }
+    }
+  }
+
+  // build: the definitions' blocks and the files, the presets written.
+  struct Output {
+    std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> blocks;
+    std::vector<std::tuple<uint32_t, uint32_t, std::vector<uint8_t>>> files;   // full key, kind, bytes
+    std::set<std::string> presets;
+  };
+  Output Build(std::span<const Gh5Guest> guests) {
+    Renames(guests);
+    uint8_t t = 0;
+    const QbValue hero_cap = wor_.FirstData(gh::Key("car_rocker_guitars_factoredGlobal_81"), &t);
+    if (!hero_cap || t != 0x0A) throw Failure("WoR's car_rocker_guitars_factoredGlobal_81 not found");
+    const std::vector<qb::Comp> hero = ExpandRefs(hero_cap, 0x0A, wor_)->comps;
+    Output out;
+    std::set<std::pair<int, uint32_t>> seen_parts;
+    std::set<uint32_t> globals_done;
+    std::vector<uint32_t> mesh_keys, tex_keys;
+    auto add_meshes = [&](const qb::Value& e) {
+      for (uint32_t mk : PartMeshes(e))
+        if (std::find(mesh_keys.begin(), mesh_keys.end(), mk) == mesh_keys.end()) mesh_keys.push_back(mk);
+    };
+    auto add_textures = [&](uint8_t type, const qb::Value& v) {
+      std::vector<uint32_t> k;
+      TextureKeys(type, v, k);
+      for (uint32_t x : k)
+        if (std::find(tex_keys.begin(), tex_keys.end(), x) == tex_keys.end()) tex_keys.push_back(x);
+    };
+    const uint32_t k_parents = gh::Key("parents");
+    for (const Gh5Guest& g : guests) {
+      const std::vector<Gh5InstrumentPart> parts = Parts(g);
+      uint32_t body = 0;
+      for (const Gh5InstrumentPart& p : parts)
+        if (LowerAscii(kCasInstrumentArrays[p.array]).ends_with("_body")) body = p.did;
+      if (!body) throw Failure(std::string("no body in ") + g.profile);
+      for (const Gh5InstrumentPart& p : parts) {
+        const uint32_t new_id = Renamed(p.did);
+        if (!seen_parts.insert({p.array, new_id}).second) continue;
+        const QbValue src = Source(p);
+        const std::string an = kCasInstrumentArrays[p.array];
+        auto w = wor_parts_.find({p.array, p.did});
+        if (w != wor_parts_.end() && !renames_.count(p.did)) {
+          // WoR's part: the new body added to its placements where they do not name it
+          bool named = false;
+          for (const QbValue& pl : Placements(*w->second)) {
+            const auto par = PlacementParents(*pl);
+            if (std::find(par.begin(), par.end(), body) != par.end()) named = true;
+          }
+          if (CompOf(*src, gh::Key("node_meshes")) && !named) {
+            for (const QbValue& pl : Placements(*src)) {
+              const auto par = PlacementParents(*pl);
+              if (std::find(par.begin(), par.end(), body) == par.end()) continue;
+              auto without = std::make_shared<qb::Value>(*pl);
+              std::erase_if(without->comps, [&](const qb::Comp& c) { return c.name == k_parents; });
+              const QbValue placed = ExpandRefs(without, 0x0A, src_);
+              out.blocks.push_back({"instrument_parent",
+                                    {{"array", an}, {"id", KeyText(p.did)}, {"parent", KeyText(body)},
+                                     {"placement", ValueText(0x0A, *placed)}}});
+              // the placement's meshes (meshes() of a struct holding only it)
+              qb::Value holder, nm;
+              auto arr = std::make_shared<qb::Value>();
+              arr->array_type = 0x0A;
+              arr->elems = {placed};
+              nm.comps.push_back({0x0C, gh::Key("placements"), arr});
+              holder.comps.push_back({0x0A, gh::Key("node_meshes"), std::make_shared<qb::Value>(nm)});
+              add_meshes(holder);
+            }
+          }
+          continue;
+        }
+        add_meshes(*src);
+        add_textures(0x0A, *ExpandRefs(src, 0x0A, src_));
+        std::vector<std::pair<std::string, std::string>> fields = {
+            {"array", an}, {"id", KeyText(new_id)}, {"game", bh_ ? "bh" : "gh5"}};
+        if (const qb::Comp* fd = CompOf(*src, gh::Key("frontend_desc")); fd && fd->type == 0x1C) {
+          auto it = texts_.find(fd->v->word);
+          if (it != texts_.end() && !it->second.empty()) fields.emplace_back("name", it->second);
+        }
+        if (const qb::Comp* m = CompOf(*src, gh::Key("mesh"))) fields.emplace_back("mesh", KeyText(m->v->word));
+        fields.emplace_back("desc", Descriptor(src, hero));
+        out.blocks.push_back({"instrument", std::move(fields)});
+        // the string globals its bridge names that WoR lacks
+        for (const qb::Comp& c : src->comps) {
+          const bool string_key = c.name == gh::Key("guitar_string_start") || c.name == gh::Key("guitar_string_end") ||
+                                  c.name == gh::Key("bass_string_start") || c.name == gh::Key("bass_string_end");
+          if (!string_key || c.type != 0x0D || wor_.FirstData(c.v->word) || !globals_done.insert(c.v->word).second) {
+            continue;
+          }
+          uint8_t gt = 0;
+          const QbValue gv = src_.FirstData(c.v->word, &gt);
+          if (!gv) throw Failure("the global " + KeyText(c.v->word) + " not found");
+          out.blocks.push_back({"global", {{"name", KeyText(c.v->word)}, {"value", ValueText(gt, *ExpandRefs(gv, gt, src_))}}});
+        }
+      }
+      // the preset: its parts, colours and cap (cap_line)
+      std::vector<std::string> colors, cap;
+      for (const Gh5InstrumentPart& p : parts) {
+        const std::string an = kCasInstrumentArrays[p.array];
+        if (const qb::Comp* cm = CompOf(*p.node, gh::Key("chosen_materials")); cm && cm->type == 0x0A) {
+          std::string line = an + ":";
+          for (size_t i = 0; i < cm->v->comps.size(); ++i) {
+            line += (i ? "," : "") + KeyText(cm->v->comps[i].name) + "=" + KeyText(cm->v->comps[i].v->word);
+          }
+          colors.push_back(line);
+        }
+        for (const QbValue& L : ArrayElems(*p.node, gh::Key("cap"))) {
+          const qb::Comp* base = CompOf(*L, gh::Key("base_tex"));
+          if (!base) throw Failure("a cap without its base_tex");
+          std::string entry = an + ">" + KeyText(TextureKeyOf(*base));
+          for (const QbValue& pl : ArrayElems(*L, gh::Key("pre_layer"))) {
+            const qb::Comp* tex = CompOf(*pl, gh::Key("texture"));
+            if (!tex) throw Failure("a cap layer without its texture");
+            const qb::Comp* flags = CompOf(*pl, gh::Key("flags"));
+            entry += "|" + KeyText(TextureKeyOf(*tex)) + "," + (flags ? std::to_string(flags->v->word) : "");
+            for (const qb::Comp& c : pl->comps)
+              if (c.name == gh::Key("color")) entry += "," + KeyText(c.v->word);
+          }
+          cap.push_back(entry);
+        }
+      }
+      for (const Gh5InstrumentPart& p : parts) add_textures(0x0A, *p.node);
+      std::string part_list;
+      for (const Gh5InstrumentPart& p : parts) {
+        part_list += (part_list.empty() ? "" : ";") + std::string(kCasInstrumentArrays[p.array]) + ":" +
+                     KeyText(Renamed(p.did));
+      }
+      std::vector<std::pair<std::string, std::string>> preset = {
+          {"id", g.preset}, {"instrument", g.instrument}, {"name", g.name}, {"parts", part_list}};
+      auto join = [](const std::vector<std::string>& v) {
+        std::string s;
+        for (size_t i = 0; i < v.size(); ++i) s += (i ? ";" : "") + v[i];
+        return s;
+      };
+      if (!colors.empty()) preset.emplace_back("colors", join(colors));
+      if (!cap.empty()) preset.emplace_back("cap", join(cap));
+      out.blocks.push_back({"instrument_preset", std::move(preset)});
+      out.presets.insert(g.preset);
+    }
+    // model_files, then the images
+    for (uint32_t mk : mesh_keys) {
+      if (wor_files_.count(KeyAppend(mk, ".skin"))) continue;
+      for (const char* ext : {".skin", ".tex", ".qb"}) {
+        const uint32_t full = KeyAppend(mk, ext);
+        uint32_t kind = 0;
+        auto data = pieces_.ReadKey(full, &kind);
+        if (!data) data = global_.ReadKey(full, &kind);
+        if (!data) {
+          if (std::string_view(ext) == ".qb") continue;
+          throw Failure("no " + KeyText(mk) + ext + " in the game's archives");
+        }
+        if (std::string_view(ext) == ".skin") *data = gh::BE32(*data, 0) == 0 ? gh::Gh5StaticToWor(*data) : gh::Gh5SkinToWor(*data);
+        out.files.emplace_back(full, kind, std::move(*data));
+      }
+    }
+    for (uint32_t tk : tex_keys) {
+      const uint32_t full = KeyAppend(tk, ".img");
+      if (wor_files_.count(full)) continue;
+      uint32_t kind = 0;
+      auto data = pieces_.ReadKey(full, &kind);
+      if (!data) data = global_.ReadKey(full, &kind);
+      if (!data) throw Failure("the image " + KeyText(tk) + ".img not in the game's archives");
+      out.files.emplace_back(full, kind, std::move(*data));
+    }
+    return out;
+  }
+
+ private:
+  static std::vector<uint8_t> ReadWhole(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) throw Failure("cannot read " + Utf8(p));
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
+  }
+  static void ById(const ghqb::QbGlobals& g, std::map<std::pair<int, uint32_t>, QbValue>& out) {
+    for (int a = 0; a < int(std::size(kCasInstrumentArrays)); ++a) {
+      uint8_t t = 0;
+      const QbValue v = g.FirstData(gh::Key(kCasInstrumentArrays[a]), &t);
+      if (!v || t != 0x0C || v->array_type != 0x0A) continue;
+      for (const QbValue& e : v->elems) {
+        if (const qb::Comp* d = CompOf(*e, gh::Key("desc_id"))) out[{a, d->v->word}] = e;   // the last of an id
+      }
+    }
+  }
+  QbValue Source(const Gh5InstrumentPart& p) const {
+    auto it = src_parts_.find({p.array, p.did});
+    if (it == src_parts_.end()) throw Failure("no part " + KeyText(p.did) + " in the game's arrays");
+    return it->second;
+  }
+  uint32_t Renamed(uint32_t did) const {
+    auto it = renames_.find(did);
+    return it == renames_.end() ? did : it->second;
+  }
+  // descriptor.
+  std::string Descriptor(const QbValue& src, const std::vector<qb::Comp>& hero) const {
+    const QbValue e = launcher::Renamed(ExpandRefs(src, 0x0A, src_), 0x0A, renames_);
+    qb::Value out;
+    static const uint32_t kDrop[] = {gh::Key("desc_id"), gh::Key("frontend_desc"), gh::Key("mesh"), gh::Key("pak_num"),
+                                     gh::Key("random_weight")};
+    for (const qb::Comp& c0 : e->comps) {
+      if (std::find(std::begin(kDrop), std::end(kDrop), c0.name) != std::end(kDrop)) continue;
+      qb::Comp c = c0;
+      if (c.name == gh::Key("cap_textures") && c.type == 0x0C) {
+        auto arr = std::make_shared<qb::Value>(*c.v);
+        for (QbValue& x : arr->elems) {
+          auto entry = std::make_shared<qb::Value>(*x);
+          std::erase_if(entry->comps, [](const qb::Comp& y) { return y.name == gh::Key("preset_layers"); });
+          if (!CompOf(*entry, gh::Key("user_layer_settings"))) {
+            entry->comps.insert(entry->comps.end(), hero.begin(), hero.end());
+          }
+          x = entry;
+        }
+        c.v = arr;
+      }
+      out.comps.push_back(c);
+    }
+    return ValueText(0x0A, out);
+  }
+
+  bool bh_;
+  std::string suffix_;
+  SourceArchive pieces_, global_;
+  ghqb::QbGlobals src_, wor_;
+  std::set<uint32_t> wor_files_;
+  std::map<std::pair<int, uint32_t>, QbValue> src_parts_, wor_parts_;
+  std::unordered_map<uint32_t, QbValue> profiles_;
+  std::unordered_map<uint32_t, std::string> texts_;
+  std::map<uint32_t, uint32_t> renames_;
+};
+
 ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_archives,
                        const std::filesystem::path& out_dir, const ImportTexts& texts,
-                       const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
+                       const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
+                       const ImportWhat& what) {
   const bool bh = game == SourceGame::kBh;
+  // Its guests' guitars and basses (local_docs/126 "C"), with Instruments ticked: all of them or the import fails.
+  const std::span<const Gh5Guest> guests = bh ? std::span<const Gh5Guest>(kBhGuests) : std::span<const Gh5Guest>(kGh5Guests);
+  Gh5Instruments::Output instruments;
+  if (what.instruments) {
+    try {
+      instruments = Gh5Instruments(files, wor_archives, bh, texts.language).Build(guests);
+    } catch (const std::runtime_error& e) {
+      throw Failure(std::string("the guests' instruments: ") + e.what());
+    }
+  }
+  auto look_preset = [&](std::string_view look_id) -> const Gh5Guest* {
+    for (const Gh5Guest& g : guests)
+      if (*g.look && look_id == g.look && instruments.presets.count(g.preset)) return &g;
+    return nullptr;
+  };
   const std::span<const Gh5Look> looks = bh ? std::span<const Gh5Look>(kBhLooks) : std::span<const Gh5Look>(kGh5Looks);
   const std::string id = bh ? "bh" : "gh5", prefix = bh ? "BH" : "GH5", title = bh ? "Band Hero" : "GH5";
   ImportResult result;
@@ -1905,7 +2449,7 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
   pack.defs = "# " + title + "'s characters, imported by the launcher from " + files.Describe() + "\n\n";
   std::map<std::string, int> looks_of;  // a celebrity's looks so far: Outfit N
   int done = 0;
-  for (const Gh5Look& look : looks) {
+  for (const Gh5Look& look : what.characters ? looks : std::span<const Gh5Look>()) {
     if (cancel && cancel->load()) throw Failure("cancelled");
     if (progress) progress(done, int(looks.size()));
     ++done;
@@ -1998,6 +2542,7 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
                                      {"cloth_coll_bones", hair.collision_bones}});
         ++result.with_hair;
       }
+      if (const Gh5Guest* g = look_preset(prefix + "_" + base)) fields.emplace_back(g->instrument, g->preset);
       fields.insert(fields.end(),
                     {{"game", id}, {"group", LowerAscii(look.who)}, {"group_name", name}, {"variant", variant}});
       pack.Define(fields);
@@ -2006,8 +2551,12 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
       result.skipped.push_back(std::string(look.desc_id) + ": " + e.what());
     }
   }
+  for (const auto& [full, kind, data] : instruments.files) pack.archive().AddKeyed(full, kind, data);
+  for (const auto& [section, fields] : instruments.blocks) pack.Define(fields, section.c_str());
+  result.instruments += int(instruments.presets.size());
   // Its guest artists' songs (Mods > Characters' guest row): the game gives them their guest while that row is on.
-  for (const GuestSong& g : game == SourceGame::kBh ? std::span(kBhGuestSongs) : std::span(kGh5GuestSongs)) {
+  for (const GuestSong& g : !what.characters ? std::span<const GuestSong>()
+                            : game == SourceGame::kBh ? std::span(kBhGuestSongs) : std::span(kGh5GuestSongs)) {
     char key[16];
     std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song}};
     std::snprintf(key, sizeof key, "%08x", g.title);
@@ -2018,11 +2567,21 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
     fields.insert(fields.end(), {{"guitarist", g.guitarist}, {"bassist", g.bassist}, {"drummer", g.drummer},
                                  {"vocalist", g.vocalist}, {"guest", "1"}});
     if (g.vocalist_guitar) fields.emplace_back("vocalist_guitar", "1");
+    // the guest band's instruments: the song's own presets, else a singer with a guitar plays her look's
+    bool vocalist = false;
+    for (const Gh5SongPreset& sp : bh ? std::span(kBhSongPresets) : std::span<const Gh5SongPreset>()) {
+      if (std::string_view(sp.song) != g.song || !instruments.presets.count(sp.preset)) continue;
+      fields.emplace_back(std::string(sp.position) + "_instrument", sp.preset);
+      vocalist |= std::string_view(sp.position) == "vocalist";
+    }
+    if (g.vocalist_guitar && !vocalist) {
+      if (const Gh5Guest* lg = look_preset(g.vocalist)) fields.emplace_back("vocalist_instrument", lg->preset);
+    }
     pack.Define(fields, "song");
   }
   if (progress) progress(done, int(looks.size()));
   result.bytes = pack.Finish();
-  if (result.characters == 0) throw Failure("no " + title + " character could be converted");
+  if (what.characters && result.characters == 0) throw Failure("no " + title + " character could be converted");
   return result;
 }
 
@@ -2257,27 +2816,41 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
       }
       case SourceGame::kGh5:
       case SourceGame::kBh: {
-        // Its characters, then its venues (venue_import.h), one bar for both.
+        // Its characters and its guests' instruments, then its venues (venue_import.h), then its songs
+        // (song_import.h), one bar for all.
         const int venues = what.venues ? VenueCount(game) : 0;
+        const int song_count = songs ? SongCount(game) : 0;
         int looks = 0;
-        if (what.characters) {
+        if (what.characters || what.instruments) {
           result = ImportGh5(
               game, files, wor_archives, work, texts,
               [&](int done, int total) {
                 looks = total;
-                if (progress) progress(done, total + venues);
+                if (progress) progress(done, total + venues + song_count);
               },
-              cancel);
+              cancel, what);
         }
         if (venues) {
           // WoR's DATA folder (wor_archives is its pak\archive).
           ImportVenues(
               game, files, wor_archives.parent_path().parent_path(), work, texts, result,
               [&](int done, int total) {
-                if (progress) progress(looks + done, looks + total);
+                if (progress) progress(looks + done, looks + total + song_count);
               },
               cancel);
         }
+        if (song_count) {
+          const SongImportResult s = ImportSongs(
+              game, files, wor_archives.parent_path().parent_path(), songs_work, {},
+              [&](int done, int total) {
+                if (progress) progress(looks + venues + done, looks + venues + total);
+              },
+              cancel);
+          result.songs = s.songs;
+          for (const std::string& n : s.notes) result.notes.push_back(n);
+        }
+        // Only its songs ticked: the pack stays as it is.
+        write_pack = what.characters || what.instruments || venues;
         break;
       }
     }

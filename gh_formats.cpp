@@ -207,6 +207,15 @@ std::optional<std::vector<uint8_t>> ArchiveReader::Read(std::string_view path) c
 }
 
 void ArchiveWriter::Add(std::string_view path, std::span<const uint8_t> file) {
+  // The extension with its dot, as the games key a file's kind.
+  const size_t dot = path.find_last_of('.');
+  const size_t slash = path.find_last_of("\\/");
+  const std::string_view ext =
+      dot != std::string_view::npos && (slash == std::string_view::npos || dot > slash) ? path.substr(dot) : "";
+  AddKeyed(Key(path), Key(ext), file);
+}
+
+void ArchiveWriter::AddKeyed(uint32_t full, uint32_t kind, std::span<const uint8_t> file) {
   struct Part {
     std::vector<uint8_t> z;
     size_t size, place;
@@ -236,18 +245,13 @@ void ArchiveWriter::Add(std::string_view path, std::span<const uint8_t> file) {
   }
   data_.write(reinterpret_cast<const char*>(blob.data()), std::streamsize(blob.size()));
   size_ += blob.size();
-  // The extension with its dot, as the games key a file's kind.
-  const size_t dot = path.find_last_of('.');
-  const size_t slash = path.find_last_of("\\/");
-  const std::string_view ext =
-      dot != std::string_view::npos && (slash == std::string_view::npos || dot > slash) ? path.substr(dot) : "";
   const size_t e = entries_.size();
   entries_.resize(e + 32, 0);
-  PutBE32(entries_, e, Key(ext));
+  PutBE32(entries_, e, kind);
   PutBE32(entries_, e + 4, uint32_t(off));
   PutBE32(entries_, e + 8, uint32_t(blob.size()));
   PutBE32(entries_, e + 12, uint32_t(file.size()));
-  PutBE32(entries_, e + 16, Key(path));
+  PutBE32(entries_, e + 16, full);
   PutBE32(entries_, e + 20, uint32_t(parts.size()));
   PutBE32(entries_, e + 24, uint32_t(parts.size() > 1 ? disks[0] : blob.size()));
   PutBE32(entries_, e + 28, 0x200);
