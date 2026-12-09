@@ -1638,12 +1638,12 @@ struct GuestSong {
   bool vocalist_guitar;
 };
 constexpr GuestSong kGh5GuestSongs[] = {
-    {"dlc535", 0xA035983B, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc535", 0xA035983B, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain_Lefty", true},
     {"dlc546", 0xAAF106D1, 0xF2712353, "Band_Santana", "", "", "", "GH5_Santana_1", true},
     {"dlc548", 0x987F198D, 0x134D4360, "Band_ShirleyManson", "", "", "", "GH5_ShirleyManson", false},
     {"dlc550", 0x14B53D96, 0xB1AA12ED, "Band_MattBellamy", "", "", "", "GH5_M_Bellamy", true},
     {"dlc551", 0x740A8D19, 0x3A825A9B, "Band_JohnnyCash", "", "", "", "GH5_JohnnyCash_1", true},
-    {"dlc560", 0x9C0AD8A3, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc560", 0x9C0AD8A3, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain_Lefty", true},
 };
 constexpr GuestSong kBhGuestSongs[] = {
     {"dlc613", 0x458E0014, 0x83DBB173, "Band_NoDoubt_DontSpeak", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung",
@@ -2401,6 +2401,8 @@ class Gh5Instruments {
   std::map<uint32_t, uint32_t> renames_;
 };
 
+constexpr std::string_view kLeftySuffix = "_Lefty";
+
 ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::filesystem::path& wor_archives,
                        const std::filesystem::path& out_dir, const ImportTexts& texts,
                        const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
@@ -2417,6 +2419,7 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
     }
   }
   auto look_preset = [&](std::string_view look_id) -> const Gh5Guest* {
+    if (look_id.ends_with(kLeftySuffix)) look_id.remove_suffix(kLeftySuffix.size());   // the look it is of
     for (const Gh5Guest& g : guests)
       if (*g.look && look_id == g.look && instruments.presets.count(g.preset)) return &g;
     return nullptr;
@@ -2546,6 +2549,21 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
       fields.insert(fields.end(),
                     {{"game", id}, {"group", LowerAscii(look.who)}, {"group_name", name}, {"variant", variant}});
       pack.Define(fields);
+      // GH5's band plays Kurt Cobain left-handed in his songs (Band_KurtCobain's GH_Rocker_KurtCobain_Lefty, the same
+      // model and skeleton with lefty = 1), and his songs' captures are left-handed (GHWoRRecomp's local_docs/126):
+      // the same look, lefty, in no menu (its GL strums are in his song paks only), his songs' singer (kGh5GuestSongs)
+      // and gone with the look when the player switches it off (look_of).
+      if (!bh && std::string_view(look.desc_id) == "KurtCobain") {
+        auto lefty = fields;
+        lefty[0].second += std::string(kLeftySuffix);
+        lefty.insert(lefty.end(), {{"lefty", "1"}, {"song_only", "1"}, {"look_of", prefix + "_" + base}});
+        // his own left-handed animations: GH5's lefty profile's win and lose, and before the song his intro (in his
+        // song paks; WoR's guitarist idle is right-handed and its arms crossed with lefty's elbows)
+        lefty.insert(lefty.end(), {{"intro_anims", "cobain_intro_01"},
+                                   {"win_anims", "G_Lefty_win_waving"},
+                                   {"lose_anims", "G_Lefty_Lose_Depressed"}});
+        pack.Define(lefty);
+      }
       ++result.characters;
     } catch (const std::runtime_error& e) {
       result.skipped.push_back(std::string(look.desc_id) + ": " + e.what());
@@ -2631,6 +2649,7 @@ std::vector<ImportedLook> ReadImportedLooks(const std::filesystem::path& definit
     const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
     ImportedLook& look = out.back();
     if (key == "id") look.id = value;
+    if (key == "song_only" && value == "1") look.id.clear();   // in no menu: a look only its songs play
     if (key == "group") look.group = value;
     if (key == "group_name") look.group_name = value;
     if (key == "variant") look.variant = value;
