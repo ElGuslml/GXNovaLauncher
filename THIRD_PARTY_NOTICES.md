@@ -14,6 +14,9 @@ Files in this repository from other projects:
 - **stb_image_write** (`thirdparty/stb/stb_image_write.h`, v1.16): https://github.com/nothings/stb, Copyright (c) 2017
   Sean Barrett, MIT license or public domain (the file's end). Only its deflate compressor is used: the archives of
   characters imported from other games (`character_import.cpp`).
+- **meshoptimizer** (`thirdparty/meshoptimizer/`, version 1.3's simplifier): https://github.com/zeux/meshoptimizer,
+  Copyright (c) 2016-2026 Arseny Kapoulkine, MIT license (`thirdparty/meshoptimizer/LICENSE.md`). It simplifies
+  imported custom characters (`wtde_skin.cpp`). A game that ships the launcher includes its notice.
 
 The launcher is also built with SDL 3 (zlib), Dear ImGui (MIT), toml++ (MIT) and stb (MIT or public domain), taken
 from the ReXGlue SDK's tree; their notices are the SDK's.
