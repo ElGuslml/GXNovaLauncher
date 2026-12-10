@@ -2411,6 +2411,31 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
     }
     items.push_back(std::move(it));
   }
+  // The band moments' cameras (Moment01-10, each on moment_cam_lock_target_NN, the clip's camera animation): Band
+  // Hero's Mall has no <zone>_cameras_moments, and WoR's cut of a moment in a zone without one showed a still shot from
+  // the floor, so a WoR song's moments (Bohemian Rhapsody's faces) were lost there. WoR's own default_cameras_moments
+  // under the zone's name (gh5_zone_to_wor.crowd_qb's moments).
+  {
+    const uint32_t k_moments = gh::Key(zone + "_cameras_moments");
+    const uint8_t word[4] = {uint8_t(k_moments >> 24), uint8_t(k_moments >> 16), uint8_t(k_moments >> 8),
+                             uint8_t(k_moments)};
+    bool has_moments = false;
+    for (const Entry& e : out) {
+      if (e.kind == kQb && std::search(e.data.begin(), e.data.end(), word, word + 4) != e.data.end()) {
+        has_moments = true;
+        break;
+      }
+    }
+    const uint32_t k_default = gh::Key("default_cameras_moments");
+    if (!has_moments) {
+      if (!sh.wor || !sh.wor->Has(k_default)) throw Failure("WoR's default_cameras_moments not found");
+      OutItem it;
+      it.key = k_moments;
+      it.type = sh.wor->TypeOf(k_default);
+      it.value = sh.wor->Value(k_default);
+      items.push_back(std::move(it));
+    }
+  }
   if (!items.empty()) {
     Entry q;
     q.kind = kQb;
@@ -2592,7 +2617,9 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
     sh.source = ReadQbPab(gh::Inflate(*index), gh::Inflate(*pab));
   }
   // WoR's own globals: the ones a recipe takes, and the namesakes wor_look and near_fade read.
-  bool need_wor = false, need_source_lut = false;
+  // WoR's globals: a recipe's, and default_cameras_moments for a zone without its own moments' cameras (found only
+  // once the zone is read).
+  bool need_wor = true, need_source_lut = false;
   for (const VenueRecipe& rc : recipes) {
     need_source_lut |= rc.tone_map != nullptr;
     for (const VenueExtra& x : rc.extras) {

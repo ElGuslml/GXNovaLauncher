@@ -4,6 +4,14 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+Band Hero's Mall of Fame Tour: the band moments' cameras (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's
+local_docs/131):
+- Mall is the only imported zone without `<zone>_cameras_moments` (Band Hero's own has none), and WoR's cut of a moment
+  there showed a still shot from the floor: a WoR song's moments (Bohemian Rhapsody's four faces) were lost. The venue
+  import gives a zone without its own WoR's `default_cameras_moments` under the zone's name (Moment01-10 on
+  `moment_cam_lock_target_NN`); WoR's qb.pak / qb.pab are now always read for it. C++ = Python on Band Hero's 10 zones;
+  only Mall changes. Players re-import Band Hero's venues.
+
 GH5's and Band Hero's guest songs: the singer with a guitar's mic stand (GH Warriors of Rock, 2026-12-09;
 GHWoRRecomp's local_docs/126, the stretched arms):
 - Johnny Cash's, Matt Bellamy's and Taylor Swift's (You Belong With Me) singing captures were made on GH5's guitar
