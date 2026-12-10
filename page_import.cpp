@@ -280,7 +280,7 @@ void App::ImportCategory(const ImRect& rect) {
       std::snprintf(text, sizeof(text), t_.characters_found, source->found_name.c_str());
       sub = text;
     } else {
-      sub = t_.characters_not_found;
+      sub = info.game == SourceGame::kGhwtde ? t_.characters_ghwtde_choose : t_.characters_not_found;
     }
     DrawLabel(kSmall, ImVec2(name_x, ty + LineHeight(kTitle) + Px(2.0f)), sub_color, Ellipsize(kSmall, sub, text_width));
     if (this_importing) {

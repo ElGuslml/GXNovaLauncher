@@ -4,6 +4,23 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GHWT:DE custom characters (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's local_docs/124 "The port"):
+- Mods > Import has a row for Guitar Hero World Tour: Definitive Edition's custom characters: Choose… a folder of mods
+  (each a folder with its character.ini; any depth), remembered for Import again (launcher_ghwtde_folder). One pack,
+  imported-ghwtde (cas_imported_ghwtde); the game lists its characters under GHWT:DE.
+- Each character: its skins as one WoR full body (wtde_skin.cpp: the PC World Tour skin read, its meshes in the GH5
+  layout, translucent meshes last with their cards from the inside out and blend 3 written as 9), its textures made
+  Xbox 360 dictionaries (xenos_tex.cpp: DDS DXT1 / DXT5 / 32-bit as they are, PNG pictures compressed to DXT here),
+  its own skeleton or WoR's stock one (a T-pose brought to WoR's A-pose, its vertices with it), the closest WoR preset
+  of its sex as its base, the drum sticks by the game's rule.
+- Within WoR's budget for a full body (1200 KB of skin, 7850 KB of textures): the skin simplified to a target with
+  meshoptimizer (MIT, vendored in thirdparty/meshoptimizer: version 1.3's simplifier; a hair mesh card by card), the
+  textures brought to 1024 texels first and then reduced from the heaviest, hair's last.
+- `SourceFiles::List`, `ModsFolderSource`; `gh::BuildSkeleton` keeps the parents a caller names (a custom's skeleton is
+  WoR's own format). C++ = the Python prototype (build_wtde_pack.py) on 13 sample mods: skins, textures and
+  definitions byte for byte; the skeletons within 1e-10 (the matrix inverse).
+- Based on KleitonMustaine's research (github.com/KleitonMustaine/Guitar-Hero-WoR-Character-conversion); our own code.
+
 Band Hero's Mall of Fame Tour: the band moments' cameras (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's
 local_docs/131):
 - Mall is the only imported zone without `<zone>_cameras_moments` (Band Hero's own has none), and WoR's cut of a moment

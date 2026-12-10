@@ -104,12 +104,22 @@ void App::ReadCharacterSources() {
   }
   const std::filesystem::path exe_dir = exe_dir_;
   const profiles::Store store = store_;
-  character_scan_ = std::async(std::launch::async, [exe_dir, store] {
+  const std::filesystem::path ghwtde =
+      settings_.o.ghwtde_folder.empty() ? std::filesystem::path() : std::filesystem::path(Wide(settings_.o.ghwtde_folder));
+  character_scan_ = std::async(std::launch::async, [exe_dir, store, ghwtde] {
     std::vector<CharacterSource> out;
     const std::vector<profiles::GameInfo> games = store.found ? profiles::Games(store) : std::vector<profiles::GameInfo>{};
     for (const SourceGameInfo& info : SourceGames()) {
       CharacterSource source;
       source.game = info.game;
+      // GHWT:DE's custom characters: the folder last chosen, while it still holds some.
+      if (info.game == SourceGame::kGhwtde && !ghwtde.empty()) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(ghwtde, ec) && HasGame(*ModsFolderSource(ghwtde), info.game)) {
+          source.found = ghwtde;
+          source.found_name = Utf8(ghwtde.filename().wstring());
+        }
+      }
       // Its recomp, where its launcher last ran: its assets\ beside it (an installation), else a folder above it's
       // (a development build, out\build\<preset>\ in its repository).
       for (const profiles::GameInfo& g : games) {
@@ -178,10 +188,23 @@ void App::ReadCharacterSources() {
 
 void App::BrowseCharacterSource(SourceGame game) {
   // As BrowseModPack: the dialog answers on a thread of its own, PollCharacters takes the file on the UI thread. A
-  // game folder is chosen by its default.xex.
+  // game folder is chosen by its default.xex; GHWT:DE's custom characters by the folder that holds them.
   static const SDL_DialogFileFilter kFilters[] = {{"Disc image, default.xex", "iso;xiso;xex"}};
   character_dialog_game_ = game;
   auto* holder = new std::shared_ptr<DialogResult>(character_dialog_);
+  if (game == SourceGame::kGhwtde) {
+    SDL_ShowOpenFolderDialog(
+        [](void* userdata, const char* const* folders, int) {
+          auto* result = static_cast<std::shared_ptr<DialogResult>*>(userdata);
+          if (folders && folders[0]) {
+            std::lock_guard lock((*result)->mutex);
+            (*result)->path = folders[0];
+          }
+          delete result;
+        },
+        holder, window_, settings_.o.ghwtde_folder.empty() ? nullptr : settings_.o.ghwtde_folder.c_str(), false);
+    return;
+  }
   SDL_ShowOpenFileDialog(
       [](void* userdata, const char* const* files, int) {
         auto* result = static_cast<std::shared_ptr<DialogResult>*>(userdata);
@@ -212,7 +235,9 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
   CharacterImportJob* raw = job.get();
   job->result = std::async(std::launch::async, [raw, game, source, wor, pack, texts, what] {
     std::error_code ec;
-    const auto files = std::filesystem::is_regular_file(source, ec) ? DiscSource(source) : FolderSource(source);
+    const auto files = game == SourceGame::kGhwtde                ? ModsFolderSource(source)
+                       : std::filesystem::is_regular_file(source, ec) ? DiscSource(source)
+                                                                      : FolderSource(source);
     if (!HasGame(*files, game)) {
       ImportResult r;
       r.error = kNotTheGame;
@@ -299,6 +324,10 @@ void App::PollCharacters() {
       std::wstring file = path.filename().wstring();
       for (wchar_t& c : file) c = wchar_t(towlower(c));
       if (file == L"default.xex") path = path.parent_path();
+      if (character_dialog_game_ == SourceGame::kGhwtde) {
+        settings_.o.ghwtde_folder = *chosen;
+        Changed();
+      }
       StartImport(character_dialog_game_, path);
     }
   }

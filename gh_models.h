@@ -47,9 +47,10 @@ const std::set<uint32_t>& AccessoryBones();
 std::set<uint32_t> InstrumentBones(std::span<const uint8_t> guitar, std::span<const uint8_t> drummer);
 // A WoR skeleton for another game's character: the reference's (WoR's own skeleton of a character) names, parents
 // and the bones the character lacks or `from_ref` names; every other bone where the character has it in the world.
-// An accessory bone (Bone_ACC_*) the character has keeps the character's own parent.
+// An accessory bone (Bone_ACC_*) the character has keeps the character's own parent, and so does a bone in
+// `keep_parents` (a GHWT:DE custom's, whose skeleton is WoR's own format: Spongebob's face hangs from his chest).
 std::vector<uint8_t> BuildSkeleton(const Skeleton& character, std::span<const uint8_t> reference,
-                                   const std::set<uint32_t>& from_ref);
+                                   const std::set<uint32_t>& from_ref, const std::set<uint32_t>& keep_parents = {});
 
 // GH III's character .skin in the GH5 layout: its materials mapped to WoR's templates, its vertices' bones to the
 // WoR skeleton's (`wor_bones`, by name), its strips to triangle lists; `node_key` the scene node's name.

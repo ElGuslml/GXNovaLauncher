@@ -225,6 +225,9 @@ struct Options {
   // Play's offer to import from the player's other Guitar Hero recomps, until Mods > Import is first opened
   // (launcher_import_offer_seen).
   bool import_offer_seen = false;
+  // The folder of GHWT:DE custom characters last chosen in Mods > Import (UTF-8; launcher_ghwtde_folder): its row
+  // imports from it again without asking.
+  std::string ghwtde_folder;
   // Each source game's band in its songs (SourceGameInfo::band_cvar): its cvar -> one of its band_looks ("off" when
   // the file has none of them). Also a drummer's kit outside its venues (SourceGameInfo::kit_cvar: "1".."5").
   std::map<std::string, std::string> band_looks;

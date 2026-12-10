@@ -723,6 +723,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
     o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
     o.venues_off = SplitList(GetEscapedString(c, "imported_venues_off"), '|');
     o.import_offer_seen = GetBool(c, "launcher_import_offer_seen", false);
+    o.ghwtde_folder = GetEscapedString(c, "launcher_ghwtde_folder");
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;
       const std::string value = GetString(c, info.band_cvar);
@@ -1419,6 +1420,7 @@ bool SaveOptions(const Settings& s) {
     f << "imported_instruments_off = \"" << Escaped(JoinList(o.instruments_off)) << "\"\n";
     f << "imported_venues_off = \"" << Escaped(JoinList(o.venues_off)) << "\"\n";
     f << "launcher_import_offer_seen = " << (o.import_offer_seen ? "true" : "false") << "\n";
+    f << "launcher_ghwtde_folder = \"" << Escaped(o.ghwtde_folder) << "\"\n";
     // Each source game's band in its songs (Mods > Characters): off, or the look it plays in.
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;

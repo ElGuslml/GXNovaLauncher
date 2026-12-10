@@ -941,6 +941,8 @@ struct Texts {
   const char* mods_intro_characters;
   const char* characters_found;      // %s: the recomp's name
   const char* characters_not_found;
+  // GHWT:DE's custom characters' row before a folder is chosen (Mods > Import).
+  const char* characters_ghwtde_choose;
   const char* characters_imported;   // %d looks, %d on, %s: the pack's size
   const char* characters_importing;  // %d done, %d in all
   const char* characters_import;

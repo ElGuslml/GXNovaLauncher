@@ -62,6 +62,10 @@ function(recomp_launcher_add target)
       "${dir}/venue_import.cpp"
       "${dir}/venue_wt_anims.cpp"
       "${dir}/venue_wt_models.cpp"
+      "${dir}/wtde_skin.cpp"
+      "${dir}/xenos_tex.cpp"
+      "${dir}/thirdparty/meshoptimizer/simplifier.cpp"
+      "${dir}/thirdparty/meshoptimizer/allocator.cpp"
       "${dir}/qb_script.cpp"
       "${dir}/page_pipelines.cpp"
       "${dir}/pipelines.cpp"
@@ -92,7 +96,7 @@ function(recomp_launcher_add target)
   endif()
   # The game's folder first: its game.h and palette.h are what the common code includes.
   target_include_directories(${target} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS} "${dir}/thirdparty/nanosvg"
-      "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
+      "${dir}/thirdparty/stb" "${dir}/thirdparty/meshoptimizer" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
       "${ARG_SDK_DIR}/thirdparty/inja/third_party/include" "${ARG_SDK_DIR}/thirdparty/stb")
   # Dear ImGui: the SDK's imgui target where it has one (before 0.13); SDK 0.13 builds it into its rexbase library for
   # the game, so the launcher compiles its sources itself, with ImGui's default configuration.

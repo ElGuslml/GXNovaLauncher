@@ -746,7 +746,8 @@ const std::set<uint32_t>& AccessoryBones() {
   return keys;
 }
 
-std::vector<uint8_t> BuildSkeleton(const Skeleton& gh3, Span reference, const std::set<uint32_t>& from_ref) {
+std::vector<uint8_t> BuildSkeleton(const Skeleton& gh3, Span reference, const std::set<uint32_t>& from_ref,
+                                   const std::set<uint32_t>& keep_parents) {
   const Skeleton ref = ReadSkeleton(reference);
   const std::vector<Mat4> gw = Worlds(gh3);
   const auto gidx = IndexOf(gh3.names), ridx = IndexOf(ref.names);
@@ -758,7 +759,8 @@ std::vector<uint8_t> BuildSkeleton(const Skeleton& gh3, Span reference, const st
     uint32_t parent_name = ref.parents[i];
     // An accessory bone the character has keeps the character's parent (its hair follows its head, not the
     // reference's pelvis), where that parent comes before it in the reference's order.
-    if (auto git = gidx.find(name); git != gidx.end() && AccessoryBones().count(name)) {
+    if (auto git = gidx.find(name);
+        git != gidx.end() && (AccessoryBones().count(name) || keep_parents.count(name))) {
       const uint32_t own = gh3.parents[git->second];
       auto oit = ridx.find(own);
       if (own != parent_name && oit != ridx.end() && oit->second < i) {

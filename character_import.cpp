@@ -23,6 +23,8 @@
 #include "highway_import.h"
 #include "song_import.h"
 #include "venue_import.h"
+#include "wtde_skin.h"
+#include "xenos_tex.h"
 
 namespace launcher {
 namespace {
@@ -117,6 +119,41 @@ class Disc : public SourceFiles {
   std::filesystem::path path_;
   iso::Image image_;
   std::unordered_map<std::string, size_t> files_;
+};
+
+// A folder of mods (GHWT:DE's custom characters): every file by its path from the folder, listed.
+class ModsFolder : public SourceFiles {
+ public:
+  explicit ModsFolder(const std::filesystem::path& root) : root_(root) {
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(root, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+      if (it->is_regular_file(ec)) files_[Lower(Utf8(std::filesystem::relative(it->path(), root, ec)))] = it->path();
+    }
+  }
+  bool Exists(std::string_view path) const override { return files_.count(Lower(path)) != 0; }
+  std::optional<std::vector<uint8_t>> Read(std::string_view path) const override {
+    auto it = files_.find(Lower(path));
+    if (it == files_.end()) return std::nullopt;
+    std::ifstream f(it->second, std::ios::binary);
+    if (!f) return std::nullopt;
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+  }
+  std::optional<std::vector<uint8_t>> ReadRange(std::string_view path, uint64_t offset, size_t size) const override {
+    auto data = Read(path);
+    if (!data || offset + size > data->size()) return std::nullopt;
+    return std::vector<uint8_t>(data->begin() + std::ptrdiff_t(offset), data->begin() + std::ptrdiff_t(offset + size));
+  }
+  std::string Describe() const override { return Utf8(root_); }
+  std::vector<std::string> List() const override {
+    std::vector<std::string> out;
+    for (const auto& [path, _] : files_) out.push_back(path);
+    return out;
+  }
+
+ private:
+  std::filesystem::path root_;
+  std::map<std::string, std::filesystem::path> files_;
 };
 
 // --- GH III's cast (build_gh3_cast.py) --------------------------------------------------------------------------------
@@ -2603,6 +2640,362 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
   return result;
 }
 
+// --- GHWT:DE's custom characters (local_docs/evidence/124_ghwtde/build_wtde_pack.py) ---------------------------------
+//
+// Each mod of the chosen folder (a folder with a character.ini): its skins (character.ini's Mesh= lines, one WoR full
+// body: wtde_skin.h), its textures (each .tex's DDS or PNG made Xenos: xenos_tex.h), its skeleton (its own, or WoR's
+// GH_Rocker_Male / Female for the stock rig; a T-pose brought to WoR's A-pose) with WoR's instrument bones, the
+// drummer's made from it, the closest WoR preset of its sex as its base, the drum sticks by the game's rule. A full
+// body's files within WoR's budget for one (cas_budget_groups in car_budgets.qb): the skin simplified to a target, the
+// textures reduced from the heaviest. Based on KleitonMustaine's research
+// (github.com/KleitonMustaine/Guitar-Hero-WoR-Character-conversion); our own code. GHWoRRecomp's local_docs/124.
+
+constexpr size_t kWtdeTexBudget = 7850 * 1024;  // xen_tex_budget
+constexpr size_t kWtdeSkinMax = 1200 * 1024;    // xen_skin_budget
+constexpr int kWtdeTexTarget = 1024;            // the long side a texture is brought to first (WoR's own size)
+constexpr int kWtdeTexFloor = 256;              // no texture below this to fit the budget
+// The arm chains' roots: in a T-pose bind only these differ from WoR's A-pose.
+constexpr const char* kArmRoots[] = {"Bone_Bicep_L",           "Bone_Bicep_R",           "Bone_Twist_Bicep_Top_L",
+                                     "Bone_Twist_Bicep_Top_R", "Bone_Twist_Bicep_Mid_L", "Bone_Twist_Bicep_Mid_R"};
+
+// character.ini: its sections (lower case), each its keys and values in order (several Mesh= lines kept).
+std::map<std::string, std::vector<std::pair<std::string, std::string>>> ReadIni(std::span<const uint8_t> bytes) {
+  std::string text(bytes.begin(), bytes.end());
+  if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);
+  auto strip = [](std::string_view v) {
+    size_t a = 0, b = v.size();
+    while (a < b && std::isspace(uint8_t(v[a]))) ++a;
+    while (b > a && std::isspace(uint8_t(v[b - 1]))) --b;
+    return std::string(v.substr(a, b - a));
+  };
+  std::map<std::string, std::vector<std::pair<std::string, std::string>>> secs;
+  std::vector<std::pair<std::string, std::string>>* cur = nullptr;
+  size_t start = 0;
+  while (start <= text.size()) {
+    size_t end = text.find_first_of("\r\n", start);
+    if (end == std::string::npos) end = text.size();
+    const std::string line = strip(std::string_view(text).substr(start, end - start));
+    start = end + 1;
+    if (end < text.size() && text[end] == '\r' && end + 1 < text.size() && text[end + 1] == '\n') ++start;
+    if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+    if (line.front() == '[' && line.back() == ']') {
+      cur = &secs[LowerAscii(strip(std::string_view(line).substr(1, line.size() - 2)))];
+      continue;
+    }
+    const size_t eq = line.find('=');
+    if (eq != std::string::npos && cur) cur->push_back({strip(line.substr(0, eq)), strip(line.substr(eq + 1))});
+  }
+  return secs;
+}
+
+// A file the ini names (a game path, any slashes and case), by its base name anywhere in the mod's folder: the one
+// nearest the mod's folder, then the first by name.
+std::optional<std::string> FindModFile(const std::vector<std::string>& list, const std::string& mod_dir,
+                                       std::string_view rel) {
+  std::string want(rel);
+  std::replace(want.begin(), want.end(), '\\', '/');
+  want = LowerAscii(want.substr(want.find_last_of('/') == std::string::npos ? 0 : want.find_last_of('/') + 1));
+  const std::string prefix = mod_dir.empty() ? "" : mod_dir + "/";
+  std::optional<std::string> best;
+  size_t best_depth = 0;
+  for (const std::string& p : list) {
+    if (p.rfind(prefix, 0) != 0) continue;
+    const size_t slash = p.find_last_of('/');
+    if (p.substr(slash == std::string::npos ? 0 : slash + 1) != want) continue;
+    const size_t depth = size_t(std::count(p.begin() + std::ptrdiff_t(prefix.size()), p.end(), '/'));
+    if (!best || depth < best_depth) {
+      best = p;
+      best_depth = depth;
+    }
+  }
+  return best;
+}
+
+// The character's id: its name in title case, letters and digits only (ASCII), or "Custom".
+std::string WtdeIdent(std::string_view name) {
+  std::string out;
+  bool after_letter = false;
+  for (char ch : name) {
+    const uint8_t c = uint8_t(ch);
+    const bool letter = std::isalpha(c) && c < 0x80;
+    if (letter) out += char(after_letter ? std::tolower(c) : std::toupper(c));
+    else if (std::isdigit(c) && c < 0x80) out += ch;
+    after_letter = letter;
+  }
+  return out.empty() ? "Custom" : out;
+}
+
+// The upper arm within 20 degrees of horizontal in the bind (WoR's and most customs' A-pose: 39-46 degrees).
+bool WtdeTPose(const gh::Skeleton& s) {
+  const std::vector<gh::Mat4> w = gh::Worlds(s);
+  int forearm = -1, bicep = -1;
+  for (int i = 0; i < s.count; ++i) {
+    if (s.names[size_t(i)] == gh::Key("Bone_Forearm_L")) forearm = i;
+    if (s.names[size_t(i)] == gh::Key("Bone_Bicep_L")) bicep = i;
+  }
+  if (forearm < 0 || bicep < 0) return false;
+  double u[3];
+  for (int k = 0; k < 3; ++k) u[k] = w[size_t(forearm)].m[3][k] - w[size_t(bicep)].m[3][k];
+  return std::atan2(-u[1], std::hypot(u[0], u[2])) * 180.0 / 3.14159265358979323846 < 20;
+}
+
+// A T-pose skeleton with its arm roots in the reference's A-pose (their local rotations), and per bone the matrix
+// moving a vertex from the old bind to the new.
+gh::Skeleton WtdeAPose(const gh::Skeleton& skel, const gh::Skeleton& ref, std::vector<gh::Mat4>& rebind) {
+  gh::Skeleton out = skel;
+  for (const char* name : kArmRoots) {
+    const uint32_t k = gh::Key(name);
+    auto a = std::find(out.names.begin(), out.names.end(), k);
+    auto b = std::find(ref.names.begin(), ref.names.end(), k);
+    if (a != out.names.end() && b != ref.names.end()) {
+      out.q[size_t(a - out.names.begin())] = ref.q[size_t(b - ref.names.begin())];
+    }
+  }
+  const std::vector<gh::Mat4> w0 = gh::Worlds(skel), w1 = gh::Worlds(out);
+  rebind.clear();
+  for (size_t i = 0; i < w0.size(); ++i) rebind.push_back(w0[i].Inverse() * w1[i]);
+  return out;
+}
+
+// A custom's .tex: each texture's DDS or PNG as levels.
+std::vector<gh::TexLevels> WtdeTextures(std::span<const uint8_t> tex) {
+  std::vector<gh::TexLevels> out;
+  if (tex.size() < 12) throw Failure("a .tex too short");
+  const uint16_t count = gh::BE16(tex, 6);
+  const uint32_t meta = gh::BE32(tex, 8);
+  for (uint32_t k = 0; k < count; ++k) {
+    const size_t e = meta + 0x28 * size_t(k);
+    if (e + 0x24 > tex.size()) throw Failure("a .tex's table past its end");
+    const uint32_t key = gh::BE32(tex, e + 4), off = gh::BE32(tex, e + 0x1C), size = gh::BE32(tex, e + 0x20);
+    if (size_t(off) + size > tex.size()) throw Failure("a texture past its .tex's end");
+    const std::span<const uint8_t> data = tex.subspan(off, size);
+    if (size >= 4 && std::memcmp(data.data(), "DDS ", 4) == 0) {
+      std::string why;
+      auto t = gh::ReadDds(data, &why);
+      if (!t) throw Failure("texture " + Hex8(key) + ": " + why);
+      t->key = key;
+      out.push_back(std::move(*t));
+    } else if (size >= 8 && std::memcmp(data.data(), "\x89PNG\r\n\x1a\n", 8) == 0) {
+      // A picture in place of a DDS (K-ON!'s): its levels made here and compressed to DXT.
+      int w = 0, h = 0;
+      auto rgba = gh::DecodePng(data, w, h);
+      if (!rgba) throw Failure("texture " + Hex8(key) + ": a PNG not read");
+      gh::TexLevels t = gh::PictureToDxt(*rgba, w, h);
+      t.key = key;
+      out.push_back(std::move(t));
+    } else {
+      throw Failure("texture " + Hex8(key) + ": neither a DDS nor a PNG");
+    }
+  }
+  return out;
+}
+
+// Textures within the budget, only when over it: (1) every texture whose long side is over the target drops the
+// levels above it at once (the DDS's own mips, nothing resampled); (2) while still over, the texture that weighs most
+// drops one more level (never under the floor; the card meshes' textures, hair's alpha, only when nothing else can).
+std::vector<std::string> FitWtdeTextures(std::vector<gh::TexLevels>& textures, const std::set<uint32_t>& protect) {
+  auto total = [&] {
+    size_t n = 0;
+    for (const gh::TexLevels& t : textures) n += t.Bytes();
+    return n;
+  };
+  auto drop = [](gh::TexLevels& t, size_t n) {
+    n = std::min(n, t.levels.size() - 1);
+    t.width = std::max(t.width >> n, 1);
+    t.height = std::max(t.height >> n, 1);
+    t.levels.erase(t.levels.begin(), t.levels.begin() + std::ptrdiff_t(n));
+  };
+  std::vector<std::pair<int, int>> before;
+  for (const gh::TexLevels& t : textures) before.push_back({t.width, t.height});
+  if (total() <= kWtdeTexBudget) return {};
+  for (gh::TexLevels& t : textures) {
+    size_t n = 0;
+    while ((std::max(t.width, t.height) >> n) > kWtdeTexTarget) ++n;
+    drop(t, n);
+  }
+  while (total() > kWtdeTexBudget) {
+    std::vector<size_t> cand, free;
+    for (size_t i = 0; i < textures.size(); ++i) {
+      const gh::TexLevels& t = textures[i];
+      if (t.levels.size() > 1 && std::max(t.width, t.height) / 2 >= kWtdeTexFloor) {
+        cand.push_back(i);
+        if (!protect.count(t.key)) free.push_back(i);
+      }
+    }
+    const std::vector<size_t>& from = free.empty() ? cand : free;
+    if (from.empty()) break;
+    size_t best = from[0];
+    for (size_t i : from) {
+      if (textures[i].Bytes() > textures[best].Bytes()) best = i;
+    }
+    drop(textures[best], 1);
+  }
+  std::vector<std::string> changed;
+  for (size_t i = 0; i < textures.size(); ++i) {
+    if (before[i] != std::make_pair(textures[i].width, textures[i].height)) {
+      char text[96];
+      std::snprintf(text, sizeof text, "%08X %dx%d->%dx%d", textures[i].key, before[i].first, before[i].second,
+                    textures[i].width, textures[i].height);
+      changed.push_back(text);
+    }
+  }
+  return changed;
+}
+
+ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& wor_archives,
+                        const std::filesystem::path& out_dir, const std::function<void(int, int)>& progress,
+                        const std::atomic<bool>* cancel) {
+  ImportResult result;
+  const std::vector<std::string> list = files.List();
+  std::vector<std::string> inis;
+  for (const std::string& p : list) {
+    const size_t slash = p.find_last_of('/');
+    if (p.substr(slash == std::string::npos ? 0 : slash + 1) == "character.ini") inis.push_back(p);
+  }
+  if (inis.empty()) throw Failure("no GHWT:DE character (a character.ini) found in " + files.Describe());
+  const WorRefs refs(wor_archives);
+  std::vector<gh::ArchiveReader> archives(2);
+  if (!archives[0].Open(wor_archives / "cas_pieces.pak.xen", wor_archives / "cas_pieces.pab.xen") ||
+      !archives[1].Open(wor_archives / "cas_globalarchive.pak.xen", wor_archives / "cas_globalarchive.pab.xen")) {
+    throw Failure("WoR's cas_pieces / cas_globalarchive not found in " + Utf8(wor_archives));
+  }
+  PackWriter pack(out_dir, "ghwtde");
+  pack.defs = "# GHWT:DE custom characters, imported by the launcher from " + files.Describe() + "\n\n";
+  std::set<std::string> used;
+  int done = 0;
+  for (const std::string& ini_path : inis) {
+    if (cancel && cancel->load()) throw Failure("cancelled");
+    if (progress) progress(done, int(inis.size()));
+    ++done;
+    const size_t slash = ini_path.find_last_of('/');
+    const std::string mod = slash == std::string::npos ? "" : ini_path.substr(0, slash);
+    const std::string where = mod.empty() ? "character.ini" : mod;
+    try {
+      const auto ini_bytes = files.Read(ini_path);
+      if (!ini_bytes) throw Failure("its character.ini not read");
+      std::map<std::string, std::vector<std::string>> info;
+      const auto secs = ReadIni(*ini_bytes);
+      if (auto it = secs.find("characterinfo"); it != secs.end()) {
+        for (const auto& [k, v] : it->second) info[LowerAscii(k)].push_back(v);
+      }
+      if (!info.count("name") || info["name"][0].empty()) throw Failure("no Name= in its character.ini");
+      if (!info.count("mesh")) throw Failure("no Mesh= in its character.ini");
+      const std::string name = info["name"][0];
+      const bool female = info.count("gender") && !info["gender"][0].empty() &&
+                          std::tolower(uint8_t(info["gender"][0][0])) == 'f';
+      std::vector<std::vector<uint8_t>> skins, texs;
+      for (const std::string& m : info["mesh"]) {
+        const auto skin_path = FindModFile(list, mod, m + ".xen");
+        if (!skin_path) throw Failure("its skin " + m + " not found");
+        skins.push_back(*files.Read(*skin_path));
+        std::string base_name = m;
+        std::replace(base_name.begin(), base_name.end(), '\\', '/');
+        base_name = base_name.substr(base_name.find_last_of('/') == std::string::npos ? 0 : base_name.find_last_of('/') + 1);
+        if (base_name.size() >= 5) base_name.resize(base_name.size() - 5);
+        if (const auto tex_path = FindModFile(list, mod, base_name + ".tex.xen")) texs.push_back(*files.Read(*tex_path));
+      }
+      std::string who = WtdeIdent(name);
+      for (int n = 2; used.count(who); ++n) who = WtdeIdent(name) + std::to_string(n);
+      const std::string base = who + "_1";
+      const bool custom = info.count("customskeleton") &&
+                          (LowerAscii(info["customskeleton"][0]) == "true" || info["customskeleton"][0] == "1" ||
+                           LowerAscii(info["customskeleton"][0]) == "yes");
+      const std::vector<uint8_t> stock =
+          ArchiveFile(archives, std::string("skeletons\\GH_Rocker_") + (female ? "Female" : "Male") + ".ske");
+      std::vector<uint8_t> skel_bytes = stock;
+      if (custom) {
+        if (!info.count("skeleton")) throw Failure("CustomSkeleton without Skeleton= in its character.ini");
+        const auto ske_path = FindModFile(list, mod, info["skeleton"][0] + ".ske.xen");
+        if (!ske_path) throw Failure("its skeleton " + info["skeleton"][0] + " not found");
+        skel_bytes = *files.Read(*ske_path);
+      }
+      gh::Skeleton skel = gh::ReadSkeleton(skel_bytes);
+      std::vector<gh::Mat4> rebind;
+      const bool posed = WtdeTPose(skel);
+      if (posed) skel = WtdeAPose(skel, gh::ReadSkeleton(stock), rebind);
+      std::vector<std::span<const uint8_t>> spans(skins.begin(), skins.end());
+      std::vector<uint8_t> wor_skin = gh::Gh5SkinToWor(gh::WtdeSkinsToGh5(spans, gh::Key(base), rebind, 1.0));
+      if (wor_skin.size() > kWtdeSkinMax) {
+        // A target, not halves: the triangles' share that should fit (the file grows about linearly with them, less
+        // its fixed part), simplified to it, measured, and aimed again a little lower until it fits.
+        const double full = double(wor_skin.size());
+        const double fixed = full - double(gh::WtdeMeshBytes(spans));
+        double ratio = (double(kWtdeSkinMax) * 0.97 - fixed) / std::max(full - fixed, 1.0);
+        for (int i = 0; i < 8; ++i) {
+          wor_skin = gh::Gh5SkinToWor(gh::WtdeSkinsToGh5(spans, gh::Key(base), rebind, ratio));
+          if (wor_skin.size() <= kWtdeSkinMax) break;
+          ratio *= (double(kWtdeSkinMax) * 0.97 - fixed) / std::max(double(wor_skin.size()) - fixed, 1.0);
+        }
+        char text[160];
+        std::snprintf(text, sizeof text, "skin %.0f -> %zu bytes (triangles x %.2f)", full, wor_skin.size(), ratio);
+        result.notes.push_back(name + ": " + text);
+        if (wor_skin.size() > kWtdeSkinMax) throw Failure("its skin still " + std::to_string(wor_skin.size()) + " bytes");
+      }
+      std::vector<gh::TexLevels> textures;
+      std::set<uint32_t> seen;
+      for (const std::vector<uint8_t>& t : texs) {
+        for (gh::TexLevels& tl : WtdeTextures(t)) {
+          if (seen.insert(tl.key).second) textures.push_back(std::move(tl));
+        }
+      }
+      const std::vector<std::string> changed = FitWtdeTextures(textures, gh::WtdeCardTextures(spans));
+      size_t total = 0;
+      for (const gh::TexLevels& t : textures) total += t.Bytes();
+      if (!changed.empty()) {
+        std::string text;
+        for (const std::string& c : changed) text += (text.empty() ? "" : ", ") + c;
+        result.notes.push_back(name + ": textures " + text);
+      }
+      if (total > kWtdeTexBudget) throw Failure("its textures over the budget even at " + std::to_string(kWtdeTexFloor));
+      const std::string mesh = "models\\GHWTDE\\" + who + "\\" + base;
+      const std::string like = refs.ClosestLike(skel, female);
+      const WorRefs::Reference& ref = refs.presets.at(like);
+      const std::set<uint32_t> inst = gh::InstrumentBones(ref.guitar, ref.drummer);
+      // A custom's skeleton is WoR's own format, authored for this engine: its parents are kept but the instrument
+      // bones' (Spongebob's face hangs from his chest; under WoR's Bone_Head his mouth swung with the head).
+      std::set<uint32_t> own;
+      for (uint32_t n : skel.names) {
+        if (!inst.count(n)) own.insert(n);
+      }
+      const std::vector<uint8_t> guitar = gh::BuildSkeleton(skel, ref.guitar, inst, own);
+      const std::vector<uint8_t> drummer = gh::BuildSkeleton(skel, ref.drummer, inst, own);
+      std::array<double, 3> left, right;
+      const auto ours = gh::BindPositions(gh::ReadSkeleton(drummer));
+      for (int k = 0; k < 3; ++k) {
+        const double flip = k == 2 ? -1.0 : 1.0;
+        left[k] = (ours.at(kStickLeft)[k] - refs.male.at(kStickLeft)[k]) * flip;
+        right[k] = (ours.at(kStickRight)[k] - refs.male.at(kStickRight)[k]) * flip;
+      }
+      const std::string rocker = "skeletons\\GHWTDE_Rocker_" + base, drum = "skeletons\\GHWTDE_Drummer_" + base;
+      pack.archive().Add(mesh + ".skin", wor_skin);
+      pack.archive().Add(mesh + ".tex", gh::XenosDictionary(textures));
+      pack.archive().Add(rocker + ".ske", guitar);
+      pack.archive().Add(drum + ".ske", drummer);
+      pack.Define({{"id", "GHWTDE_" + base},
+                   {"name", name + " (GHWT:DE)"},
+                   {"mesh", mesh},
+                   {"body_skeleton", rocker},
+                   {"body_skeleton2", drum},
+                   {"skeleton_id", "ghwtde_rocker_" + LowerAscii(base)},
+                   {"stick_left", Fixed6(left)},
+                   {"stick_right", Fixed6(right)},
+                   {"like", like},
+                   {"game", "ghwtde"},
+                   {"group", LowerAscii(who)},
+                   {"group_name", name}});
+      used.insert(who);
+      if (posed) result.notes.push_back(name + ": its T-pose arms brought to WoR's A-pose");
+      ++result.characters;
+    } catch (const std::runtime_error& e) {
+      result.skipped.push_back(where + ": " + e.what());
+    }
+  }
+  if (progress) progress(done, int(inis.size()));
+  result.bytes = pack.Finish();
+  if (result.characters == 0) throw Failure("no GHWT:DE character could be converted");
+  return result;
+}
+
 }  // namespace
 
 std::unique_ptr<SourceFiles> FolderSource(const std::filesystem::path& root) { return std::make_unique<Folder>(root); }
@@ -2708,6 +3101,9 @@ std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_
   return out;
 }
 std::unique_ptr<SourceFiles> DiscSource(const std::filesystem::path& image) { return std::make_unique<Disc>(image); }
+std::unique_ptr<SourceFiles> ModsFolderSource(const std::filesystem::path& root) {
+  return std::make_unique<ModsFolder>(root);
+}
 
 const std::vector<SourceGameInfo>& SourceGames() {
   // GH Van Halen's band: off, its looks of the game's own songs, its young (retro) looks, its alternate band.
@@ -2730,6 +3126,9 @@ const std::vector<SourceGameInfo>& SourceGames() {
        "imported_venue_brightness_ghvh", "imported_kit_ghvh", kGhvhKits},
       // Mario Greendale, its licensed guitars, venues, highways and songs (GHWoRRecomp's local_docs/123).
       {SourceGame::kGhsh, "ghsh", "Guitar Hero: Smash Hits", 0x4156083E, nullptr, {}, "imported_venue_brightness_ghsh"},
+      // Custom characters of Guitar Hero World Tour: Definitive Edition, from a folder of the player's mods
+      // (GHWoRRecomp's local_docs/124).
+      {SourceGame::kGhwtde, "ghwtde", "GHWT:DE custom characters", 0},
   };
   return games;
 }
@@ -2747,6 +3146,11 @@ bool HasGame(const SourceFiles& files, SourceGame game) {
       // The same archives as WoR's: told apart by a look only that game has.
       return files.Exists(kGh5RockerSkeletons) &&
              SourceArchive(files, kGh5Pieces).Has(gh::Key(game == SourceGame::kBh ? kBhWitness : kGh5Witness));
+    case SourceGame::kGhwtde:
+      for (const std::string& p : files.List()) {
+        if (p == "character.ini" || (p.size() > 14 && p.compare(p.size() - 14, 14, "/character.ini") == 0)) return true;
+      }
+      return false;
   }
   return false;
 }
@@ -2872,6 +3276,9 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         write_pack = what.characters || what.instruments || venues;
         break;
       }
+      case SourceGame::kGhwtde:
+        result = ImportWtde(files, wor_archives, work, progress, cancel);
+        break;
     }
     if (write_pack) {
       // "characters", "characters and venues", "characters, venues and highways".
@@ -2887,10 +3294,15 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
       std::string what_text = what_name;
       what_text[0] = char(std::toupper(static_cast<unsigned char>(what_text[0])));
       const std::string toml =
-          std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name + ": " + what_name +
-          "\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
-          "description = \"" + what_text + " imported from the player's own copy of " + info->name +
-          ".\"\ntitle_id = \"41560883\"\n";
+          game == SourceGame::kGhwtde
+              ? std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name +
+                    "\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
+                    "description = \"Custom characters of Guitar Hero World Tour: Definitive Edition, imported from the "
+                    "player's own mods.\"\ntitle_id = \"41560883\"\n"
+              : std::string("format = 1\nid = \"imported-") + info->id + "\"\nname = \"" + info->name + ": " +
+                    what_name + "\"\nversion = \"1\"\nauthor = \"RecompLauncher\"\n"
+                    "description = \"" + what_text + " imported from the player's own copy of " + info->name +
+                    ".\"\ntitle_id = \"41560883\"\n";
       WriteFile(work / "mod.toml", toml);
       // The old pack out of the way first (renamed, as mod_packs.cpp removes one), then the new one in its place.
       if (std::filesystem::exists(pack_dir)) {

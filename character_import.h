@@ -36,6 +36,8 @@ class SourceFiles {
   virtual std::optional<std::vector<uint8_t>> ReadRange(std::string_view path, uint64_t offset, size_t size) const = 0;
   // Where they are, for the player (UTF-8).
   virtual std::string Describe() const = 0;
+  // Every file's path, where the source can list them (a folder of mods: GHWT:DE's custom characters); else none.
+  virtual std::vector<std::string> List() const { return {}; }
 };
 // The game's texts in an XLanguage (1 English, 3 German, 4 French, 5 Spanish, 6 Italian;
 // DATA/compressed/PAK/qs*.pak.xen), by their key, as UTF-8: the names of GH5's and Band Hero's characters and venues.
@@ -44,9 +46,13 @@ std::unordered_map<uint32_t, std::string> ReadGameTexts(const SourceFiles& files
 std::unique_ptr<SourceFiles> FolderSource(const std::filesystem::path& root);
 // An Xbox 360 disc image (iso.h).
 std::unique_ptr<SourceFiles> DiscSource(const std::filesystem::path& image);
+// A folder of mods: every file under it by its path from it (lower case, '/'), listed (GHWT:DE's custom characters,
+// each mod a folder with its character.ini).
+std::unique_ptr<SourceFiles> ModsFolderSource(const std::filesystem::path& root);
 
 // The source games, in the order the game's menu shows them (GHWoRRecomp's src/imported_characters.cpp kGames).
-enum class SourceGame { kGh3, kGhm, kGh5, kBh, kGhvh, kGhsh };
+// kGhwtde: Guitar Hero World Tour: Definitive Edition's custom characters (a folder of the player's mods; wtde_skin.h).
+enum class SourceGame { kGh3, kGhm, kGh5, kBh, kGhvh, kGhsh, kGhwtde };
 struct SourceGameInfo {
   SourceGame game;
   const char* id;     // the game's key in the files: cas_imported_<id>, Mods\imported-<id>
