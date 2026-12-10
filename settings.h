@@ -228,6 +228,8 @@ struct Options {
   // The folder of GHWT:DE custom characters last chosen in Mods > Import (UTF-8; launcher_ghwtde_folder): its row
   // imports from it again without asking.
   std::string ghwtde_folder;
+  // Custom > Songs' folders of Clone Hero songs (UTF-8; launcher_clonehero_folders, '|' between them).
+  std::vector<std::string> clonehero_folders;
   // Custom > Characters' lists (GHWoRRecomp 2026-12-10, imported_character_lists): each a name and its characters (the
   // definitions' group, which an import again keeps), in the player's order; a character is in one list at most. Names
   // without | = , (the file's separators).

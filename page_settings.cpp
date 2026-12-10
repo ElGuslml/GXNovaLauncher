@@ -1598,17 +1598,6 @@ void App::SettingsPage(const ImRect& rect) {
       if (on) category_focus_ = id;
       ImU32 color = on ? col::kText : state.hovered ? col::kTextSoft : col::kLabel;
       DrawLabel(kCategory, ImVec2(item.Min.x + Px(18.0f), item.Min.y), color, category_name, item.GetHeight());
-      // Custom > Songs (GHWoRRecomp 2026-12-10): not made yet, a "soon" tag beside its name.
-      if (category_page == Page::kCustomSongs) {
-        constexpr Type kTag{Font::kSemiBold, 11};
-        const std::string tag = Title(t_.custom_soon);
-        const ImVec2 size = MeasureText(kTag, tag);
-        const float tag_x = item.Min.x + Px(18.0f) + MeasureText(kCategory, category_name).x + Px(10.0f);
-        const ImRect box(ImVec2(tag_x, item.GetCenter().y - size.y * 0.5f - Px(3.0f)),
-                         ImVec2(tag_x + size.x + Px(10.0f), item.GetCenter().y + size.y * 0.5f + Px(3.0f)));
-        ImGui::GetWindowDrawList()->AddRect(box.Min, box.Max, col::kOutline, Px(4.0f), 0, Px(1.0f));
-        DrawLabel(kTag, ImVec2(box.Min.x + Px(5.0f), box.Min.y + Px(3.0f)), col::kTextDim, tag);
-      }
       if (on) {
         // Left of the item, clear of the focus's outline (drawn 4 dp outside the ring's box, which starts 10 dp in).
         float dot = Px(8.0f);
@@ -1694,13 +1683,13 @@ void App::SettingsPage(const ImRect& rect) {
     return;
   }
   // Custom > Characters (GHWoRRecomp 2026-12-10): GHWT:DE's folder, its characters and the preview, page_custom.cpp's;
-  // the foot is its own. Custom > Songs: what is coming.
+  // the foot is its own. Custom > Songs: Clone Hero's, page_custom_songs.cpp's, as it.
   if (category == kCategoryCustomCharacters) {
     CustomCharactersCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rect.Max.x - Px(56.0f), foot_top + Px(52.0f))));
     return;
   }
   if (category == kCategoryCustomSongs) {
-    CustomSongsCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rows_right, foot_top - Px(8.0f))));
+    CustomSongsCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rect.Max.x - Px(56.0f), foot_top + Px(52.0f))));
     return;
   }
   // Mods > Characters (launcher next): the other games' characters, page_characters.cpp's; at the foot what an import

@@ -4,6 +4,21 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+Custom > Songs (GH Warriors of Rock, 2026-12-10; GHWoRRecomp's local_docs/132 section 17): the player's Clone Hero songs.
+- page_custom_songs.cpp: the folders' card (Choose… / Change…: several folders, each read at any depth; Scan again; Take
+  out; the scan's progress), a search (every word, in the title, artist, album and charter, accents ignored), filters
+  (All, Guitar, Bass, Drums, Can't be used), the songs a row each sorted by any column, the rows in view drawn only
+  (3,000 songs), and the one chosen's album picture and facts. The folders: `launcher_clonehero_folders`.
+- clonehero_import.cpp: each song's notes.chart or notes.mid converted to the game's format (song_import.cpp's `CustomSongPak`) with
+  Clone Hero's rules, its audio measured (stb_vorbis, vorbis.cpp) but never copied: `<user data>\clonehero\library.txt`,
+  `left_out.txt`, `charts\`. Several threads (155 songs in 0.8 s; 2,980 in 26 s, again 0.8 s: only what changed). A song
+  keeps its id, and its scores, in its folder or moved with the same chart. Difficulties a chart lacks (or has empty)
+  play its Expert; the chart's Offset and song.ini's delay are applied; a song without a song.ini takes the chart's names.
+  Left out, each with its reason: .sng, no guitar or bass, no audio or not .ogg, the same chart twice.
+- Checked note by note against scan-chart (MIT, used as a reference only): 217,477 notes in 250 tracks of 155 songs, no
+  difference in times, frets, HOPOs, taps, lengths or star power. 1,070 damaged songs under the sanitizers: no error.
+- Play waits for a scan as it waits for the mod packs.
+
 The Custom tab (GH Warriors of Rock, 2026-12-10, Gustavo's choice A of local_docs/launcher_design/
 recomplauncher-custom.html; GHWoRRecomp's local_docs/124 "The Custom tab"):
 - A tab after Mods, "Custom" in every language, in a game that imports characters (`kCharacterImport` and
@@ -22,7 +37,6 @@ recomplauncher-custom.html; GHWoRRecomp's local_docs/124 "The Custom tab"):
   too large), the import's own words in the preview. A mod none of whose skin's textures is in its own .tex is left out
   too (it was imported without textures). Checked with twelve damaged copies under AddressSanitizer: no crash, no read
   outside a file.
-- Custom > Songs: Clone Hero's songs, marked Soon (not made yet).
 - The player's lists (Gustavo: a character in one list at most, each list straight in the game's menu, folders suggest
   lists, the custom characters only): `Options::custom_lists`, written as `imported_character_lists` ("name=group,group"
   separated by |, in the player's order; the group survives an import again). The page shows a section per list after

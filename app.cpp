@@ -109,7 +109,7 @@ bool App::Busy() const {
          dlc_install_.Get().state == DlcInstall::State::kRunning || mic_meter_.stream || preparing_ ||
          mod_packs_scan_.valid() || mod_pack_adding_.valid() ||
          mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning ||
-         character_scan_.valid() || character_import_ ||
+         character_scan_.valid() || character_import_ || songs_job_ || songs_art_loading_.valid() ||
          (game::kHighwayPreview && page_ == Page::kModsHighway) || (preview_shown_ && page_ == Page::kCustomCharacters) ||
          launcher::GameInputStatus() == launcher::GameInputState::kInstalling ||
          (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning));
@@ -218,6 +218,9 @@ void App::ReleaseTextures() {
   ReleaseAchievementIcons();
   ui::gfx::DestroyTexture(game_icon_);
   game_icon_ = ImTextureID_Invalid;
+  if (songs_art_ != ImTextureID_Invalid) ui::gfx::DestroyTexture(songs_art_);
+  songs_art_ = ImTextureID_Invalid;
+  songs_art_shown_ = "-";
   for (ProfileGame& game : profile_games_) {
     ui::gfx::DestroyTexture(game.picture);
     game.picture = ImTextureID_Invalid;
@@ -398,6 +401,13 @@ void App::WaitForTasks() {
     character_import_->cancel = true;
     wait(character_import_->result, "the characters' import");
   }
+  // So does a scan of Clone Hero's songs, the library left as it was.
+  if (songs_job_) {
+    Log("closing: the scan of Clone Hero's songs cancelled");
+    songs_job_->cancel = true;
+    wait(songs_job_->result, "the scan of Clone Hero's songs");
+  }
+  wait(songs_art_loading_, "an album picture's reading");
   // A preparation stops between its reads and writes, its file left unwritten.
   if (mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning) {
     Log("closing: a mod pack's preparation cancelled");
@@ -478,6 +488,7 @@ void App::FrameContents(ImVec2 size) {
   PollDlc();
   PollModPacks();
   PollCharacters();
+  PollCloneHero();
   ImGuiViewport* viewport = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(viewport->Pos);
   ImGui::SetNextWindowSize(size);
@@ -685,7 +696,7 @@ void App::FrameContents(ImVec2 size) {
   // or mount a pack being replaced. Play waits for them (PollModPacks starts it), the Play page saying so.
   // An import of characters too: its pack is put in place at its end.
   if (game::kHasModPacks && result_ == Result::kPlay &&
-      (mod_packs_scan_.valid() || mod_pack_adding_.valid() || character_import_)) {
+      (mod_packs_scan_.valid() || mod_pack_adding_.valid() || character_import_ || songs_job_)) {
     result_ = Result::kNone;
     if (!play_after_mod_packs_) Log("Play: waiting for the mod packs (the folder's reading or a pack's addition)");
     play_after_mod_packs_ = true;

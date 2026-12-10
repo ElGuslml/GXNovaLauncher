@@ -9,6 +9,7 @@
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_video.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -31,6 +32,7 @@
 #include "install.h"
 #include "character_import.h"
 #include "character_preview.h"
+#include "clonehero_import.h"
 #include "mod_packs.h"
 #include "picture.h"
 #include "pipelines.h"
@@ -675,6 +677,37 @@ class App {
   // Custom > Characters (page_custom.cpp): GHWT:DE's folder, its mods and the preview of the one chosen.
   void CustomCharactersCategory(const ImRect& rect);
   void CustomSongsCategory(const ImRect& rect);
+  // Custom > Songs (page_custom_songs.cpp): Clone Hero's, read and converted by clonehero_import.h on a thread.
+  struct CloneHeroJob {
+    std::atomic<int> done{0}, total{0};
+    std::atomic<bool> cancel{false};
+    std::chrono::steady_clock::time_point start;
+    std::future<CloneHeroResult> result;
+  };
+  void ReadCloneHero();    // the library the last scan left
+  void BrowseCloneHero();  // a folder chosen: added to clonehero_folders and read (PollCloneHero)
+  void StartCloneHero();
+  void PollCloneHero();
+  void FilterCloneHero();  // songs_shown_: the rows of the search, the filter and the order
+  std::unique_ptr<CloneHeroJob> songs_job_;
+  std::shared_ptr<DialogResult> songs_dialog_ = std::make_shared<DialogResult>();
+  CloneHeroLibrary songs_library_;
+  int songs_charters_ = 0;
+  bool songs_read_ = false;
+  bool songs_rescan_ = false;
+  bool songs_dirty_ = true;
+  std::vector<int> songs_shown_;  // indices into the library's songs, or its songs left out
+  std::string songs_search_;
+  int songs_filter_ = 0;  // 0 all, 1 guitar, 2 bass, 3 drums, 4 the songs left out
+  int songs_sort_ = 0;    // the column: 0 title, 1 artist, 2 year, 3 charter, 4 length, 5 level
+  bool songs_descending_ = false;
+  int songs_index_ = 0;   // the row chosen
+  bool songs_scroll_top_ = false;
+  std::string songs_notice_;
+  bool songs_notice_error_ = false;
+  std::future<std::optional<Rgba>> songs_art_loading_;
+  std::string songs_art_wanted_, songs_art_shown_ = "-";  // the song whose album picture it is
+  ImTextureID songs_art_ = ImTextureID_Invalid;
   int custom_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character in the game, 2 one not imported, 3 a list, 4 one not compatible
   std::string custom_selected_;        // the look shown (its id), or a mod's folder when it is not imported
   CharacterPreview preview_;

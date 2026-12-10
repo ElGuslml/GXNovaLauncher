@@ -349,7 +349,7 @@ void App::PollModPacks() {
     ReadModPacks();
   }
   // Play pressed meanwhile: now, unless a question waits (a pack to replace) or a reading started again.
-  if (play_after_mod_packs_ && !mod_packs_scan_.valid() && !mod_pack_adding_.valid() && !character_import_) {
+  if (play_after_mod_packs_ && !mod_packs_scan_.valid() && !mod_pack_adding_.valid() && !character_import_ && !songs_job_) {
     play_after_mod_packs_ = false;
     if (profile_notice_ == t_.mod_packs_play_waits) profile_notice_.clear();
     if (confirm_.open) {

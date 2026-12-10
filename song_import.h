@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -96,5 +97,28 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
                              const std::filesystem::path& out_dir, const std::set<std::string>& only = {},
                              const std::function<void(int done, int total)>& progress = {},
                              const std::atomic<bool>* cancel = nullptr);
+
+// --- a song of the player's own (Clone Hero's, clonehero_import.h) ---
+
+// A section of the .note: its elements' type and size, and the elements.
+struct CustomSection {
+  std::string type;
+  uint32_t size = 0;
+  std::vector<uint8_t> data;
+};
+struct CustomSong {
+  std::string id;  // the song's name in the game: its checksum and the stem of its files
+  // The .note's sections by name (<part><difficulty>instrument, fretbar, timesig, guitarmarkers, ...); those left out
+  // are written empty.
+  std::map<std::string, CustomSection> sections;
+  std::vector<std::u16string> section_names;  // the guitar markers' texts (CustomMarkerKey)
+  std::vector<uint32_t> beats;                // the fretbars (ms): a camera shot every eight
+};
+// The key a guitar marker names its section by: its text's, as the pak's .qs files write it.
+uint32_t CustomMarkerKey(const std::u16string& name);
+// The song's pak (<id>_song.pak.xen) as the imported songs' are laid out: the .note, the .mid.qb's empty arrays, the
+// section names in the five languages, and a .perf with generic camera shots and GH5's loop sets that WoR has (as
+// GHWoRRecomp's local_docs/evidence/132_clonehero/ch_chart.py writes it).
+std::vector<uint8_t> CustomSongPak(const CustomSong& song);
 
 }  // namespace launcher

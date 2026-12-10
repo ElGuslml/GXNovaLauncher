@@ -52,6 +52,9 @@ function(recomp_launcher_add target)
       "${dir}/mod_packs.cpp"
       "${dir}/page_characters.cpp"
       "${dir}/page_custom.cpp"
+      "${dir}/page_custom_songs.cpp"
+      "${dir}/clonehero_import.cpp"
+      "${dir}/vorbis.cpp"
       "${dir}/character_preview.cpp"
       "${dir}/page_import.cpp"
       "${dir}/character_import.cpp"
@@ -112,7 +115,7 @@ function(recomp_launcher_add target)
   endif()
   # SDL3: static before SDK 0.13, its DLL with 0.13 (SDL3.dll, beside the game's executable already).
   target_link_libraries(${target} PRIVATE SDL3::SDL3 d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
-      bcrypt shell32 secur32 iphlpapi ws2_32)
+      bcrypt shell32 secur32 iphlpapi ws2_32 normaliz)
   # Xbox One guitars' tilt through GameInput, as the SDK's SDL driver reads it (an SDK with its GameInput header and
   # reader, the ghmetal line's change 110: src/input/sdl before SDK 0.13, src/hid/sdl3 with it; without them the
   # Controls page reads those guitars as SDL gives them).

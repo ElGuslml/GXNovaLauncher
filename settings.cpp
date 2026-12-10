@@ -724,6 +724,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
     o.venues_off = SplitList(GetEscapedString(c, "imported_venues_off"), '|');
     o.import_offer_seen = GetBool(c, "launcher_import_offer_seen", false);
     o.ghwtde_folder = GetEscapedString(c, "launcher_ghwtde_folder");
+    o.clonehero_folders = SplitList(GetEscapedString(c, "launcher_clonehero_folders"), '|');
     o.custom_lists.clear();
     for (const std::string& entry : SplitList(GetEscapedString(c, "imported_character_lists"), '|')) {
       const size_t eq = entry.find('=');
@@ -1430,6 +1431,7 @@ bool SaveOptions(const Settings& s) {
     f << "imported_venues_off = \"" << Escaped(JoinList(o.venues_off)) << "\"\n";
     f << "launcher_import_offer_seen = " << (o.import_offer_seen ? "true" : "false") << "\n";
     f << "launcher_ghwtde_folder = \"" << Escaped(o.ghwtde_folder) << "\"\n";
+    f << "launcher_clonehero_folders = \"" << Escaped(JoinList(o.clonehero_folders)) << "\"\n";
     // Custom > Characters' lists: each a group of its own in the game's menu.
     std::vector<std::string> lists;
     for (const Options::CustomList& list : o.custom_lists) {

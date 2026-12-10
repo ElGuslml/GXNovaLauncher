@@ -575,7 +575,7 @@ std::vector<App::Hint> App::PageHints() const {
       }
       return {{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
     case Page::kCustomSongs:
-      return {{HintKey::kB, t_.hint_back}};
+      return {{HintKey::kX, t_.songs_hint_folder}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
     case Page::kModsImport:
       // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).
       return {{HintKey::kA, import_focus_kind_ == 1 ? t_.dlc_hint_toggle : t_.hint_select}, {HintKey::kY, t_.more_info},

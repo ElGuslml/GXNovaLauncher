@@ -4,7 +4,7 @@
 //    Delete, the import's progress); under it the folder's characters, a row each (its mod's name, author and version,
 //    whether it is in the game, its switch), and at their right the chosen one drawn in 3D from the pack the game reads
 //    (character_preview.h), turning by itself, dragged with the mouse. Only characters already imported are drawn.
-//  - Songs: Clone Hero's songs, not made yet ("soon").
+//  - Songs: Clone Hero's songs (page_custom_songs.cpp).
 // The import itself is page_characters.cpp's (the sources' reading, its thread); GHWT:DE is no longer in Mods > Import or
 // Mods > Characters.
 
@@ -787,20 +787,6 @@ void App::CustomMenuWindow() {
   }
   ImGui::EndPopup();
   ImGui::PopStyleVar(4);
-}
-
-void App::CustomSongsCategory(const ImRect& rect) {
-  preview_shown_ = false;
-  page_focus_ = 0;
-  settings_row_focus_ = 0;
-  constexpr Type kTitle{Font::kDisplayMedium, 26};
-  constexpr Type kText{Font::kRegular, 17};
-  const ImRect card(rect.Min, ImVec2(rect.Max.x, rect.Min.y + Px(150.0f)));
-  FillRect(card, col::kCard, 12.0f);
-  DrawIcon(Icon::kGuitar, ImVec2(card.Min.x + Px(24.0f), card.Min.y + Px(26.0f)), 28.0f, col::kAccent, 1.9f);
-  DrawLabel(kTitle, ImVec2(card.Min.x + Px(64.0f), card.Min.y + Px(22.0f)), col::kText, Title(t_.custom_soon));
-  DrawParagraph(kText, ImVec2(card.Min.x + Px(64.0f), card.Min.y + Px(22.0f) + LineHeight(kTitle) + Px(8.0f)),
-                card.GetWidth() - Px(88.0f), 1.45f, col::kTextMuted, t_.custom_songs_text);
 }
 
 }  // namespace launcher

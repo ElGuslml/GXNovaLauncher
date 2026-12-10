@@ -2958,4 +2958,99 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
 #include "song_official_ghvh.inc"
 #include "song_official_ghsh.inc"
 
+// --- a song of the player's own ---------------------------------------------------------------------------------------
+
+namespace {
+
+// The sections' types, for those a custom song leaves out.
+CustomSection EmptySection(const std::string& name) {
+  auto ends = [&](std::string_view t) { return name.size() >= t.size() && name.compare(name.size() - t.size(), t.size(), t) == 0; };
+  if (ends("instrument")) return {"gh5_instrument_note", 8, {}};
+  if (ends("starpower")) return {"gh5_star_note", 6, {}};
+  if (ends("tapping")) return {"gh5_tapping_note", 8, {}};
+  if (ends("drumfill")) return {"gh5_drumfill_note", 8, {}};
+  if (name == "fretbar") return {"gh5_fretbar_note", 4, {}};
+  if (name == "timesig") return {"gh5_timesig_note", 6, {}};
+  if (name == "guitarmarkers") return {"gh5_marker_note", 8, {}};
+  if (name == "vocals") return {"gh5_vocal_note", 7, {}};
+  if (name == "vocalphrase") return {"gh5_vocal_phrase", 4, {}};
+  if (name == "vocallyrics") return {"gh5_vocal_lyric", 68, {}};
+  if (name == "vocalfreeform") return {"gh5_vocal_freeform_note", 10, {}};
+  if (name == "vocalsmarkers") return {"gh5_vocal_marker_note", 260, {}};
+  return {"gh5_band_moment_note", 8, {}};  // bandmoment
+}
+
+}  // namespace
+
+uint32_t CustomMarkerKey(const std::u16string& name) { return QsKey(SectionName(name)); }
+
+Bytes CustomSongPak(const CustomSong& song) {
+  Sections sec;
+  for (const char* name : kNoteOrder) {
+    auto it = song.sections.find(name);
+    const CustomSection c = it == song.sections.end() ? EmptySection(name) : it->second;
+    Section s;
+    s.type = c.type;
+    s.size = c.size;
+    s.data = c.data;
+    s.n = c.size ? uint32_t(c.data.size() / c.size) : 0;
+    sec[name] = std::move(s);
+  }
+  // A text for every marker's own spelling: a marker whose key no .qs has crashes the game at the song's load.
+  std::vector<Row> rows;
+  std::unordered_set<uint32_t> have;
+  for (const std::u16string& name : song.section_names) {
+    Row r;
+    const U16 text = SectionName(name);
+    r.key = QsKey(text);
+    if (!have.insert(r.key).second) continue;
+    for (U16& t : r.by_lang) t = text;
+    rows.push_back(std::move(r));
+  }
+  SortRows(rows);
+
+  std::vector<OutItem> items;
+  for (const char* suf : kMidItems) items.push_back(Item(K(song.id + suf), 0x0C, ArrayV(0, {}, 0u)));
+  std::vector<uint32_t> keys;
+  for (const Row& r : rows) keys.push_back(r.key);
+  items.push_back(Item(K(song.id + "_localized_strings"), 0x0C, WordsV(0x1C, keys)));
+
+  Bytes perf;
+  for (uint32_t x : {0x40A001A3u, K(song.id), 6u, K("perf"), 0x0930B9AEu, 0x6Cu, 0u}) A32(perf, x);
+  const size_t beats = song.beats.size();
+  const size_t cuts = beats > 1 ? (beats - 2) / 8 + 1 : 0;
+  A32(perf, K("autocutcameras"));
+  A32(perf, uint32_t(cuts));
+  A32(perf, kCamNote);
+  for (size_t i = 0; i < cuts; ++i) {
+    const uint32_t t = song.beats[i * 8];
+    const uint32_t end = song.beats[std::min(i * 8 + 8, beats - 1)];
+    AppendCam(perf, {t, std::min<uint32_t>(end - t, 0xFFFF), kStandIns[i % std::size(kStandIns)]});
+  }
+  A32(perf, K("momentcameras"));
+  A32(perf, 0);
+  A32(perf, kCamNote);
+  for (auto [sex, alt] : {std::pair{"female", ""}, std::pair{"female", "alt_"}, std::pair{"male", ""},
+                          std::pair{"male", "alt_"}}) {
+    A32(perf, K(std::string("car_") + sex + "_" + alt + "anim_struct_" + song.id));
+    A32(perf, 1);
+    A32(perf, kActorLoops);
+    Append(perf, ActorLoops(sex));
+  }
+
+  const uint32_t name = K(song.id);
+  const std::string mid = "songs\\" + song.id + ".mid.qb";
+  std::vector<Entry> out;
+  out.push_back(MakeEntry(K(".qb"), K(mid), name, MakeQb(K(mid), items)));
+  out.push_back(MakeEntry(K(".note"), K("songs/" + song.id + ".note"), name, NoteFile(song.id, sec)));
+  std::array<Bytes, 5> qs = QsFiles(rows);
+  for (int l = 0; l < 5; ++l) {
+    out.push_back(MakeEntry(K(std::string(".qs.") + kLangs[l][0]), K("songs/" + song.id + ".mid.qs"), name,
+                            std::move(qs[size_t(l)])));
+  }
+  out.push_back(MakeEntry(K(".qb"), K("songs\\" + song.id + ".perf.xml.qb"), name, PerfXml(song.id)));
+  out.push_back(MakeEntry(K(".perf"), K("songs/" + song.id + ".perf"), name, std::move(perf)));
+  return ghqb::WritePak(out);
+}
+
 }  // namespace launcher
