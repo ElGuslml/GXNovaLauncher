@@ -121,6 +121,8 @@ enum class Icon : int {
   kChevronRight,
   kChevronLeft,
   kMicrophone,
+  kList,      // a list (Custom > Characters' lists)
+  kListPlus,  // a list with a plus at its corner: put into a list
   kCount
 };
 

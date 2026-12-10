@@ -110,7 +110,7 @@ bool App::Busy() const {
          mod_packs_scan_.valid() || mod_pack_adding_.valid() ||
          mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning ||
          character_scan_.valid() || character_import_ ||
-         (game::kHighwayPreview && page_ == Page::kModsHighway) ||
+         (game::kHighwayPreview && page_ == Page::kModsHighway) || (preview_shown_ && page_ == Page::kCustomCharacters) ||
          launcher::GameInputStatus() == launcher::GameInputState::kInstalling ||
          (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning));
 }
@@ -360,6 +360,7 @@ const char* PageName(Page page) {
       "Play",           "DLC",           "Achievements",      "Mods: Import",    "Mods: Highway",
       "Mods: Gameplay", "Mods: Stage",   "Mods: Sound",       "Mods: Tools",     "Mods: Packs",
       "Mods: Characters", "Mods: Instruments",
+      "Custom: Characters", "Custom: Songs",
       "Controls",
       "Settings: Display",
       "Settings: Graphics", "Settings: Effects", "Settings: Audio", "Settings: Game", "Settings: Online",
@@ -523,7 +524,10 @@ void App::FrameContents(ImVec2 size) {
   ImRect main(ImVec2(origin.x, origin.y + header_height), ImVec2(origin.x + size.x, origin.y + size.y - footer_height));
   page_rect_ = main;
   // Another page (the Settings tab's categories count as one): it fades in.
-  if (int key = IsSettingsPage(page_) ? int(Page::kDisplay) : IsModsPage(page_) ? int(Page::kModsImport) : int(page_);
+  if (int key = IsSettingsPage(page_)  ? int(Page::kDisplay)
+                : IsModsPage(page_)    ? int(Page::kModsImport)
+                : IsCustomPage(page_)  ? int(Page::kCustomCharacters)
+                                       : int(page_);
       key != fade_key_) {
     if (fade_key_ >= 0) StartFade();
     fade_key_ = key;
@@ -554,6 +558,8 @@ void App::FrameContents(ImVec2 size) {
     case Page::kModsPacks:
     case Page::kModsCharacters:
     case Page::kModsInstruments:
+    case Page::kCustomCharacters:
+    case Page::kCustomSongs:
     case Page::kDisplay:
     case Page::kGraphics:
     case Page::kEffects:

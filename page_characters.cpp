@@ -115,9 +115,13 @@ void App::ReadCharacterSources() {
       // GHWT:DE's custom characters: the folder last chosen, while it still holds some.
       if (info.game == SourceGame::kGhwtde && !ghwtde.empty()) {
         std::error_code ec;
-        if (std::filesystem::is_directory(ghwtde, ec) && HasGame(*ModsFolderSource(ghwtde), info.game)) {
-          source.found = ghwtde;
-          source.found_name = Utf8(ghwtde.filename().wstring());
+        if (std::filesystem::is_directory(ghwtde, ec)) {
+          const auto mods = ModsFolderSource(ghwtde);
+          if (HasGame(*mods, info.game)) {
+            source.found = ghwtde;
+            source.found_name = Utf8(ghwtde.filename().wstring());
+            source.mods = ListWtdeMods(*mods);  // Custom > Characters' list
+          }
         }
       }
       // Its recomp, where its launcher last ran: its assets\ beside it (an installation), else a folder above it's
@@ -383,6 +387,10 @@ void App::PollCharacters() {
           info.name, r.characters, r.venues, r.encores, r.highways, r.songs, seconds, (unsigned long long)r.bytes,
           r.with_hair, int(r.skipped.size()));
       character_pack_to_enable_ = PackFolderName(info.game);
+      // GHWT:DE: lists from the folders under the chosen one (Custom > Characters, Gustavo 2026-12-10).
+      if (character_import_->game == SourceGame::kGhwtde) {
+        SuggestCustomLists(r.folders, std::filesystem::path(Wide(character_import_->source)));
+      }
     } else if (r.error == "cancelled") {
       characters_notice_ = t_.characters_cancelled;
       characters_notice_error_ = false;
@@ -496,6 +504,7 @@ void App::CharactersCategory(const ImRect& rect) {
     const bool has_looks = !groups.empty();
     if (!has_looks) continue;  // Mods > Import imports it (GHWoRRecomp 2026-12-02)
     if (pack_on) characters_looks_on_ += int(looks_on_count);  // the game's count (game::kCharacterImportMaxLooks)
+    if (info.game == SourceGame::kGhwtde) continue;  // in Custom > Characters (GHWoRRecomp 2026-12-10), counted here
     ++games_shown;
     const std::string game_key = std::string("game:") + info.id;
     const bool open = has_looks && character_group_open_[game_key];

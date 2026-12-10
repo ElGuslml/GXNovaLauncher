@@ -4,10 +4,33 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+The Custom tab (GH Warriors of Rock, 2026-12-10, Gustavo's choice A of local_docs/launcher_design/
+recomplauncher-custom.html; GHWoRRecomp's local_docs/124 "The Custom tab"):
+- A tab after Mods, "Custom" in every language, in a game that imports characters (`kCharacterImport` and
+  `kHasModPacks`): the community's content, apart from what Mods > Import brings from the official games.
+- Custom > Characters (page_custom.cpp): GHWT:DE's folder of mods (Choose… / Change…, Import / Import again, Delete),
+  the folder's characters a row each (its mod's name, [ModInfo] Author and Version, In the game / Not imported / Can't
+  be read, its switch: imported_characters_off) and the chosen one drawn in 3D at their right. GHWT:DE is no longer in
+  Mods > Import, Mods > Characters (its looks still in the count of looks on) or Play's offer to import.
+- The preview (character_preview.cpp): the imported pack's skin and textures, the files the game draws, read on a
+  thread of its own and drawn with Direct3D 11 into a texture of its own (4x MSAA): the bind pose, meshes in the file's
+  order with depth written, translucent ones blended by alpha, opaque ones tested against their cutoff, the colour
+  texture the first of a material's that is not a normal map, lit from the viewer's side; it turns by itself and is
+  dragged with the mouse. Only characters already imported (Gustavo). `ListWtdeMods`, `ImportedLook::mesh`.
+- Custom > Songs: Clone Hero's songs, marked Soon (not made yet).
+- The player's lists (Gustavo: a character in one list at most, each list straight in the game's menu, folders suggest
+  lists, the custom characters only): `Options::custom_lists`, written as `imported_character_lists` ("name=group,group"
+  separated by |, in the player's order; the group survives an import again). The page shows a section per list after
+  GHWT:DE's; each character's row shows its list in a pill (a list-with-a-plus icon, `Icon::kListPlus`, and the list's
+  name, GHWT:DE when none); X on a character (or a click on the pill) opens a menu (GHWT:DE, the lists, New list…), A on a list's header
+  another (Rename…, Move up, Move down, Delete the list); names typed in the text sheet (Latin letters, no | = ,, 24 at
+  most). After a GHWT:DE import, each folder under the chosen one holding two or more characters becomes a list for the
+  characters in none (`ImportResult::folders`; its name as the folder has it). GHWoRRecomp reads the setting at its start.
+
 GHWT:DE custom characters (GH Warriors of Rock, 2026-12-09; GHWoRRecomp's local_docs/124 "The port"):
-- Mods > Import has a row for Guitar Hero World Tour: Definitive Edition's custom characters: Choose… a folder of mods
-  (each a folder with its character.ini; any depth), remembered for Import again (launcher_ghwtde_folder). One pack,
-  imported-ghwtde (cas_imported_ghwtde); the game lists its characters under GHWT:DE.
+- Guitar Hero World Tour: Definitive Edition's custom characters: Choose… a folder of mods (each a folder with its
+  character.ini; any depth), remembered for Import again (launcher_ghwtde_folder). One pack, imported-ghwtde
+  (cas_imported_ghwtde); the game lists its characters under GHWT:DE. Its place: Custom > Characters (above).
 - Each character: its skins as one WoR full body (wtde_skin.cpp: the PC World Tour skin read, its meshes in the GH5
   layout, translucent meshes last with their cards from the inside out and blend 3 written as 9), its textures made
   Xbox 360 dictionaries (xenos_tex.cpp: DDS DXT1 / DXT5 / 32-bit as they are, PNG pictures compressed to DXT here),

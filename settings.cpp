@@ -724,6 +724,15 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
     o.venues_off = SplitList(GetEscapedString(c, "imported_venues_off"), '|');
     o.import_offer_seen = GetBool(c, "launcher_import_offer_seen", false);
     o.ghwtde_folder = GetEscapedString(c, "launcher_ghwtde_folder");
+    o.custom_lists.clear();
+    for (const std::string& entry : SplitList(GetEscapedString(c, "imported_character_lists"), '|')) {
+      const size_t eq = entry.find('=');
+      Options::CustomList list;
+      list.name = entry.substr(0, eq);
+      if (list.name.empty()) continue;
+      if (eq != std::string::npos) list.groups = SplitList(std::string_view(entry).substr(eq + 1), ',');
+      o.custom_lists.push_back(std::move(list));
+    }
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;
       const std::string value = GetString(c, info.band_cvar);
@@ -1421,6 +1430,14 @@ bool SaveOptions(const Settings& s) {
     f << "imported_venues_off = \"" << Escaped(JoinList(o.venues_off)) << "\"\n";
     f << "launcher_import_offer_seen = " << (o.import_offer_seen ? "true" : "false") << "\n";
     f << "launcher_ghwtde_folder = \"" << Escaped(o.ghwtde_folder) << "\"\n";
+    // Custom > Characters' lists: each a group of its own in the game's menu.
+    std::vector<std::string> lists;
+    for (const Options::CustomList& list : o.custom_lists) {
+      std::string entry = list.name + "=";
+      for (size_t i = 0; i < list.groups.size(); ++i) entry += (i ? "," : "") + list.groups[i];
+      lists.push_back(std::move(entry));
+    }
+    f << "imported_character_lists = \"" << Escaped(JoinList(lists)) << "\"\n";
     // Each source game's band in its songs (Mods > Characters): off, or the look it plays in.
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;

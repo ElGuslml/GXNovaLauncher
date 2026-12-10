@@ -143,7 +143,7 @@ void App::ImportCategory(const ImRect& rect) {
   // Import all ticked, at the top right: every found game with a kind ticked, one after another.
   bool any_to_import = false;
   for (const SourceGameInfo& info : SourceGames()) {
-    if (info.game == SourceGame::kGh3) continue;
+    if (info.game == SourceGame::kGh3 || info.game == SourceGame::kGhwtde) continue;
     const CharacterSource* s = source_of(info.game);
     if (s && !s->found.empty() && anything_ticked(info.game)) any_to_import = true;
   }
@@ -167,6 +167,7 @@ void App::ImportCategory(const ImRect& rect) {
   }
   for (const SourceGameInfo& info : SourceGames()) {
     if (info.game == SourceGame::kGh3) continue;  // not for now (Gustavo, 2026-12-02)
+    if (info.game == SourceGame::kGhwtde) continue;  // Custom > Characters (GHWoRRecomp 2026-12-10)
     const CharacterSource* source = source_of(info.game);
     const bool this_importing = importing && character_import_->game == info.game;
     const bool this_queued = queued(info.game);
@@ -364,7 +365,7 @@ void App::ImportCategory(const ImRect& rect) {
   } else if (import_all && character_sources_) {
     // One now, the others queued (PollCharacters starts each after the one before).
     for (const SourceGameInfo& info : SourceGames()) {
-      if (info.game == SourceGame::kGh3) continue;
+      if (info.game == SourceGame::kGh3 || info.game == SourceGame::kGhwtde) continue;
       const CharacterSource* s = source_of(info.game);
       if (s && !s->found.empty() && anything_ticked(info.game)) import_queue_.push_back(info.game);
     }

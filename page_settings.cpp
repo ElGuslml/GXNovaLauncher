@@ -100,16 +100,19 @@ constexpr Type kNoticeText{Font::kRegular, 15};
 
 // The categories (launcher 3.30): the Mods tab's sections, then the Settings tab's categories, each in its pages' order
 // (Page::kModsImport to Page::kModsInstruments, Page::kDisplay to Page::kUpdates).
+// GHWoRRecomp 2026-12-10: the Custom tab's sections between them (Page::kCustomCharacters to Page::kCustomSongs).
 enum Category {
   kCategoryImport, kCategoryHighway, kCategoryGameplay, kCategoryStage, kCategorySound, kCategoryTools, kCategoryPacks,
-  kCategoryCharacters, kCategoryInstruments, kCategoryDisplay, kCategoryGraphics, kCategoryEffects, kCategoryAudio,
-  kCategoryGame, kCategoryOnline, kCategoryUpdates, kCategoryCount
+  kCategoryCharacters, kCategoryInstruments, kCategoryCustomCharacters, kCategoryCustomSongs, kCategoryDisplay,
+  kCategoryGraphics, kCategoryEffects, kCategoryAudio, kCategoryGame, kCategoryOnline, kCategoryUpdates, kCategoryCount
 };
 static_assert(int(Page::kModsInstruments) - int(Page::kModsImport) == kCategoryInstruments - kCategoryImport);
+static_assert(int(Page::kCustomSongs) - int(Page::kCustomCharacters) == kCategoryCustomSongs - kCategoryCustomCharacters);
 static_assert(int(Page::kUpdates) - int(Page::kDisplay) == kCategoryUpdates - kCategoryDisplay);
 
 int CategoryOf(Page page) {
   if (IsModsPage(page)) return kCategoryImport + (int(page) - int(Page::kModsImport));
+  if (IsCustomPage(page)) return kCategoryCustomCharacters + (int(page) - int(Page::kCustomCharacters));
   return kCategoryDisplay + std::clamp(int(page) - int(Page::kDisplay), 0, kCategoryUpdates - kCategoryDisplay);
 }
 
@@ -183,8 +186,9 @@ bool ModsSectionHasRows(int category, bool instruments = false, bool venues = fa
 }
 
 Page PageOf(int category) {
-  return category < kCategoryDisplay ? Page(int(Page::kModsImport) + category - kCategoryImport)
-                                     : Page(int(Page::kDisplay) + category - kCategoryDisplay);
+  if (category < kCategoryCustomCharacters) return Page(int(Page::kModsImport) + category - kCategoryImport);
+  if (category < kCategoryDisplay) return Page(int(Page::kCustomCharacters) + category - kCategoryCustomCharacters);
+  return Page(int(Page::kDisplay) + category - kCategoryDisplay);
 }
 // Launcher 3.22, the rows as an accordion: the mouse's row opens after it rests there this long (crossing the list
 // opens nothing), over this long.
@@ -303,6 +307,7 @@ void App::SettingsPage(const ImRect& rect) {
     }
   }
   const bool mods_tab = IsModsPage(page_);
+  const bool custom_tab = IsCustomPage(page_);
   const int category = CategoryOf(page_);
 
   // --- The rows of the category ---
@@ -310,13 +315,14 @@ void App::SettingsPage(const ImRect& rect) {
   const char* online_intro = game::kOnlineByAddress ? t_.settings_intro_online : t_.settings_intro_online_steam;
   const char* const category_labels[] = {t_.group_import,  t_.group_highway, t_.group_gameplay,   t_.group_stage,
                                          t_.group_sound,   t_.group_tools,   t_.group_packs,      t_.group_characters,
-                                         t_.group_instruments,
+                                         t_.group_instruments, t_.group_custom_characters, t_.group_custom_songs,
                                          t_.nav_display,   t_.nav_graphics,
                                          t_.nav_effects,   t_.nav_audio,      t_.nav_game,     t_.nav_online,
                                          t_.nav_updates};
   const char* const intros[] = {t_.mods_intro_import,      t_.mods_intro_highway,     t_.mods_intro_gameplay,
                                 t_.mods_intro_stage,       t_.mods_intro_sound,       t_.mods_intro_tools,
                                 t_.mods_intro_packs,       t_.mods_intro_characters,  t_.mods_intro_instruments,
+                                t_.custom_intro_characters, t_.custom_intro_songs,
                                 t_.settings_intro_display, t_.settings_intro_graphics, t_.settings_intro_effects,
                                 t_.settings_intro_audio,   t_.settings_intro_game,    online_intro,
                                 t_.settings_intro_updates};
@@ -1560,7 +1566,7 @@ void App::SettingsPage(const ImRect& rect) {
   // its rows.
   {
     Type title{Font::kDisplaySemiBold, 44, 0.015f};
-    std::string label = Title(mods_tab ? t_.nav_mods : t_.nav_settings);
+    std::string label = Title(mods_tab ? t_.nav_mods : custom_tab ? t_.nav_custom : t_.nav_settings);
     // No wider than the column, clear of the intro at 300 (German's EINSTELLUNGEN).
     float width = MeasureText(title, label).x;
     if (width > Px(216.0f)) title.size *= Px(216.0f) / width;
@@ -1573,8 +1579,8 @@ void App::SettingsPage(const ImRect& rect) {
     });
     // The Mods tab's sections that have rows (the Tools' Debug keys in every game), Settings' categories.
     std::vector<std::pair<Page, const char*>> categories;
-    const int first = mods_tab ? kCategoryImport : kCategoryDisplay;
-    const int last = mods_tab ? kCategoryInstruments : kCategoryUpdates;
+    const int first = mods_tab ? kCategoryImport : custom_tab ? kCategoryCustomCharacters : kCategoryDisplay;
+    const int last = mods_tab ? kCategoryInstruments : custom_tab ? kCategoryCustomSongs : kCategoryUpdates;
     for (int c = first; c <= last; ++c) {
       if ((c == kCategoryEffects && !has_effects) || (c == kCategoryOnline && !game::kHasOnline)) continue;
       if (mods_tab && c != kCategoryTools && !ModsSectionHasRows(c, any_instruments, any_venues)) continue;
@@ -1592,6 +1598,17 @@ void App::SettingsPage(const ImRect& rect) {
       if (on) category_focus_ = id;
       ImU32 color = on ? col::kText : state.hovered ? col::kTextSoft : col::kLabel;
       DrawLabel(kCategory, ImVec2(item.Min.x + Px(18.0f), item.Min.y), color, category_name, item.GetHeight());
+      // Custom > Songs (GHWoRRecomp 2026-12-10): not made yet, a "soon" tag beside its name.
+      if (category_page == Page::kCustomSongs) {
+        constexpr Type kTag{Font::kSemiBold, 11};
+        const std::string tag = Title(t_.custom_soon);
+        const ImVec2 size = MeasureText(kTag, tag);
+        const float tag_x = item.Min.x + Px(18.0f) + MeasureText(kCategory, category_name).x + Px(10.0f);
+        const ImRect box(ImVec2(tag_x, item.GetCenter().y - size.y * 0.5f - Px(3.0f)),
+                         ImVec2(tag_x + size.x + Px(10.0f), item.GetCenter().y + size.y * 0.5f + Px(3.0f)));
+        ImGui::GetWindowDrawList()->AddRect(box.Min, box.Max, col::kOutline, Px(4.0f), 0, Px(1.0f));
+        DrawLabel(kTag, ImVec2(box.Min.x + Px(5.0f), box.Min.y + Px(3.0f)), col::kTextDim, tag);
+      }
       if (on) {
         // Left of the item, clear of the focus's outline (drawn 4 dp outside the ring's box, which starts 10 dp in).
         float dot = Px(8.0f);
@@ -1622,9 +1639,9 @@ void App::SettingsPage(const ImRect& rect) {
     constexpr Type kNote{Font::kRegular, 15};
     float note_width = Px(236.0f);
     float note_height =
-        DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.5f, 0, mods_tab ? t_.mods_note : t_.settings_controls_note, false);
+        DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.5f, 0, mods_tab || custom_tab ? t_.mods_note : t_.settings_controls_note, false);
     DrawParagraph(kNote, ImVec2(page_left + Px(56.0f), rect.Max.y - Px(65.0f) - note_height), note_width, 1.5f,
-                  col::kTextMuted, mods_tab ? t_.mods_note : t_.settings_controls_note);
+                  col::kTextMuted, mods_tab || custom_tab ? t_.mods_note : t_.settings_controls_note);
   }
 
   // The intro over the rows (launcher 3.28: the graphics API is a row of Xenos's, no longer written at its right).
@@ -1674,6 +1691,16 @@ void App::SettingsPage(const ImRect& rect) {
     DrawIcon(Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f), 18.0f, col::kTextDim,
              1.9f);
     DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, t_.mod_packs_note);
+    return;
+  }
+  // Custom > Characters (GHWoRRecomp 2026-12-10): GHWT:DE's folder, its characters and the preview, page_custom.cpp's;
+  // the foot is its own. Custom > Songs: what is coming.
+  if (category == kCategoryCustomCharacters) {
+    CustomCharactersCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rect.Max.x - Px(56.0f), foot_top + Px(52.0f))));
+    return;
+  }
+  if (category == kCategoryCustomSongs) {
+    CustomSongsCategory(ImRect(ImVec2(rows_left, page_top + Px(68.0f)), ImVec2(rows_right, foot_top - Px(8.0f))));
     return;
   }
   // Mods > Characters (launcher next): the other games' characters, page_characters.cpp's; at the foot what an import

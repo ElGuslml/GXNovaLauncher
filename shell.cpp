@@ -27,10 +27,15 @@ constexpr const char* kDonateUrl = "https://ko-fi.com/elguslml";
 // The tabs, in the header's order (game.h decides whether the game has a DLC page). Launcher 3.30: Play, DLC,
 // Achievements, Mods (opening on its first section with rows), Controls, Settings (opening on Display; Updates its
 // last category).
-constexpr Page kTabs[] = {Page::kPlay,       Page::kDlc,      Page::kAchievements,
-                          Page::kModsImport, Page::kControls, Page::kDisplay};
+// GHWoRRecomp 2026-12-10: Custom after Mods, in a game that imports characters (the community's content).
+constexpr Page kTabs[] = {Page::kPlay,       Page::kDlc,               Page::kAchievements, Page::kModsImport,
+                          Page::kCustomCharacters, Page::kControls, Page::kDisplay};
 
-bool HasPage(Page page) { return page != Page::kDlc || game::kHasDlcPage; }
+bool HasPage(Page page) {
+  if (page == Page::kDlc) return game::kHasDlcPage;
+  if (page == Page::kCustomCharacters) return game::kCharacterImport && game::kHasModPacks;
+  return true;
+}
 
 // The tab a page is under: the settings' categories are one tab; the profile's pages none.
 Page TabOf(Page page) {
@@ -51,6 +56,8 @@ Page TabOf(Page page) {
     case Page::kModsCharacters:
     case Page::kModsInstruments:
       return Page::kModsImport;
+    case Page::kCustomSongs:
+      return Page::kCustomCharacters;
     case Page::kProfiles:
     case Page::kProfile:
     case Page::kProfileGame:
@@ -259,7 +266,9 @@ void App::Header(const ImRect& rect) {
 
   // The tabs, in the window's middle (not left of the brand's block), between LB and RB; the profile's pages have no
   // bumpers (LB and RB change their sections there).
-  const char* labels[] = {t_.nav_play, t_.nav_dlc, t_.nav_achievements, t_.nav_mods, t_.nav_controls, t_.nav_settings};
+  const char* labels[] = {t_.nav_play,   t_.nav_dlc,      t_.nav_achievements, t_.nav_mods,
+                          t_.nav_custom, t_.nav_controls, t_.nav_settings};
+  static_assert(std::size(labels) == std::size(kTabs));
   constexpr Type kTab{Font::kDisplayMedium, 18, 0.02f};
   constexpr float kPill = 22.0f;
   constexpr float kGap = 6.0f;
@@ -550,6 +559,22 @@ std::vector<App::Hint> App::PageHints() const {
               {HintKey::kX, t_.hint_reset},
               {HintKey::kY, t_.more_info},
               {HintKey::kB, t_.hint_back}};
+    case Page::kCustomCharacters:
+      // GHWoRRecomp 2026-12-10: a button, a character in the game (A switches it, X its list), one not imported, a
+      // list (A its menu).
+      if (custom_focus_kind_ == 1) {
+        return {{HintKey::kA, t_.dlc_hint_toggle}, {HintKey::kX, t_.custom_list_move}, {HintKey::kY, t_.more_info},
+                {HintKey::kB, t_.hint_back}};
+      }
+      if (custom_focus_kind_ == 2) {
+        return {{HintKey::kX, t_.custom_list_move}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      }
+      if (custom_focus_kind_ == 3) {
+        return {{HintKey::kA, t_.custom_list_options}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      }
+      return {{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+    case Page::kCustomSongs:
+      return {{HintKey::kB, t_.hint_back}};
     case Page::kModsImport:
       // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).
       return {{HintKey::kA, import_focus_kind_ == 1 ? t_.dlc_hint_toggle : t_.hint_select}, {HintKey::kY, t_.more_info},

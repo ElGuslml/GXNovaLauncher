@@ -2984,6 +2984,10 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
                    {"group", LowerAscii(who)},
                    {"group_name", name}});
       used.insert(who);
+      // The folder it sits in under the chosen one (Custom > Characters' lists): a mod straight in it has none.
+      if (const size_t first_slash = mod.find('/'); first_slash != std::string::npos) {
+        result.folders.push_back({LowerAscii(who), mod.substr(0, first_slash)});
+      }
       if (posed) result.notes.push_back(name + ": its T-pose arms brought to WoR's A-pose");
       ++result.characters;
     } catch (const std::runtime_error& e) {
@@ -2997,6 +3001,50 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
 }
 
 }  // namespace
+
+std::vector<WtdeMod> ListWtdeMods(const SourceFiles& files) {
+  std::vector<WtdeMod> out;
+  std::set<std::string> used;
+  for (const std::string& p : files.List()) {
+    const size_t slash = p.find_last_of('/');
+    if (p.substr(slash == std::string::npos ? 0 : slash + 1) != "character.ini") continue;
+    WtdeMod mod;
+    mod.folder = slash == std::string::npos ? "" : p.substr(0, slash);
+    mod.name = mod.folder.substr(mod.folder.find_last_of('/') == std::string::npos ? 0 : mod.folder.find_last_of('/') + 1);
+    const auto bytes = files.Read(p);
+    if (!bytes) {
+      mod.problem = true;
+      out.push_back(std::move(mod));
+      continue;
+    }
+    const auto secs = ReadIni(*bytes);
+    auto first = [&](const char* section, const char* key) -> std::string {
+      auto it = secs.find(section);
+      if (it == secs.end()) return {};
+      for (const auto& [k, v] : it->second) {
+        if (LowerAscii(k) == key) return v;
+      }
+      return {};
+    };
+    const std::string name = first("characterinfo", "name");
+    mod.author = first("modinfo", "author");
+    mod.version = first("modinfo", "version");
+    if (name.empty() || first("characterinfo", "mesh").empty()) {
+      mod.problem = true;
+      out.push_back(std::move(mod));
+      continue;
+    }
+    mod.name = name;
+    // ImportWtde's numbering: a namesake gets 2, 3... in the same order (a mod the import then leaves out still takes
+    // its number here, so its namesakes after it may show as not imported).
+    std::string who = WtdeIdent(name);
+    for (int n = 2; used.count(who); ++n) who = WtdeIdent(name) + std::to_string(n);
+    used.insert(who);
+    mod.group = LowerAscii(who);
+    out.push_back(std::move(mod));
+  }
+  return out;
+}
 
 std::unique_ptr<SourceFiles> FolderSource(const std::filesystem::path& root) { return std::make_unique<Folder>(root); }
 
@@ -3046,6 +3094,7 @@ std::vector<ImportedLook> ReadImportedLooks(const std::filesystem::path& definit
     if (key == "group") look.group = value;
     if (key == "group_name") look.group_name = value;
     if (key == "variant") look.variant = value;
+    if (key == "mesh") look.mesh = value;
   }
   std::erase_if(out, [](const ImportedLook& l) { return l.id.empty(); });
   return out;

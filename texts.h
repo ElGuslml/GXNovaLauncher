@@ -1038,6 +1038,63 @@ struct Texts {
   // Play: the offer to import from another Guitar Hero recomp found on the PC (one game: its name; several).
   const char* play_import_one;   // %s: the game
   const char* play_import_many;
+  // The Custom tab (GHWoRRecomp 2026-12-10: the community's content; "Custom" in every language).
+  const char* nav_custom;
+  const char* group_custom_characters;
+  const char* group_custom_songs;
+  const char* custom_intro_characters;
+  const char* custom_intro_songs;
+  // The tag beside Songs in the categories, and Songs' page.
+  const char* custom_soon;
+  const char* custom_songs_text;
+  // Custom > Characters: the folder's card.
+  const char* custom_folder;
+  const char* custom_no_folder;
+  const char* custom_choose;
+  const char* custom_change;
+  const char* custom_import;
+  const char* custom_import_again;
+  // %d: the folder's characters, %d: of them in the game.
+  const char* custom_counts;
+  const char* custom_none;
+  // A character's state in the list.
+  const char* custom_state_in_game;
+  const char* custom_state_new;
+  const char* custom_state_unreadable;
+  // The preview: while it reads, a character not imported, one it could not show (%s: why), the hint.
+  const char* custom_preview_loading;
+  const char* custom_preview_new;
+  const char* custom_preview_unreadable;
+  const char* custom_preview_failed;
+  const char* custom_preview_drag;
+  // The foot's note.
+  const char* custom_note;
+  // Y: the section's help, then its paragraphs.
+  const char* custom_help;
+  const char* custom_help_folder;
+  const char* custom_help_import;
+  const char* custom_help_switches;
+  const char* custom_help_preview;
+  // Custom > Characters' lists: the menus, the name's sheet and its errors, a list's line, the hints.
+  const char* custom_list_new;
+  const char* custom_list_new_title;
+  const char* custom_list_rename;
+  const char* custom_list_rename_title;
+  const char* custom_list_up;
+  const char* custom_list_down;
+  const char* custom_list_delete;
+  const char* custom_list_delete_title;
+  const char* custom_list_delete_text;
+  const char* custom_list_sheet_text;
+  const char* custom_list_error_empty;
+  const char* custom_list_error_taken;
+  const char* custom_list_error_letters;
+  const char* custom_list_count;
+  const char* custom_list_count_one;
+  const char* custom_list_move;
+  const char* custom_list_options;
+  const char* custom_list_suggested;
+  const char* custom_help_lists;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

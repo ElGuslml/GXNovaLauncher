@@ -30,6 +30,7 @@
 #include "highway.h"
 #include "install.h"
 #include "character_import.h"
+#include "character_preview.h"
 #include "mod_packs.h"
 #include "picture.h"
 #include "pipelines.h"
@@ -64,7 +65,7 @@ void OpenFolder(const std::filesystem::path& folder);
 // game::kCharacterImport). The tab is kModsImport: a game without it opens on its first section with rows.
 enum class Page : int {
   kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsStage, kModsSound, kModsTools, kModsPacks,
-  kModsCharacters, kModsInstruments, kControls,
+  kModsCharacters, kModsInstruments, kCustomCharacters, kCustomSongs, kControls,
   kDisplay, kGraphics, kEffects, kAudio, kGame, kOnline, kUpdates,
   kProfiles, kProfile, kProfileGame, kProfileEdit, kCount
 };
@@ -72,6 +73,8 @@ enum class Page : int {
 inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kUpdates; }
 // The Mods tab's sections, kModsImport to kModsInstruments.
 inline constexpr bool IsModsPage(Page page) { return page >= Page::kModsImport && page <= Page::kModsInstruments; }
+// The Custom tab's sections (GHWoRRecomp 2026-12-10: the community's content), kCustomCharacters to kCustomSongs.
+inline constexpr bool IsCustomPage(Page page) { return page >= Page::kCustomCharacters && page <= Page::kCustomSongs; }
 // A page's name, for the log.
 const char* PageName(Page page);
 
@@ -627,6 +630,7 @@ class App {
     size_t own_venues = 0;                        // of them in its own pack (venue_import.h)
     size_t own_highways = 0;                      // its pack's highways in the gallery's folder (highway_import.h)
     size_t songs = 0;                             // its songs in the DLC folder (song_import.h)
+    std::vector<WtdeMod> mods;                    // GHWT:DE: the mods of its folder (Custom > Characters)
   };
   struct CharacterImportJob {
     SourceGame game = SourceGame::kGh3;
@@ -667,6 +671,36 @@ class App {
   std::map<std::string, bool> import_unticked_;  // "<game>/<kind>" the player unticked
   std::vector<SourceGame> import_queue_;         // Import all ticked: the games waiting for their turn
   int import_focus_kind_ = 0;                    // the footer's hints: 0 a button, 1 a tick
+  // Custom > Characters (page_custom.cpp): GHWT:DE's folder, its mods and the preview of the one chosen.
+  void CustomCharactersCategory(const ImRect& rect);
+  void CustomSongsCategory(const ImRect& rect);
+  int custom_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character in the game, 2 one not imported, 3 a list
+  std::string custom_selected_;        // the look shown (its id), or a mod's folder when it is not imported
+  CharacterPreview preview_;
+  float preview_yaw_ = 0.0f;
+  bool preview_dragging_ = false;
+  double preview_touched_ = -10.0;     // when the player last turned it (it turns by itself 3 s after)
+  bool preview_shown_ = false;         // drawn this frame (Busy: it turns)
+  // Custom > Characters' lists (settings_.o.custom_lists): a small menu under a row (a character's: its list, a new
+  // one; a list's: rename, up, down, delete), as Mods > Highway's folder menu; the name typed in the text sheet.
+  struct CustomMenu {
+    bool open = false;
+    bool opened = false;
+    ImRect anchor;
+    std::vector<std::string> labels;
+    std::vector<ui::Icon> icons;
+    int checked = -1;
+    std::function<void(int)> pick;
+  };
+  CustomMenu custom_menu_;
+  std::string custom_reveal_;  // after a list change: the row to focus and scroll to (a group, or "list:" and a name)
+  void CustomMenuWindow();
+  void AskCustomListName(int list, std::string group);  // list -1: a new list, `group` put in it
+  void SetCustomList(const std::string& group, int list);  // -1: in none (GHWT:DE)
+  // After a GHWT:DE import: a list for each folder under the chosen one holding two or more of its characters, for
+  // the characters in no list yet (ImportResult::folders).
+  void SuggestCustomLists(const std::vector<std::pair<std::string, std::string>>& folders,
+                          const std::filesystem::path& root);
 
   // The profiles (page_profile.cpp, profile_store.h): the first profile's dialog when there is none, and this
   // installation's saves from before the profiles copied into the current one.

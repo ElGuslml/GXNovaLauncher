@@ -51,6 +51,8 @@ function(recomp_launcher_add target)
       "${dir}/page_mod_packs.cpp"
       "${dir}/mod_packs.cpp"
       "${dir}/page_characters.cpp"
+      "${dir}/page_custom.cpp"
+      "${dir}/character_preview.cpp"
       "${dir}/page_import.cpp"
       "${dir}/character_import.cpp"
       "${dir}/gh_formats.cpp"

@@ -49,6 +49,15 @@ std::unique_ptr<SourceFiles> DiscSource(const std::filesystem::path& image);
 // A folder of mods: every file under it by its path from it (lower case, '/'), listed (GHWT:DE's custom characters,
 // each mod a folder with its character.ini).
 std::unique_ptr<SourceFiles> ModsFolderSource(const std::filesystem::path& root);
+// The GHWT:DE mods of a folder (Custom > Characters): each character.ini's mod folder (its path from the root, '/'),
+// its [CharacterInfo] Name= and [ModInfo] Author= / Version=, and the group ImportWtde gives it (its id's letters, lower
+// case, numbered after a namesake as the import numbers it); `problem` set when the import cannot read it (no Name= or
+// no Mesh=). In the import's order.
+struct WtdeMod {
+  std::string folder, name, author, version, group;
+  bool problem = false;
+};
+std::vector<WtdeMod> ListWtdeMods(const SourceFiles& files);
 
 // The source games, in the order the game's menu shows them (GHWoRRecomp's src/imported_characters.cpp kGames).
 // kGhwtde: Guitar Hero World Tour: Definitive Edition's custom characters (a folder of the player's mods; wtde_skin.h).
@@ -89,6 +98,7 @@ std::filesystem::path DefinitionsPath(const std::filesystem::path& pack_dir, Sou
 // its variant's name.
 struct ImportedLook {
   std::string id, group, group_name, variant;
+  std::string mesh;  // its skin and textures in the pack's archive (mesh.skin, mesh.tex), for the preview
 };
 std::vector<ImportedLook> ReadImportedLooks(const std::filesystem::path& definitions);
 // An instrument of a pack's definitions (its [instrument_preset]: GH Van Halen's guitars and basses): its id (the
@@ -147,6 +157,9 @@ struct ImportResult {
   std::vector<std::string> skipped;  // a look not converted and why (the log)
   std::vector<std::string> notes;    // what was done, for the log (each venue's summary)
   uint64_t bytes = 0;                // the pack's size
+  // GHWT:DE: each character's group and the folder under the chosen one that holds its mod's folder, lower case (a mod
+  // straight in the chosen folder has none): Custom > Characters suggests a list for a folder of two or more.
+  std::vector<std::pair<std::string, std::string>> folders;
 };
 
 // Converts the game's characters into `pack_dir` (written whole: a pack there before is replaced only once the new

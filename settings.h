@@ -228,6 +228,14 @@ struct Options {
   // The folder of GHWT:DE custom characters last chosen in Mods > Import (UTF-8; launcher_ghwtde_folder): its row
   // imports from it again without asking.
   std::string ghwtde_folder;
+  // Custom > Characters' lists (GHWoRRecomp 2026-12-10, imported_character_lists): each a name and its characters (the
+  // definitions' group, which an import again keeps), in the player's order; a character is in one list at most. Names
+  // without | = , (the file's separators).
+  struct CustomList {
+    std::string name;
+    std::vector<std::string> groups;
+  };
+  std::vector<CustomList> custom_lists;
   // Each source game's band in its songs (SourceGameInfo::band_cvar): its cvar -> one of its band_looks ("off" when
   // the file has none of them). Also a drummer's kit outside its venues (SourceGameInfo::kit_cvar: "1".."5").
   std::map<std::string, std::string> band_looks;

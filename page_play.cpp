@@ -153,7 +153,7 @@ void App::PlayPage(const ImRect& rect) {
     std::vector<const char*> offered;
     if (character_sources_) {
       for (const CharacterSource& s : *character_sources_) {
-        if (s.game == SourceGame::kGh3 || s.found.empty() || s.imported) continue;
+        if (s.game == SourceGame::kGh3 || s.game == SourceGame::kGhwtde || s.found.empty() || s.imported) continue;
         for (const SourceGameInfo& info : SourceGames()) {
           if (info.game == s.game) offered.push_back(info.name);
         }

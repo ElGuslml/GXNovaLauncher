@@ -139,6 +139,11 @@ constexpr const char* kIconBodies[int(Icon::kCount)] = {
     /* kMicrophone */
     "<rect x='9' y='2' width='6' height='12' rx='3'/><path d='M5 10v1a7 7 0 0 0 14 0v-1'/><path d='M12 18v4'/>"
     "<path d='M8 22h8'/>",
+    /* kList */
+    "<path d='M9 6h11'/><path d='M9 12h11'/><path d='M9 18h11'/><path d='M4 6h.5'/><path d='M4 12h.5'/>"
+    "<path d='M4 18h.5'/>",
+    /* kListPlus */
+    "<path d='M3 6h14'/><path d='M3 12h9'/><path d='M3 18h7'/><path d='M18 13v8'/><path d='M14 17h8'/>",
 };
 
 struct Picture {
