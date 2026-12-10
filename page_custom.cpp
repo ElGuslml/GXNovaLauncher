@@ -54,12 +54,23 @@ struct Row {
   const WtdeMod* mod = nullptr;   // in the folder
   const ImportedLook* look = nullptr;  // in the pack (the game has it)
   std::string key;                // custom_selected_'s: the look's id, else "mod:" and its folder
+  std::string reason_kind;        // left out (not compatible): its step ("ini", "skin", ...); empty otherwise
+  std::string reason;             // the import's own words (English)
 };
 
 }  // namespace
 
 void App::CustomCharactersCategory(const ImRect& rect) {
   ImGuiContext& g = *GImGui;
+  // A left-out mod's reason, by the step it failed in.
+  auto ReasonText = [this](const std::string& kind) -> std::string {
+    return kind == "ini"        ? t_.custom_reason_ini
+           : kind == "skin"     ? t_.custom_reason_skin
+           : kind == "skeleton" ? t_.custom_reason_skeleton
+           : kind == "textures" ? t_.custom_reason_textures
+           : kind == "size"     ? t_.custom_reason_size
+                                : t_.custom_reason_other;
+  };
   custom_focus_kind_ = 0;
   preview_shown_ = false;
   if (!character_sources_ && !character_scan_.valid()) ReadCharacterSources();
@@ -98,6 +109,13 @@ void App::CustomCharactersCategory(const ImRect& rect) {
         if (!m.problem && l.group == m.group) r.look = &l;
       }
       r.key = r.look ? r.look->id : "mod:" + m.folder;
+      // Not compatible: its character.ini unreadable, or left out by the last import (the pack's left_out.txt).
+      if (m.problem) {
+        r.reason_kind = "ini";
+      } else if (auto it = source->left_out.find(m.folder); !r.look && it != source->left_out.end()) {
+        r.reason_kind = it->second.kind;
+        r.reason = it->second.reason;
+      }
       rows.push_back(std::move(r));
     }
     for (const ImportedLook& l : source->looks) {
@@ -355,7 +373,8 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     const ImGuiID row_id = ImGui::GetItemID();
     if (!importing) ids.push_back({row_id, row_id});
     if (!first_id && !importing) first_id = row_id;
-    const std::string group = group_of(r);
+    // A mod not compatible has no list button (it is not in the game).
+    const std::string group = r.reason_kind.empty() ? group_of(r) : std::string();
     // After a list change: this row focused and in view.
     if (!group.empty() && custom_reveal_ == group) {
       custom_reveal_.clear();
@@ -375,7 +394,7 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     const ImRect list_button(ImVec2(right - list_width_px, row.GetCenter().y - Px(15.0f)), ImVec2(right, row.GetCenter().y + Px(15.0f)));
     if (state.focused) {
       FocusRow(row, 12.0f);
-      custom_focus_kind_ = r.look ? 1 : 2;
+      custom_focus_kind_ = r.look ? 1 : group.empty() ? 4 : 2;
       custom_selected_ = r.key;  // the controller's focus shows it
       if (!group.empty() && !importing && ButtonPressed(PadButton::kX)) character_menu(list_button, group, row_id);
     } else {
@@ -419,8 +438,9 @@ void App::CustomCharactersCategory(const ImRect& rect) {
         switched = {r.look->id, value};
       }
     }
-    const char* chip = r.mod && r.mod->problem ? t_.custom_state_unreadable : r.look ? t_.custom_state_in_game : t_.custom_state_new;
-    const ImU32 chip_color = r.mod && r.mod->problem ? col::kError : r.look ? col::kSuccess : col::kAccentLight;
+    const bool incompatible = !r.reason_kind.empty();
+    const char* chip = incompatible ? t_.custom_state_incompatible : r.look ? t_.custom_state_in_game : t_.custom_state_new;
+    const ImU32 chip_color = incompatible ? col::kError : r.look ? col::kSuccess : col::kAccentLight;
     const std::string chip_text = Title(chip);
     const ImVec2 chip_size = MeasureText(kChipText, chip_text);
     const ImRect chip_box(ImVec2(right - chip_size.x - Px(12.0f), row.GetCenter().y - chip_size.y * 0.5f - Px(3.0f)),
@@ -429,13 +449,16 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     DrawLabel(kChipText, ImVec2(chip_box.Min.x + Px(6.0f), chip_box.Min.y + Px(3.0f)), chip_color, chip_text);
     const float name_x = badge.Max.x + Px(12.0f);
     const float name_width = std::max(Px(40.0f), chip_box.Min.x - Px(10.0f) - name_x);
-    const bool sub = !r.by.empty();
+    // Its line: why it is not compatible, else its author and version.
+    const std::string line = incompatible ? ReasonText(r.reason_kind) : r.by;
+    const bool sub = !line.empty();
     const float block = LineHeight(kName) + (sub ? Px(1.0f) + LineHeight(kSmall) : 0.0f);
     const float name_y = row.GetCenter().y - block * 0.5f;
-    DrawLabel(kName, ImVec2(name_x, name_y), r.look && !on ? col::kTextSoft : col::kText, Ellipsize(kName, r.name, name_width));
+    DrawLabel(kName, ImVec2(name_x, name_y), (r.look && !on) || incompatible ? col::kTextSoft : col::kText,
+              Ellipsize(kName, r.name, name_width));
     if (sub) {
-      DrawLabel(kSmall, ImVec2(name_x, name_y + LineHeight(kName) + Px(1.0f)), col::kLabel,
-                Ellipsize(kSmall, r.by, name_width));
+      DrawLabel(kSmall, ImVec2(name_x, name_y + LineHeight(kName) + Px(1.0f)), incompatible ? col::kError : col::kLabel,
+                Ellipsize(kSmall, line, name_width));
     }
     ImGui::PopID();
     row_y = row.Max.y + Px(6.0f);
@@ -494,8 +517,12 @@ void App::CustomCharactersCategory(const ImRect& rect) {
       message = t_.custom_preview_loading;
       preview_shown_ = true;  // drawn again until it is ready
     }
-  } else if (selected && selected->mod && selected->mod->problem) {
-    message = t_.custom_preview_unreadable;
+  } else if (selected && !selected->reason_kind.empty()) {
+    // Not compatible: why, and the import's own words for one who reports it.
+    char left[768];
+    std::snprintf(left, sizeof(left), t_.custom_preview_left_out, ReasonText(selected->reason_kind).c_str());
+    message = left;
+    if (!selected->reason.empty()) message += " (" + selected->reason + ")";
   } else if (selected) {
     message = t_.custom_preview_new;
   }

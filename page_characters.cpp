@@ -141,6 +141,7 @@ void App::ReadCharacterSources() {
       }
       const std::filesystem::path definitions =
           DefinitionsPath(ModsFolder(exe_dir) / PackFolderName(info.game), info.game);
+      if (info.game == SourceGame::kGhwtde) source.left_out = ReadWtdeLeftOut(ModsFolder(exe_dir) / PackFolderName(info.game));
       std::error_code ec;
       // The venues of the game in any pack of the Mods folder (GHWoRRecomp's imported venues; Mods > Stage).
       source.venues = ReadImportedVenues(ModsFolder(exe_dir), info.id);

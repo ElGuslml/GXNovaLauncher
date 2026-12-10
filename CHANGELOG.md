@@ -17,6 +17,11 @@ recomplauncher-custom.html; GHWoRRecomp's local_docs/124 "The Custom tab"):
   order with depth written, translucent ones blended by alpha, opaque ones tested against their cutoff, the colour
   texture the first of a material's that is not a normal map, lit from the viewer's side; it turns by itself and is
   dragged with the mouse. Only characters already imported (Gustavo). `ListWtdeMods`, `ImportedLook::mesh`.
+- Mods it cannot use: each left out with the step it failed in (`ImportResult::left_out`, written to the pack's
+  left_out.txt): Not compatible on its row, the reason under its name (its character.ini, model, skeleton, textures, or
+  too large), the import's own words in the preview. A mod none of whose skin's textures is in its own .tex is left out
+  too (it was imported without textures). Checked with twelve damaged copies under AddressSanitizer: no crash, no read
+  outside a file.
 - Custom > Songs: Clone Hero's songs, marked Soon (not made yet).
 - The player's lists (Gustavo: a character in one list at most, each list straight in the game's menu, folders suggest
   lists, the custom characters only): `Options::custom_lists`, written as `imported_character_lists` ("name=group,group"

@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -160,7 +161,16 @@ struct ImportResult {
   // GHWT:DE: each character's group and the folder under the chosen one that holds its mod's folder, lower case (a mod
   // straight in the chosen folder has none): Custom > Characters suggests a list for a folder of two or more.
   std::vector<std::pair<std::string, std::string>> folders;
+  // GHWT:DE: the mods left out (their folder from the chosen one, lower case), the step they failed in ("ini", "skin",
+  // "skeleton", "textures", "size") and why (English, the log's); also written to the pack's left_out.txt, which
+  // Custom > Characters reads (ReadWtdeLeftOut).
+  struct LeftOut {
+    std::string folder, kind, reason;
+  };
+  std::vector<LeftOut> left_out;
 };
+// The pack's left_out.txt (ImportResult::left_out of its last import): by mod folder.
+std::map<std::string, ImportResult::LeftOut> ReadWtdeLeftOut(const std::filesystem::path& pack_dir);
 
 // Converts the game's characters into `pack_dir` (written whole: a pack there before is replaced only once the new
 // one is complete). `wor_archives`: WoR's own pak\archive folder (its skeletons are the references). `progress` is

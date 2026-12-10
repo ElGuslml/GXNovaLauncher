@@ -2870,6 +2870,7 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
     const size_t slash = ini_path.find_last_of('/');
     const std::string mod = slash == std::string::npos ? "" : ini_path.substr(0, slash);
     const std::string where = mod.empty() ? "character.ini" : mod;
+    const char* stage = "ini";   // the step it is in, for Custom > Characters' reason (ImportResult::left_out)
     try {
       const auto ini_bytes = files.Read(ini_path);
       if (!ini_bytes) throw Failure("its character.ini not read");
@@ -2884,6 +2885,7 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
       const bool female = info.count("gender") && !info["gender"][0].empty() &&
                           std::tolower(uint8_t(info["gender"][0][0])) == 'f';
       std::vector<std::vector<uint8_t>> skins, texs;
+      stage = "skin";
       for (const std::string& m : info["mesh"]) {
         const auto skin_path = FindModFile(list, mod, m + ".xen");
         if (!skin_path) throw Failure("its skin " + m + " not found");
@@ -2903,6 +2905,7 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
       const std::vector<uint8_t> stock =
           ArchiveFile(archives, std::string("skeletons\\GH_Rocker_") + (female ? "Female" : "Male") + ".ske");
       std::vector<uint8_t> skel_bytes = stock;
+      stage = "skeleton";
       if (custom) {
         if (!info.count("skeleton")) throw Failure("CustomSkeleton without Skeleton= in its character.ini");
         const auto ske_path = FindModFile(list, mod, info["skeleton"][0] + ".ske.xen");
@@ -2914,6 +2917,7 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
       const bool posed = WtdeTPose(skel);
       if (posed) skel = WtdeAPose(skel, gh::ReadSkeleton(stock), rebind);
       std::vector<std::span<const uint8_t>> spans(skins.begin(), skins.end());
+      stage = "skin";
       std::vector<uint8_t> wor_skin = gh::Gh5SkinToWor(gh::WtdeSkinsToGh5(spans, gh::Key(base), rebind, 1.0));
       if (wor_skin.size() > kWtdeSkinMax) {
         // A target, not halves: the triangles' share that should fit (the file grows about linearly with them, less
@@ -2929,13 +2933,29 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
         char text[160];
         std::snprintf(text, sizeof text, "skin %.0f -> %zu bytes (triangles x %.2f)", full, wor_skin.size(), ratio);
         result.notes.push_back(name + ": " + text);
+        stage = "size";
         if (wor_skin.size() > kWtdeSkinMax) throw Failure("its skin still " + std::to_string(wor_skin.size()) + " bytes");
       }
       std::vector<gh::TexLevels> textures;
       std::set<uint32_t> seen;
+      stage = "textures";
       for (const std::vector<uint8_t>& t : texs) {
         for (gh::TexLevels& tl : WtdeTextures(t)) {
           if (seen.insert(tl.key).second) textures.push_back(std::move(tl));
+        }
+      }
+      // Its skin's textures in its own .tex: none of them (no .tex, or another's) leaves it out, as the game would draw
+      // it without any; some missing may be the game's own (an eye's cube map), noted.
+      {
+        const std::vector<uint32_t> wanted = gh::SkinTextureKeys(wor_skin);
+        size_t have = 0;
+        for (uint32_t k : wanted) have += seen.count(k);
+        if (!wanted.empty() && have == 0) {
+          throw Failure(texs.empty() ? "its textures (.tex) not found" : "none of its skin's textures in its .tex");
+        }
+        if (have < wanted.size()) {
+          result.notes.push_back(name + ": " + std::to_string(wanted.size() - have) + " of its skin's " +
+                                 std::to_string(wanted.size()) + " textures not in its .tex");
         }
       }
       const std::vector<std::string> changed = FitWtdeTextures(textures, gh::WtdeCardTextures(spans));
@@ -2946,7 +2966,9 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
         for (const std::string& c : changed) text += (text.empty() ? "" : ", ") + c;
         result.notes.push_back(name + ": textures " + text);
       }
+      stage = "size";
       if (total > kWtdeTexBudget) throw Failure("its textures over the budget even at " + std::to_string(kWtdeTexFloor));
+      stage = "skeleton";
       const std::string mesh = "models\\GHWTDE\\" + who + "\\" + base;
       const std::string like = refs.ClosestLike(skel, female);
       const WorRefs::Reference& ref = refs.presets.at(like);
@@ -2992,15 +3014,36 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
       ++result.characters;
     } catch (const std::runtime_error& e) {
       result.skipped.push_back(where + ": " + e.what());
+      result.left_out.push_back({mod, stage, e.what()});
     }
   }
   if (progress) progress(done, int(inis.size()));
   result.bytes = pack.Finish();
+  {
+    std::string text = "# The mods the last import left out: folder, step, why (Custom > Characters reads it)\n";
+    for (const ImportResult::LeftOut& l : result.left_out) text += l.folder + "\t" + l.kind + "\t" + l.reason + "\n";
+    WriteFile(out_dir / "left_out.txt", text);
+  }
   if (result.characters == 0) throw Failure("no GHWT:DE character could be converted");
   return result;
 }
 
 }  // namespace
+
+std::map<std::string, ImportResult::LeftOut> ReadWtdeLeftOut(const std::filesystem::path& pack_dir) {
+  std::map<std::string, ImportResult::LeftOut> out;
+  std::ifstream f(pack_dir / "left_out.txt", std::ios::binary);
+  std::string line;
+  while (std::getline(f, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty() || line[0] == '#') continue;
+    const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+    if (b == std::string::npos) continue;
+    ImportResult::LeftOut l{line.substr(0, a), line.substr(a + 1, b - a - 1), line.substr(b + 1)};
+    out[l.folder] = l;
+  }
+  return out;
+}
 
 std::vector<WtdeMod> ListWtdeMods(const SourceFiles& files) {
   std::vector<WtdeMod> out;

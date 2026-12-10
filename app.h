@@ -631,6 +631,7 @@ class App {
     size_t own_highways = 0;                      // its pack's highways in the gallery's folder (highway_import.h)
     size_t songs = 0;                             // its songs in the DLC folder (song_import.h)
     std::vector<WtdeMod> mods;                    // GHWT:DE: the mods of its folder (Custom > Characters)
+    std::map<std::string, ImportResult::LeftOut> left_out;  // GHWT:DE: those its last import left out, by folder
   };
   struct CharacterImportJob {
     SourceGame game = SourceGame::kGh3;
@@ -674,7 +675,7 @@ class App {
   // Custom > Characters (page_custom.cpp): GHWT:DE's folder, its mods and the preview of the one chosen.
   void CustomCharactersCategory(const ImRect& rect);
   void CustomSongsCategory(const ImRect& rect);
-  int custom_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character in the game, 2 one not imported, 3 a list
+  int custom_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character in the game, 2 one not imported, 3 a list, 4 one not compatible
   std::string custom_selected_;        // the look shown (its id), or a mod's folder when it is not imported
   CharacterPreview preview_;
   float preview_yaw_ = 0.0f;

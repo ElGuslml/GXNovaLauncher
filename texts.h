@@ -1060,13 +1060,21 @@ struct Texts {
   // A character's state in the list.
   const char* custom_state_in_game;
   const char* custom_state_new;
-  const char* custom_state_unreadable;
   // The preview: while it reads, a character not imported, one it could not show (%s: why), the hint.
   const char* custom_preview_loading;
   const char* custom_preview_new;
-  const char* custom_preview_unreadable;
   const char* custom_preview_failed;
   const char* custom_preview_drag;
+  // A mod the last import left out (or whose character.ini the import cannot read): its state, then why (its step).
+  const char* custom_state_incompatible;
+  const char* custom_reason_ini;
+  const char* custom_reason_skin;
+  const char* custom_reason_skeleton;
+  const char* custom_reason_textures;
+  const char* custom_reason_size;
+  const char* custom_reason_other;
+  // The preview of a mod left out: %s the reason above, then the import's own words (English).
+  const char* custom_preview_left_out;
   // The foot's note.
   const char* custom_note;
   // Y: the section's help, then its paragraphs.

@@ -569,6 +569,7 @@ std::vector<App::Hint> App::PageHints() const {
       if (custom_focus_kind_ == 2) {
         return {{HintKey::kX, t_.custom_list_move}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
       }
+      if (custom_focus_kind_ == 4) return {{HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};  // not compatible
       if (custom_focus_kind_ == 3) {
         return {{HintKey::kA, t_.custom_list_options}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
       }
