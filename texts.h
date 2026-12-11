@@ -894,6 +894,20 @@ struct Texts {
   const char* group_custom_songs;
   const char* custom_intro_characters;
   const char* custom_intro_songs;
+  // GXNova's Home (launcher 4).
+  const char* nav_home;
+  const char* nav_customize;
+  const char* support;
+  const char* quit_accept;
+  const char* home_achievements;  // %d of %d, %d gamerscore
+  const char* home_display;
+  const char* home_new;           // the new version's badge
+  const char* home_update_ready;  // %s: the version
+  const char* home_update_press;  // %s: the button
+  const char* vsync_on;
+  const char* vsync_off;
+  const char* start_failed;
+  const char* error_code;  // %s
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

@@ -162,7 +162,7 @@ class GameProcess {
  public:
   ~GameProcess() { Close(); }
 
-  // `command_line`: the program in quotes and its arguments. False with a message shown when it could not start.
+  // `command_line`: the program in quotes and its arguments. False when it could not start (error()).
   bool Start(const std::filesystem::path& exe, std::wstring command_line) {
     Close();
     // Killed with the launcher: when Steam stops the program it started (this one), the game goes too. Nested
@@ -179,8 +179,8 @@ class GameProcess {
     std::filesystem::path folder = exe.parent_path();
     if (!CreateProcessW(exe.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr,
                         folder.c_str(), &startup, &process)) {
-      std::string text = "CreateProcess: " + std::to_string(GetLastError());
-      ShowError(text.c_str());
+      error_ = GetLastError();
+      launcher::Log("CreateProcess: error %lu", error_);
       Close();
       return false;
     }
@@ -193,6 +193,17 @@ class GameProcess {
     process_ = process.hProcess;
     id_ = process.dwProcessId;
     return true;
+  }
+
+  // Why it could not start (Windows' error code).
+  DWORD error() const { return error_; }
+  // Ends it at once, and what it started.
+  void Kill() {
+    if (job_) {
+      TerminateJobObject(job_, 0);
+    } else if (process_) {
+      TerminateProcess(process_, 0);
+    }
   }
 
   HANDLE handle() const { return process_; }
@@ -238,6 +249,7 @@ class GameProcess {
   HANDLE process_ = nullptr;
   HANDLE job_ = nullptr;
   DWORD id_ = 0;
+  DWORD error_ = 0;
 };
 
 // The launcher's window in front again after the game: Windows lets only the foreground window's thread give the
@@ -492,6 +504,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   std::unordered_map<uint32_t, uint32_t> window_events;
   launcher::Page logged_page = launcher::Page::kCount;
   bool hidden = false;  // the game's window is on screen
+  bool start_cancelled = false;  // Cancel on "Starting the game…": the game was ended
   bool shown = false;
   bool primed = false;
   int idle_frames = 0;
@@ -527,10 +540,6 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
       std::filesystem::path exe = exe_dir / launcher::game::kRecompExecutable;
       bool found = std::filesystem::exists(exe);
-      if (!found) {
-        ShowError(Formatted(app.texts().game_missing, launcher::game::kRecompExecutable, launcher::game::kLauncherName)
-                      .c_str());
-      }
       // The launcher's own options are not the game's.
       std::wstring game_arguments = ArgumentsWithout({L"--launcher_"});
       launcher::Log("Play: starting %s%s", launcher::LogText(exe.wstring()).c_str(),
@@ -540,18 +549,33 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
         game_started_at = SDL_GetTicks();
         app.GameStarted();
       } else {
-        launcher::Log("the game did not start");
+        launcher::Log(found ? "the game did not start" : "the game's program is missing");
         launcher::ChooseGameInputReports();
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);
         launcher::OpenControllers();
         app.GameExited(0);
+        if (!found) {
+          app.StartFailed(Formatted(app.texts().game_missing, launcher::game::kRecompExecutable,
+                                    launcher::game::kLauncherName),
+                          "");
+        } else {
+          char code[16];
+          std::snprintf(code, sizeof(code), "0x%08lX", game.error());
+          app.StartFailed(app.texts().start_failed, Formatted(app.texts().error_code, code));
+        }
       }
     }
     if (app.GameRunning()) {
       app.GameTick();
+      if (app.StartCancelled() && !start_cancelled && !hidden) {
+        launcher::Log("the start was cancelled");
+        start_cancelled = true;
+        game.Kill();
+      }
       if (game.Exited()) {
         // Back: the launcher on the Play page, in front, with the controllers.
-        uint32_t exit_code = game.ExitCode();
+        uint32_t exit_code = start_cancelled ? 0 : game.ExitCode();
+        start_cancelled = false;
         launcher::Log("the game exited (code 0x%08X) after %.1f s", exit_code,
                       double(SDL_GetTicks() - game_started_at) / 1000.0);
         game.Close();
@@ -641,8 +665,15 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
         ui::gfx::Resize(event.window.data1, event.window.data2);
       }
-      // While the game starts the launcher takes no input, and cannot be closed (the game would close with it).
+      // While the game starts the launcher cannot be closed (the game would close with it), and takes no input but
+      // Cancel's: the mouse's, and Escape.
       if (app.GameRunning()) {
+        if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE && !event.key.repeat) {
+          app.CancelStart();
+        } else if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                   event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+          ImGui_ImplSDL3_ProcessEvent(&event);
+        }
         continue;
       }
       if (event.type == SDL_EVENT_QUIT ||
@@ -770,6 +801,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
     std::string from = app.UpdatedFromArgument();
     arguments += L" " + std::wstring(from.begin(), from.end());
     restarted = next.Start(program, L"\"" + program.wstring() + L"\"" + arguments);
+    if (!restarted) ShowError(("CreateProcess: " + std::to_string(next.error())).c_str());
   }
   app.WaitForTasks();
   app.ReleaseTextures();

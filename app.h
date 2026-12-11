@@ -99,6 +99,11 @@ class App {
   // The game exited (the launcher shows again): back on the Play page with PLAY focused, the achievements read
   // again, and a notice when the exit code is not 0.
   void GameExited(uint32_t exit_code);
+  // Play could not start the game (main.cpp): why, and the system's code ("" for none), in a notice on Home.
+  void StartFailed(std::string why, std::string code);
+  // Cancel on "Starting the game…" (its button, Escape): main.cpp ends the game that is starting.
+  void CancelStart() { cancel_start_ = true; }
+  bool StartCancelled() const { return cancel_start_; }
   // While the game runs (main.cpp, at least once a minute): its playtime so far written to the profile.
   void GameTick();
 
@@ -122,7 +127,7 @@ class App {
   using Hint = launcher::Hint;
   // The frame's contents (Frame draws them, then the page's fade-in and the focus frame over every window).
   void FrameContents(ImVec2 size);
-  void Background(ImVec2 size, float dim);
+  void Background(ImVec2 size, float dim);  // board_shell.cpp
   // Launcher 3.35: under the pages other than Play, the window's color and the whole art at 9 % over it.
   void BackgroundFaint(ImVec2 size);
   // Launcher 3.18: "More info" (Y on a page): a panel at the right over a flat veil, the page's long help in it, the
@@ -169,10 +174,12 @@ class App {
     std::string title;
     std::string text;
     std::string action;
+    ui::Icon icon = ui::Icon::kAlert;
     std::function<void()> accept;
   };
-  void AskConfirm(std::string title, std::string text, std::string action, std::function<void()> accept);
-  void AskOpenUrl(const char* url);
+  void AskConfirm(std::string title, std::string text, std::string action, std::function<void()> accept,
+                  ui::Icon icon = ui::Icon::kAlert);
+  void AskOpenUrl(const char* url, ui::Icon icon = ui::Icon::kGlobe);
   void AskQuit();
   void ConfirmWindow(ImVec2 size);
   ConfirmDialog confirm_;
@@ -183,6 +190,22 @@ class App {
   void Header(const ImRect& rect);
   void Footer(const ImRect& rect, std::span<const Hint> hints);
   std::vector<Hint> PageHints() const;
+  // GXNova's shell (board_shell.cpp): the sections and what is at their right, over the window's top; the hints at its
+  // bottom right, `margin` and `bottom` dp from its edges, the launcher's version at the left with `version`. A hint
+  // clicked: its key (kLB or kRB for the sections').
+  struct BarPress {
+    bool pressed = false;
+    HintKey key = HintKey::kA;
+  };
+  void TopBar(const ImRect& window);
+  BarPress BottomBar(const ImRect& window, std::span<const Hint> hints, float margin, float bottom, bool version);
+  // The connected controller (shell.cpp): a guitar first, then a drum kit, then any other.
+  struct Device {
+    ui::Icon icon = ui::Icon::kKeyboard;
+    bool connected = false;
+    int kind = 0;  // 0 keyboard and mouse, 1 guitar, 2 drum kit, 3 gamepad
+  };
+  static Device ConnectedDevice();
   // The header and the footer over the page, each a child window of its own; the header's controls join the page's
   // navigation (up from its top), the footer's hints take none.
   void Chrome(ImVec2 size);
@@ -201,7 +224,8 @@ class App {
   void Donate();
 
   // Pages, each in its own file (page_*.cpp). `rect` is the area right of the sidebar.
-  void PlayPage(const ImRect& rect);
+  void HomePage(ImVec2 size);  // page_home.cpp
+  void HomeNotice(const ImRect& window);
   void DlcPage(const ImRect& rect);
   void AchievementsPage(const ImRect& rect);
   // The Controls tab (page_controls.cpp): the devices, the chosen one's mapping, its help. Its rows, in the mapping's
@@ -268,9 +292,6 @@ class App {
   void ModPacksCategory(const ImRect& rect);
   // The release notes (Markdown) at `pos`, `width` wide. Returns the height; draws only when `draw`.
   float ReleaseNotes(const std::string& markdown, ImVec2 pos, float width, bool draw);
-  // A notice across the top of the Play page's art (an error exit code, an update installed).
-  // `link_page` kCount: the link opens the logs folder; a null `link`: none.
-  void Notice(const ImRect& rect, bool error, const char* text, const char* link, Page link_page);
   // When updates were last checked ("22/10/2026 18:04"), or "never".
   std::string LastCheckedText() const;
 
@@ -340,6 +361,11 @@ class App {
   int focus_page_wait_ = 0;    // frames focus_page_ waited for a page with nothing to focus
   bool game_running_ = false;
   uint32_t game_exit_code_ = 0;
+  std::string start_error_;       // the game did not start: why (StartFailed)
+  std::string start_error_code_;
+  bool cancel_start_ = false;     // Cancel on "Starting the game…"
+  // While GXNova's screens are drawn one by one (2026-12): the ones not drawn yet open with --launcher_old_pages only.
+  bool old_pages_ = false;
   // NativeXRenderer's pipelines being compiled before Play, and compiled (or skipped) for the Play that follows.
   PipelinePreparation preparation_;
   bool preparing_ = false, prepared_ = false;  // the last game's, when not 0: a notice on the Play page

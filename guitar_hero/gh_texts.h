@@ -150,8 +150,6 @@ struct GuitarHeroTexts {
   const char* venues_brightness_sub;
   const char* venues_brightness_help;
   // Play: the offer to import from another Guitar Hero recomp found on the PC (one game: its name; several).
-  const char* play_import_one;   // %s: the game
-  const char* play_import_many;
   // Custom > Songs (Clone Hero's): the card, the search and the filters, the columns, why a song is left out, the help.
   const char* songs_hint_folder;
   const char* songs_scan;

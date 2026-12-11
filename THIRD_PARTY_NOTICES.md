@@ -9,6 +9,12 @@ Files in this repository from other projects:
   Copyright 2010-2020 Adobe, with Reserved Font Name 'Source', SIL Open Font License 1.1 (`fonts/OFL-SourceSans3.txt`).
   Adobe's own TTF files of release 3.052R (weights 400, 500, 600, 700), unmodified (`SourceSans3-Semibold.ttf` saved
   as `SourceSans3-SemiBold.ttf`).
+- **Unbounded**, **Manrope** and **JetBrains Mono** (`fonts/Unbounded-*.ttf`, `Manrope-*.ttf`, `JetBrainsMono-*.ttf`,
+  embedded in each launcher): https://github.com/googlefonts/unbounded, Copyright 2022 The Unbounded Project
+  Authors; https://github.com/googlefonts/manrope, Copyright 2018 The Manrope Project Authors;
+  https://github.com/JetBrains/JetBrainsMono, Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License
+  1.1 (`fonts/OFL-Unbounded.txt`, `OFL-Manrope.txt`, `OFL-JetBrainsMono.txt`). Static instances of Google Fonts'
+  variable fonts, made with fontTools' instancer.
 - **nanosvg** (`thirdparty/nanosvg/`): https://github.com/memononen/nanosvg, Copyright (c) 2013-14 Mikko Mononen,
   zlib license (`thirdparty/nanosvg/LICENSE.txt`). It draws the launcher's icons and art.
 - **stb_image_write** (`thirdparty/stb/stb_image_write.h`, v1.16): https://github.com/nothings/stb, Copyright (c) 2017

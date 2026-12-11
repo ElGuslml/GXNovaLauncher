@@ -22,6 +22,7 @@
 #include "game.h"
 #include "launcher_log.h"
 #include "launcher_version.h"
+#include "ui/backdrop.h"
 #include "ui/gfx.h"
 #include "version.h"
 
@@ -79,6 +80,7 @@ App::App(Settings settings, uint32_t language)
     profiles_loaded_ = true;
     LoadAchievements();
   }
+  old_pages_ = std::wstring(GetCommandLineW()).find(L"--launcher_old_pages") != std::wstring::npos;
   // Updates: what an update left is cleaned up, and a new version is looked for if allowed.
   update_url_ = CommandLineValue(L"--launcher_update_url=");
   if (update_url_.empty()) {
@@ -100,7 +102,7 @@ bool App::Busy() const {
   // focus_page_ waits for the page, which the first run's screens do not draw.
   return listen_bind_ >= 0 || pad_listen_ >= 0 || song_listen_ >= 0 || whammy_cal_.step != WhammyCalibration::kOff ||
          FocusRequested() ||
-         Animating() ||
+         Animating() || BackdropBusy() ||
          (focus_page_ && !installing_) || controls_focus_mapping_ ||
          std::chrono::steady_clock::now() < notice_until_ || achievements_loading_.valid() ||
          std::chrono::steady_clock::now() < settings_moving_until_ ||
@@ -124,7 +126,7 @@ std::string App::BusyReasons() const {
   add(listen_bind_ >= 0 || pad_listen_ >= 0 || song_listen_ >= 0, "a key being assigned");
   add(whammy_cal_.step != WhammyCalibration::kOff, "the whammy calibration");
   add(FocusRequested(), "a focus request");
-  add(Animating(), "an animation");
+  add(Animating() || BackdropBusy(), "an animation");
   add(focus_page_ && !installing_, "the page's focus");
   add(controls_focus_mapping_, "the controls' focus");
   add(std::chrono::steady_clock::now() < notice_until_, "a notice");
@@ -214,6 +216,7 @@ void App::ReleaseAchievementIcons() {
 }
 
 void App::ReleaseTextures() {
+  ReleaseBackdrop();
   ReleaseAchievementIcons();
   ui::gfx::DestroyTexture(game_icon_);
   game_icon_ = ImTextureID_Invalid;
@@ -304,6 +307,8 @@ void App::GameStarted() {
   CloseMicMeter();
   game_running_ = true;
   game_exit_code_ = 0;
+  start_error_.clear();
+  cancel_start_ = false;
   profile_notice_.clear();
   // The profile the game runs with was used now.
   if (profiles::Profile* profile = store_.Find(store_.current); profile && !store_.read_only) {
@@ -314,9 +319,15 @@ void App::GameStarted() {
   BeginSession();
 }
 
+void App::StartFailed(std::string why, std::string code) {
+  start_error_ = std::move(why);
+  start_error_code_ = std::move(code);
+}
+
 void App::GameExited(uint32_t exit_code) {
   result_ = Result::kNone;
   game_running_ = false;
+  cancel_start_ = false;
   game_exit_code_ = exit_code;
   CountSession(true);
   Navigate(Page::kPlay, false);
@@ -324,35 +335,6 @@ void App::GameExited(uint32_t exit_code) {
   // The game may have unlocked some, or written the list for the first time; the profile pages show the new time.
   LoadAchievements();
   LoadProfileGames();
-}
-
-void App::StartingOverlay(ImVec2 size) {
-  // A window over the page, which takes no input (main.cpp does not pass it any meanwhile).
-  ImVec2 origin = ImGui::GetMainViewport()->Pos;
-  ImGui::SetNextWindowPos(origin);
-  ImGui::SetNextWindowSize(size);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  ImGui::Begin("##starting", nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav);
-  ImGui::PopStyleVar(2);
-  ImDrawList* draw = ImGui::GetWindowDrawList();
-  draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), Fade(col::kBackground, 0.88f));
-  constexpr Type kText{Font::kSemiBold, 18};
-  ImVec2 center(origin.x + size.x * 0.5f, origin.y + size.y * 0.5f);
-  // A spinning arc above the text.
-  float radius = Px(18.0f);
-  ImVec2 spinner(center.x, center.y - Px(28.0f));
-  float start = float(ImGui::GetTime()) * 5.0f;
-  draw->PathArcTo(spinner, radius, 0.0f, 6.2831853f, 48);
-  draw->PathStroke(col::kTrack, ImDrawFlags_None, Px(3.0f));
-  draw->PathArcTo(spinner, radius, start, start + 1.9f, 24);
-  draw->PathStroke(col::kAccent, ImDrawFlags_None, Px(3.0f));
-  ImVec2 text_size = MeasureText(kText, t_.starting_game);
-  ImVec2 text_pos(Snap(center.x - text_size.x * 0.5f), Snap(spinner.y + radius + Px(22.0f)));
-  DrawLabel(kText, text_pos, col::kText, t_.starting_game);
-  ImGui::End();
 }
 
 const char* PageName(Page page) {
@@ -390,6 +372,8 @@ void App::WaitForTasks() {
 }
 
 void App::Navigate(Page page, bool focus) {
+  // Every screen but Home is being redrawn (old_pages_).
+  if (page != Page::kPlay && !old_pages_) return;
   StopListening();
   SetRowEditing(0);
   page_ = page;
@@ -497,16 +481,15 @@ void App::FrameContents(ImVec2 size) {
   }
 
   ImVec2 origin = viewport->Pos;
-  // The art in full under Play; under the other pages the whole art, faint (launcher 3.35).
-  if (page_ == Page::kPlay) {
-    Background(size, 0.0f);
-  } else {
+  // Home draws its own; under the other pages the whole art, faint (launcher 3.35).
+  const bool board = page_ == Page::kPlay;
+  if (!board) {
     BackgroundFaint(size);
   }
   float header_height = Snap(Px(72.0f));
   float footer_height = Snap(Px(52.0f));
   ImRect main(ImVec2(origin.x, origin.y + header_height), ImVec2(origin.x + size.x, origin.y + size.y - footer_height));
-  page_rect_ = main;
+  page_rect_ = board ? ImRect(origin, ImVec2(origin.x + size.x, origin.y + size.y)) : main;
   // Another page (the Settings tab's categories count as one): it fades in.
   if (int key = IsSettingsPage(page_)  ? int(Page::kDisplay)
                 : IsModsPage(page_)    ? int(Page::kModsImport)
@@ -522,7 +505,7 @@ void App::FrameContents(ImVec2 size) {
   const Page drawn = page_;
   switch (page_) {
     case Page::kPlay:
-      PlayPage(main);
+      HomePage(size);
       break;
     case Page::kDlc:
       DlcPage(main);
@@ -578,7 +561,13 @@ void App::FrameContents(ImVec2 size) {
     page_focus_ = first;
   }
 
-  Chrome(size);
+  if (board) {
+    // Its bars are its own, in the same window: ImGui's navigation reaches them.
+    header_items_.clear();
+    header_focus_ = 0;
+  } else {
+    Chrome(size);
+  }
 
   ImGuiContext& g = *GImGui;
   // Up from the page's top (nothing above in the page) reaches the header, at its current tab; down from the header
@@ -614,7 +603,7 @@ void App::FrameContents(ImVec2 size) {
       NextTab(1);
     } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) {
       result_ = Result::kPlay;
-    } else if (ButtonPressed(PadButton::kView) && store_.Current()) {
+    } else if (ButtonPressed(PadButton::kView) && store_.Current() && old_pages_) {
       // View (Back, Select): the profiles, as the header's avatar.
       profiles_selected_ = store_.current;
       Navigate(Page::kProfiles, true);

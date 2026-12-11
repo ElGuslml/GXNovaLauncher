@@ -99,9 +99,10 @@ function(recomp_launcher_add target)
       "${dir}/launcher_log.cpp"
       "${dir}/app.cpp"
       "${dir}/shell.cpp"
+      "${dir}/board_shell.cpp"
       "${dir}/settings.cpp"
       "${dir}/texts.cpp"
-      "${dir}/page_play.cpp"
+      "${dir}/page_home.cpp"
       "${dir}/page_settings.cpp"
       "${dir}/page_controls.cpp"
       "${dir}/controllers.cpp"
@@ -133,6 +134,8 @@ function(recomp_launcher_add target)
       "${dir}/picture.cpp"
       "${dir}/ui/gfx.cpp"
       "${dir}/ui/ui.cpp"
+      "${dir}/ui/board.cpp"
+      "${dir}/ui/backdrop.cpp"
       "${ARG_GAME_DIR}/game.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_sdl3.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp"
@@ -202,7 +205,8 @@ function(recomp_launcher_add target)
 
   # The resource compiler gets the same include directories, where it also looks for the files a resource names: the
   # script finds "fonts/..." here and "art/..." in the game's folder. A change to any of them rebuilds the resources.
-  file(GLOB resources CONFIGURE_DEPENDS "${dir}/fonts/*.ttf" "${ARG_GAME_DIR}/art/*.svg" "${dir}/launcher_version.h")
+  file(GLOB resources CONFIGURE_DEPENDS "${dir}/fonts/*.ttf" "${ARG_GAME_DIR}/art/*.svg"
+      "${ARG_GAME_DIR}/art/*.jpg" "${dir}/launcher_version.h")
   set_source_files_properties("${ARG_RC}" PROPERTIES OBJECT_DEPENDS "${resources}")
 endfunction()
 

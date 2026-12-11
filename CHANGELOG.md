@@ -4,6 +4,18 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_launcher_design and 141): Home.
+- page_home.cpp in place of the Play page, board_shell.cpp (the bar of sections, the hints, the question before quitting,
+  "Starting the game…"), on a 1920 x 1080 board (ui/board.h) that fits any window; the cards keep their size at the left
+  of a wide one. The hints at the bottom take the mouse. The other screens stay shell.cpp's until each is redrawn, and
+  open with `--launcher_old_pages` only.
+- The background is a picture of the game's (`art/background.jpg`, IDR_ART_PICTURE; ui/backdrop.h), read on a thread.
+- Cancel on "Starting the game…" (its button, Escape) ends the game. A game that is missing or cannot start is a notice on
+  Home instead of a message box. A new version is downloaded from its card on Home (or Y).
+- Home's offer to import is gone (`Module::PlayOffer`).
+- **A game that moves to it adds to its `res/launcher.rc`** the fonts IDR_FONT_UI_REGULAR .. IDR_FONT_TITLE and the
+  picture, and to its `palette.h` kGlass, kGlassCard, kGlassDark, kVeil and kAvatar (GHWoRRecomp's are the example).
+
 GXNova as a DLL (2026-12-11; GHWoRRecomp's local_docs/141): a game's launcher in a program of its own, or inside the
 game's.
 - `recomp_launcher_add` makes `gxnova.dll`, the launcher, and `<target>`, now a small program that opens it

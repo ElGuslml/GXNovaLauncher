@@ -106,8 +106,6 @@ class Module {
 
   // --- In the common pages ---
 
-  // Play's strip: an offer of its own at the right end of `rect` (the strip's line), when there is no update to show.
-  virtual void PlayOffer(const ImRect& rect) { (void)rect; }
   // A mod pack's folder is about to be deleted; what it returns is called after it was.
   virtual std::function<void()> PackGoes(const std::filesystem::path& folder) {
     (void)folder;

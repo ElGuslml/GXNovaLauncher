@@ -39,9 +39,12 @@ inline ImVec2 Snap(ImVec2 p) { return {Snap(p.x), Snap(p.y)}; }
 
 // --- Type ---
 
-// The text in Source Sans 3 (400, 500, 600, 700), the titles in Oswald (the display fonts: 500, 600, 700).
+// The text in Source Sans 3 (400, 500, 600, 700), the titles in Oswald (the display fonts: 500, 600, 700). GXNova's
+// screens: the text in Manrope (kUi: 400 to 800), the versions and labels in JetBrains Mono (400, 500, 700), the titles
+// in Unbounded (kTitle: 800).
 enum class Font : int {
-  kRegular, kMedium, kSemiBold, kBold, kDisplayMedium, kDisplaySemiBold, kDisplayBold, kCount
+  kRegular, kMedium, kSemiBold, kBold, kDisplayMedium, kDisplaySemiBold, kDisplayBold,
+  kUiRegular, kUiMedium, kUiSemiBold, kUiBold, kUiExtraBold, kMono, kMonoMedium, kMonoBold, kTitle, kCount
 };
 
 // Source Sans 3 and Oswald (SIL OFL 1.1, recomp_launcher/fonts), embedded in the executable. Sizes are em sizes, as in
@@ -123,6 +126,15 @@ enum class Icon : int {
   kMicrophone,
   kList,      // a list (Custom > Characters' lists)
   kListPlus,  // a list with a plus at its corner: put into a list
+  // GXNova's (its design's own strokes).
+  kCup,
+  kMonitor,
+  kDownload,
+  kHeartOpen,
+  kExit,
+  kWarning,
+  kTimer,
+  kGlobe,
   kCount
 };
 
@@ -161,6 +173,10 @@ ItemState Item(ImGuiID id, const ImRect& rect, bool enabled = true);
 // every window, sliding from the item that had the focus before.
 void FocusRing(const ImRect& rect, float rounding);
 void FocusRow(const ImRect& rect, float rounding);
+// GXNova's focus: a light ring `width` dp wide, `gap` dp of the window's color between it and the item.
+void FocusHalo(const ImRect& rect, float rounding, float gap, float width);
+// The same drawn at once, for an item that is the page's default without the focus.
+void DrawHalo(const ImRect& rect, float rounding, float gap, float width);
 // A row of values the controller changes (launcher 3.19.1, as before 3.18): A on it starts changing it, then left and
 // right step its value and up and down stay, until A, B (App::Frame) or the focus leaves it. Otherwise left and right
 // move the focus. RowEditing: whether `id` is changing; SetRowEditing(0) ends it; AnyRowEditing for the footer;
@@ -208,6 +224,8 @@ enum class GlyphStyle { kXbox, kPlayStation, kNintendo, kKeyboard };
 // `view` names the View button on that controller ("Create", "Share", "View").
 void SetGlyphStyle(GlyphStyle style, const char* view = "View");
 GlyphStyle CurrentGlyphStyle();
+// What is written on a button ("A", "LB", "Enter"; "" for a PlayStation controller's face buttons, which are drawn).
+const char* GlyphLabel(PadButton button);
 // A button's glyph, `size` dp high: a disc (a face button), a pill (a bumper, View) or a key cap; its width in pixels.
 // `on_accent`: inside an accent button, on col::kGlyphOnAccent.
 float GlyphWidth(PadButton button, float size);

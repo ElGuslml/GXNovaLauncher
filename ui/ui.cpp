@@ -5,6 +5,7 @@
 #include "game.h"
 
 #include "resources.h"
+#include "ui/board.h"
 #include "ui/gfx.h"
 
 #ifndef NOMINMAX
@@ -60,7 +61,16 @@ struct Metrics {
 };
 constexpr Metrics kSourceSans{1.326f, 1.024f, 1.424f};
 constexpr Metrics kOswald{1.482f, 1.193f, 1.482f};
-const Metrics& MetricsOf(const Type& type) { return type.font >= Font::kDisplayMedium ? kOswald : kSourceSans; }
+// GXNova's: Google Fonts' files, static instances of the variable ones.
+constexpr Metrics kManrope{1.366f, 1.066f, 1.366f};
+constexpr Metrics kJetBrainsMono{1.32f, 1.02f, 1.32f};
+constexpr Metrics kUnbounded{1.24f, 0.995f, 1.24f};
+const Metrics& MetricsOf(const Type& type) {
+  if (type.font >= Font::kTitle) return kUnbounded;
+  if (type.font >= Font::kMono) return kJetBrainsMono;
+  if (type.font >= Font::kUiRegular) return kManrope;
+  return type.font >= Font::kDisplayMedium ? kOswald : kSourceSans;
+}
 float FontPixels(const Type& type) { return Px(type.size) * MetricsOf(type).file_height; }
 
 // The paths of each icon, in a 24-unit box (the mockup's, which follow Lucide's style; drawn here
@@ -144,6 +154,23 @@ constexpr const char* kIconBodies[int(Icon::kCount)] = {
     "<path d='M4 18h.5'/>",
     /* kListPlus */
     "<path d='M3 6h14'/><path d='M3 12h9'/><path d='M3 18h7'/><path d='M18 13v8'/><path d='M14 17h8'/>",
+    /* kCup */
+    "<path d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/><path d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/><path d='M4 22h16'/>"
+    "<path d='M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22'/>"
+    "<path d='M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22'/><path d='M18 2H6v7a6 6 0 0 0 12 0V2Z'/>",
+    /* kMonitor */ "<rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8'/><path d='M12 17v4'/>",
+    /* kDownload */
+    "<path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><path d='M7 10l5 5 5-5'/><path d='M12 15V3'/>",
+    /* kHeartOpen */
+    "<path d='M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 "
+    "8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'/>",
+    /* kExit */ "<path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/><path d='M16 17l5-5-5-5'/><path d='M21 12H9'/>",
+    /* kWarning */
+    "<path d='M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/>"
+    "<path d='M12 17h.01'/>",
+    /* kTimer */ "<circle cx='12' cy='12' r='9'/><path d='M12 7v5l3.5 2'/>",
+    /* kGlobe */
+    "<circle cx='12' cy='12' r='9'/><path d='M3 12h18'/><path d='M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z'/>",
 };
 
 struct Picture {
@@ -302,11 +329,19 @@ bool LoadFonts() {
   constexpr int kIds[int(Font::kCount)] = {IDR_FONT_REGULAR,         IDR_FONT_MEDIUM,
                                            IDR_FONT_SEMIBOLD,        IDR_FONT_BOLD,
                                            IDR_FONT_DISPLAY_MEDIUM,  IDR_FONT_DISPLAY_SEMIBOLD,
-                                           IDR_FONT_DISPLAY_BOLD};
+                                           IDR_FONT_DISPLAY_BOLD,    IDR_FONT_UI_REGULAR,
+                                           IDR_FONT_UI_MEDIUM,       IDR_FONT_UI_SEMIBOLD,
+                                           IDR_FONT_UI_BOLD,         IDR_FONT_UI_EXTRABOLD,
+                                           IDR_FONT_MONO,            IDR_FONT_MONO_MEDIUM,
+                                           IDR_FONT_MONO_BOLD,       IDR_FONT_TITLE};
   constexpr const char* kNames[int(Font::kCount)] = {"Source Sans 3 Regular", "Source Sans 3 Medium",
                                                      "Source Sans 3 SemiBold", "Source Sans 3 Bold",
                                                      "Oswald Medium",          "Oswald SemiBold",
-                                                     "Oswald Bold"};
+                                                     "Oswald Bold",            "Manrope Regular",
+                                                     "Manrope Medium",         "Manrope SemiBold",
+                                                     "Manrope Bold",           "Manrope ExtraBold",
+                                                     "JetBrains Mono Regular", "JetBrains Mono Medium",
+                                                     "JetBrains Mono Bold",    "Unbounded ExtraBold"};
   for (int i = 0; i < int(Font::kCount); ++i) {
     std::string_view data = Resource(kIds[i]);
     if (data.empty()) {
@@ -694,6 +729,7 @@ void ReleasePictures() {
     Release(picture);
   }
   g_svg_icons.clear();
+  ReleaseShadows();
   for (ArtCache& art : g_art) {
     Release(art.picture);
   }
@@ -794,6 +830,8 @@ struct FocusReport {
   ImRect rect;
   float rounding = 0.0f;
   ImVec4 clip;
+  float thickness = 0.0f;  // pixels
+  float gap = 0.0f;        // pixels of the window's color inside the line (FocusHalo)
 };
 FocusReport g_focus_now;
 
@@ -829,11 +867,22 @@ ImRect Lerp(const ImRect& a, const ImRect& b, float t) {
                 ImVec2(a.Max.x + (b.Max.x - a.Max.x) * t, a.Max.y + (b.Max.y - a.Max.y) * t));
 }
 
-void ReportFocus(const ImRect& line, float rounding) {
+void ReportFocus(const ImRect& line, float rounding, float thickness, float gap = 0.0f) {
   ImDrawList* list = List();
   g_focus_now = {true, GImGui->NavId, line, rounding,
                  ImVec4(list->GetClipRectMin().x, list->GetClipRectMin().y, list->GetClipRectMax().x,
-                        list->GetClipRectMax().y)};
+                        list->GetClipRectMax().y),
+                 thickness, gap};
+}
+
+float FocusThickness() { return std::max(1.0f, Snap(Px(2.0f))); }
+
+// A halo's line, its middle `line`: the dark gap inside it, then the light ring.
+void PaintHalo(ImDrawList* list, const ImRect& line, float rounding, float thickness, float gap) {
+  const float in = (thickness + gap) * 0.5f;
+  list->AddRect(ImVec2(line.Min.x + in, line.Min.y + in), ImVec2(line.Max.x - in, line.Max.y - in), col::kBackground,
+                std::max(0.0f, rounding - in), 0, gap + 1.0f);
+  list->AddRect(line.Min, line.Max, Fade(col::kText, 0.9f), rounding, 0, thickness);
 }
 
 }  // namespace
@@ -855,7 +904,23 @@ void FocusRing(const ImRect& rect, float rounding) {
   // "outline: 2px solid; outline-offset: 3px": the line's middle 4 dp out, its corners the item's plus that.
   float offset = Px(4.0f);
   ReportFocus(ImRect(ImVec2(rect.Min.x - offset, rect.Min.y - offset), ImVec2(rect.Max.x + offset, rect.Max.y + offset)),
-              Radius(rounding) + offset);
+              Radius(rounding) + offset, FocusThickness());
+}
+
+void FocusHalo(const ImRect& rect, float rounding, float gap, float width) {
+  float thickness = std::max(1.0f, Px(width));
+  float out = Px(gap) + thickness * 0.5f;
+  float radius = std::min(Radius(rounding), std::min(rect.GetWidth(), rect.GetHeight()) * 0.5f);
+  ReportFocus(ImRect(ImVec2(rect.Min.x - out, rect.Min.y - out), ImVec2(rect.Max.x + out, rect.Max.y + out)),
+              radius + out, thickness, Px(gap));
+}
+
+void DrawHalo(const ImRect& rect, float rounding, float gap, float width) {
+  float thickness = std::max(1.0f, Px(width));
+  float out = Px(gap) + thickness * 0.5f;
+  float radius = std::min(Radius(rounding), std::min(rect.GetWidth(), rect.GetHeight()) * 0.5f);
+  PaintHalo(List(), ImRect(ImVec2(rect.Min.x - out, rect.Min.y - out), ImVec2(rect.Max.x + out, rect.Max.y + out)),
+            radius + out, thickness, Px(gap));
 }
 
 namespace {
@@ -885,7 +950,7 @@ void FocusRow(const ImRect& rect, float rounding) {
   FillRect(rect, Fade(col::kFocus, 0.06f), rounding);
   float inset = Px(1.0f);
   ReportFocus(ImRect(ImVec2(rect.Min.x + inset, rect.Min.y + inset), ImVec2(rect.Max.x - inset, rect.Max.y - inset)),
-              std::max(0.0f, Radius(rounding) - inset));
+              std::max(0.0f, Radius(rounding) - inset), FocusThickness());
 }
 
 void DrawFocusFrame() {
@@ -923,7 +988,11 @@ void DrawFocusFrame() {
   }
   ImDrawList* list = ImGui::GetForegroundDrawList();
   list->PushClipRect(ImVec2(clip.x, clip.y), ImVec2(clip.z, clip.w), false);
-  list->AddRect(Snap(rect.Min), Snap(rect.Max), col::kFocus, rounding, 0, std::max(1.0f, Snap(Px(2.0f))));
+  if (target.gap > 0.0f) {
+    PaintHalo(list, rect, rounding, target.thickness, target.gap);
+  } else {
+    list->AddRect(Snap(rect.Min), Snap(rect.Max), col::kFocus, rounding, 0, target.thickness);
+  }
   list->PopClipRect();
   // Where it is now: another move during the slide starts from here.
   g_focus_drawn = {true, target.id, rect, rounding, clip, now};
@@ -1047,6 +1116,8 @@ void SetGlyphStyle(GlyphStyle style, const char* view) {
 }
 
 GlyphStyle CurrentGlyphStyle() { return g_glyph_style; }
+
+const char* GlyphLabel(PadButton button) { return GlyphText(button); }
 
 float GlyphWidth(PadButton button, float size) {
   if (IsFaceButton(button) && g_glyph_style != GlyphStyle::kKeyboard) {

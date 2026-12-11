@@ -53,7 +53,6 @@ class GuitarHero final : public Module {
   void ResetPage(Page page) override;
   std::optional<Hints> WindowHints() const override;
   std::optional<Hints> PageHints(Page page) const override;
-  void PlayOffer(const ImRect& rect) override;
   std::function<void()> PackGoes(const std::filesystem::path& folder) override;
 
  private:
