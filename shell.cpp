@@ -91,7 +91,6 @@ App::Device App::ConnectedDevice() {
 bool App::OnTab(Page tab) const { return TabOf(page_) == tab; }
 
 void App::NextTab(int step) {
-  if (!old_pages_) return;  // Home alone, until the others are redrawn
   Page current = TabOf(page_);
   int count = int(std::size(kTabs));
   int index = int(std::find(std::begin(kTabs), std::end(kTabs), current) - std::begin(kTabs));
@@ -101,8 +100,10 @@ void App::NextTab(int step) {
   int i = index;
   do {
     i = (i + count + step) % count;
-  } while (!HasPage(*module_, kTabs[i]));
-  Navigate(kTabs[i], true);
+    // The screens not redrawn yet open with --launcher_old_pages only; Achievements is Home's.
+  } while (!HasPage(*module_, kTabs[i]) ||
+           (!old_pages_ && (!IsBoardPage(kTabs[i]) || kTabs[i] == Page::kAchievements)));
+  Navigate(kTabs[i] == Page::kDisplay ? settings_last_ : kTabs[i], true);
 }
 
 void App::Donate() { AskOpenUrl(kDonateUrl, Icon::kHeartOpen); }
@@ -513,13 +514,19 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kModsStage:
     case Page::kModsSound:
     case Page::kModsTools:
-    case Page::kModsInstruments:
     case Page::kDisplay:
     case Page::kGraphics:
     case Page::kEffects:
     case Page::kAudio:
     case Page::kGame:
     case Page::kOnline:
+      // GXNova's Settings: up and down, left and right change, X resets the row, B back to Home.
+      return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kArrows, t_.hint_edit}, {HintKey::kX, t_.hint_reset},
+              {HintKey::kB, t_.hint_back}};
+    case Page::kUpdates:
+      return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_choose}, {HintKey::kY, t_.release_notes_title},
+              {HintKey::kB, t_.hint_back}};
+    case Page::kModsInstruments:
       // A row being changed: left and right step it, A (or B) ends it.
       if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
       return {{HintKey::kA, t_.hint_edit}, {HintKey::kX, t_.hint_reset}, {HintKey::kY, t_.more_info},
@@ -578,14 +585,6 @@ std::vector<App::Hint> App::PageHints() const {
           if (!folder) return {{HintKey::kA, t_.hint_select}, {HintKey::kB, t_.hint_back}};
           return {{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
       }
-    }
-    case Page::kUpdates: {
-      // Settings > Updates (launcher 3.30): the card's button's own words, the release notes on Y.
-      const Release* newer = NewerRelease();
-      if (update_url_.empty()) return {{HintKey::kY, t_.release_notes_title}, {HintKey::kB, t_.hint_back}};
-      return {{HintKey::kA, newer ? t_.update_button : updates_ ? t_.check_again : t_.check_updates},
-              {HintKey::kY, t_.release_notes_title},
-              {HintKey::kB, t_.hint_back}};
     }
     case Page::kAchievements:
       // A reveals a secret one in focus (or hides it again); the strip shows the one in focus without a key.

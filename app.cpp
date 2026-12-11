@@ -375,10 +375,13 @@ void App::WaitForTasks() {
 void App::Navigate(Page page, bool focus) {
   // The other screens are being redrawn (old_pages_).
   if (!IsBoardPage(page) && !old_pages_) return;
+  if (page == Page::kOnline) page = Page::kGame;  // GXNova's Settings: under General
   StopListening();
   SetRowEditing(0);
   page_ = page;
-  if (focus) {
+  // GXNova's Settings: its chosen row takes the focus however the page opened (shown only for a controller), so
+  // that the keys reach its rows after a click.
+  if (focus || IsSettingsPage(page)) {
     focus_page_ = true;
   }
 }
@@ -433,6 +436,7 @@ void App::BoardPage(ImVec2 size) {
       ProfileEditPage(window);
       break;
     default:
+      if (IsSettingsPage(page_)) SettingsBoard(window);
       break;
   }
   TopBar(window);
@@ -469,7 +473,16 @@ void App::FrameContents(ImVec2 size) {
     }
     SDL_free(pads);
   }
-  ui::SetGlyphStyle(glyph_style_, view_label_);
+  // Settings > General's on-screen buttons (GXNova): a controller's as Xbox's or PlayStation's, whatever it is; the
+  // keyboard's keys stay.
+  if (settings_.o.ui_glyphs != 0 && glyph_style_ != ui::GlyphStyle::kKeyboard) {
+    const bool xbox = settings_.o.ui_glyphs == 1;
+    const bool same = (glyph_style_ == ui::GlyphStyle::kXbox) == xbox && glyph_style_ != ui::GlyphStyle::kNintendo;
+    ui::SetGlyphStyle(xbox ? ui::GlyphStyle::kXbox : ui::GlyphStyle::kPlayStation,
+                      same ? view_label_ : xbox ? "View" : "Create");
+  } else {
+    ui::SetGlyphStyle(glyph_style_, view_label_);
+  }
   PollAchievements();
   PollProfileGames();
   PollUpdates();
@@ -577,6 +590,8 @@ void App::FrameContents(ImVec2 size) {
     case Page::kModsInstruments:
     case Page::kCustomCharacters:
     case Page::kCustomSongs:
+      SettingsPage(main);
+      break;
     case Page::kDisplay:
     case Page::kGraphics:
     case Page::kEffects:
@@ -584,7 +599,7 @@ void App::FrameContents(ImVec2 size) {
     case Page::kGame:
     case Page::kOnline:
     case Page::kUpdates:
-      SettingsPage(main);
+      BoardPage(size);
       break;
     case Page::kCount:
       break;
@@ -730,6 +745,7 @@ bool App::OnEvent(const SDL_Event& event) {
       // change the glyphs: a guitar's tilt, on its triggers, crosses this all the time.
       if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         NavigateWith(which);
+        mouse_moved_frame_ = -1;
       }
       if ((event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || crossed) && NavigatesWith(which)) {
         gamepad_used_ = true;
@@ -739,11 +755,14 @@ bool App::OnEvent(const SDL_Event& event) {
     }
     case SDL_EVENT_MOUSE_MOTION:
       gamepad_used_ = false;
+      // Moved by the hand: a window taking the focus reports where the cursor rests, which picks nothing.
+      if (event.motion.xrel != 0.0f || event.motion.yrel != 0.0f) mouse_moved_frame_ = ImGui::GetFrameCount();
       break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
     case SDL_EVENT_KEY_DOWN:
       gamepad_used_ = false;
+      if (event.type == SDL_EVENT_KEY_DOWN) mouse_moved_frame_ = -1;
       // The keyboard's keys (not on mouse motion alone: a nudged mouse does not change them).
       glyph_style_ = ui::GlyphStyle::kKeyboard;
       glyphs_chosen_ = true;

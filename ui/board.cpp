@@ -220,6 +220,13 @@ void DrawArrows(float x, float center_y) {
   DrawIcon(Icon::kChevronRight, ImVec2(box.GetCenter().x - Px(1.0f), center_y - Px(7.0f)), 14.0f, ink::kSoft, 2.6f);
 }
 
+void DrawUpDown(float x, float center_y) {
+  ImRect box(ImVec2(x, center_y - Px(16.0f)), ImVec2(x + Px(32.0f), center_y + Px(16.0f)));
+  StrokeRect(box, Hex(0xF2EEE6, 128), 8.0f, 2.0f);
+  DrawIcon(Icon::kChevronUp, ImVec2(box.GetCenter().x - Px(6.5f), center_y - Px(11.0f)), 13.0f, ink::kSoft, 2.6f);
+  DrawIcon(Icon::kChevronDown, ImVec2(box.GetCenter().x - Px(6.5f), center_y - Px(2.0f)), 13.0f, ink::kSoft, 2.6f);
+}
+
 void DrawPanel(const ImRect& rect, float rounding_dp) {
   FillRect(rect, col::kGlassPanel, rounding_dp);
   StrokeRect(rect, Hex(0xFFFFFF, 23), rounding_dp);

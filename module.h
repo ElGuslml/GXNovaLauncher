@@ -47,7 +47,8 @@ inline constexpr bool IsModsPage(Page page) { return page >= Page::kModsImport &
 inline constexpr bool IsCustomPage(Page page) { return page >= Page::kCustomCharacters && page <= Page::kCustomSongs; }
 
 // The footer's hints (shell.cpp): kA .. kY and kView are ui::Button's (the same order).
-enum class HintKey { kA, kB, kX, kY, kLB, kRB, kView, kBumpers, kArrows };
+// kUpDown: up and down in a box (GXNova's "Navigate"), kArrows left and right.
+enum class HintKey { kA, kB, kX, kY, kLB, kRB, kView, kBumpers, kArrows, kUpDown };
 struct Hint {
   HintKey key;
   const char* label;

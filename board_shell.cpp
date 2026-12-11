@@ -138,12 +138,14 @@ void App::TopBar(const ImRect& window) {
     ItemState state;
     // Home always (from Achievements and the profile's pages); the other sections are not redrawn yet: they open with
     // --launcher_old_pages only.
-    if (section.page == Page::kPlay || old_pages_) {
+    if (IsBoardPage(section.page) || old_pages_) {
       ImGui::PushID(int(i));
       state = Item("##section", tab);
       header_items_.push_back(ImGui::GetItemID());
+      if (active) header_focus_ = header_items_.back();
       ImGui::PopID();
-      if (state.pressed) Navigate(section.page, PressedByNav());
+      // Settings opens on its section shown last (General first).
+      if (state.pressed) Navigate(section.page == Page::kDisplay ? settings_last_ : section.page, PressedByNav());
     }
     if (active) {
       FillRect(tab, ink::kWhite, kPill);
@@ -214,6 +216,7 @@ App::BarPress App::BottomBar(const ImRect& window, std::span<const Hint> hints, 
   auto key_width = [&](HintKey key) {
     return key == HintKey::kBumpers  ? lb + gap + rb
            : key == HintKey::kArrows ? ArrowsWidth()
+           : key == HintKey::kUpDown ? Px(32.0f)
                                      : KeyWidth(PadButton(int(key)), KeyStyle::kHint);
   };
   float width = 0.0f;
@@ -231,6 +234,8 @@ App::BarPress App::BottomBar(const ImRect& window, std::span<const Hint> hints, 
       if (HintItem("##rb", PadButton::kRB, x + lb + gap, cy, rb + gap + label)) press = {true, HintKey::kRB};
     } else if (hint.key == HintKey::kArrows) {
       DrawArrows(x, cy);
+    } else if (hint.key == HintKey::kUpDown) {
+      DrawUpDown(x, cy);
     } else if (HintItem("##hint", PadButton(int(hint.key)), x, cy, key_width(hint.key) + gap + label)) {
       press = {true, hint.key};
     }

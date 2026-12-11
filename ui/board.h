@@ -80,6 +80,8 @@ float KeyWidth(PadButton button, KeyStyle style, float disc = 0);
 void DrawKey(PadButton button, float x, float center_y, KeyStyle style, float disc = 0);
 // The hints' "left and right": two chevrons in a box.
 float ArrowsWidth();
+// Up and down in the same box (GXNova's "Navigate").
+void DrawUpDown(float x, float center_y);
 void DrawArrows(float x, float center_y);
 
 // A pill button; with the focus it gets its halo. `key`: a controller's button at its left (has_key), else `icon`.

@@ -641,6 +641,8 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
         o.choices[i] = int(j);
       }
     }
+    // A switch this row replaced, turned off in an older launcher's file: the row's first value (its "off").
+    if (game::kChoices[i].off_switch && !GetBool(c, game::kChoices[i].off_switch, true)) o.choices[i] = 0;
   }
   // Off where the game has no such row (game::kHasLowLatencyAudio), whatever an older launcher left in the file.
   o.audio_exclusive = game::kHasLowLatencyAudio && GetBool(c, "audio_wasapi_exclusive", false);
@@ -804,6 +806,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   if (TextsLanguage(o.launcher_language) != o.launcher_language) o.launcher_language = 0;
   o.check_updates = GetBool(c, "launcher_check_updates", true);
   o.beta_updates = GetBool(c, "launcher_beta_updates", false);
+  o.ui_glyphs = std::clamp(int(GetInt(c, "launcher_glyphs", 0)), 0, 2);
   o.last_update_check = std::strtoll(GetString(c, "launcher_last_update_check").c_str(), nullptr, 10);
   o.ui_fullscreen = GetBool(c, "launcher_ui_fullscreen", true);
   o.ui_maximized = GetBool(c, "launcher_ui_maximized", false);
@@ -1508,6 +1511,7 @@ bool SaveOptions(const Settings& s) {
   f << "launcher_language = " << o.launcher_language << "\n";
   f << "launcher_check_updates = " << boolean(o.check_updates) << "\n";
   f << "launcher_beta_updates = " << boolean(o.beta_updates) << "\n";
+  f << "launcher_glyphs = " << o.ui_glyphs << "\n";
   if (o.last_update_check > 0) {
     f << "launcher_last_update_check = " << o.last_update_check << "\n";
   }

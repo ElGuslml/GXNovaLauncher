@@ -223,54 +223,27 @@ const std::vector<net::LocalAddress>& LocalAddresses() {
 
 }  // namespace
 
-void App::SettingsPage(const ImRect& rect) {
-  Options& o = settings_.o;
+void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
   const game::GameTexts& own = game::GameTextsFor(language_);
-  bool changed = false;
-  module_->Prepare(page_);
-  // The category (launcher 3.30): a section of the Mods tab, or a category of the Settings tab.
-  if (IsModsPage(page_) && !ModsSectionHasRows(*module_, CategoryOf(page_))) {
-    for (int c = kCategoryImport; c <= kCategoryTools; ++c) {
-      if (ModsSectionHasRows(*module_, c)) {
-        page_ = PageOf(c);
-        break;
-      }
-    }
-  }
-  const bool mods_tab = IsModsPage(page_);
-  const bool custom_tab = IsCustomPage(page_);
-  const int category = CategoryOf(page_);
-
-  // --- The rows of the category ---
-  std::vector<OptionRow> rows;
-  const char* online_intro = game::kOnlineByAddress ? t_.settings_intro_online : t_.settings_intro_online_steam;
-  const char* const category_labels[] = {t_.group_import,  t_.group_highway, t_.group_gameplay,   t_.group_stage,
-                                         t_.group_sound,   t_.group_tools,   t_.group_packs,      t_.group_characters,
-                                         t_.group_instruments, t_.group_custom_characters, t_.group_custom_songs,
-                                         t_.nav_display,   t_.nav_graphics,
-                                         t_.nav_effects,   t_.nav_audio,      t_.nav_game,     t_.nav_online,
-                                         t_.nav_updates};
-  const char* const intros[] = {t_.mods_intro_import,      t_.mods_intro_highway,     t_.mods_intro_gameplay,
-                                t_.mods_intro_stage,       t_.mods_intro_sound,       t_.mods_intro_tools,
-                                t_.mods_intro_packs,       t_.mods_intro_characters,  t_.mods_intro_instruments,
-                                t_.custom_intro_characters, t_.custom_intro_songs,
-                                t_.settings_intro_display, t_.settings_intro_graphics, t_.settings_intro_effects,
-                                t_.settings_intro_audio,   t_.settings_intro_game,    online_intro,
-                                t_.settings_intro_updates};
-  static_assert(std::size(category_labels) == kCategoryCount && std::size(intros) == kCategoryCount);
-  const char* category_label = category_labels[category];
-  const char* intro = intros[category];
+  const int category = CategoryOf(page);
   Size output = settings_.OutputSize();
   double aspect = ImageAspect(output, o.native_aspect);
 
   // Rows go in groups (launcher 3.28): group() names the next one, push() adds a row, the first after group() under
   // its title (a group with no rows shows nothing).
   std::string next_group;
-  auto group = [&](const char* title) { next_group = title ? title : ""; };
+  std::string next_group_note;
+  // `note`: a few words after the title in GXNova's Settings ("Upscaling  NativeXRenderer only").
+  auto group = [&](const char* title, const char* note = nullptr) {
+    next_group = title ? title : "";
+    next_group_note = note ? note : "";
+  };
   auto push = [&](OptionRow&& row) {
     if (!next_group.empty()) {
       row.group = std::move(next_group);
+      row.group_note = std::move(next_group_note);
       next_group.clear();
+      next_group_note.clear();
     }
     rows.push_back(std::move(row));
   };
@@ -339,6 +312,15 @@ void App::SettingsPage(const ImRect& rect) {
         char needs[200];
         std::snprintf(needs, sizeof(needs), t_.needs_other_value, own.choices[size_t(c) * 2], value.c_str());
         row.sub = needs;
+      }
+    }
+    // The switches that need this one, said in its panel (GXNova): turned off, they go off too.
+    for (size_t k = 0; k < game::kToggles.size(); ++k) {
+      if (game::kToggles[k].needs && std::string_view(game::kToggles[k].needs) == toggle.cvar) {
+        char affects[256];
+        std::snprintf(affects, sizeof(affects), t_.needs_this, own.toggles[k * 2]);
+        row.affects = affects;
+        break;
       }
     }
     row.apply = [&o, i](int index) {
@@ -499,6 +481,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.sub = t_.display_hint;
       row.help = t_.display_hint;
       row.values = {t_.fullscreen, t_.borderless, t_.window};
+      row.affects = t_.display_affects;
       row.index = o.display;
       row.apply = [&o](int index) { o.display = index; };
       push(std::move(row));
@@ -512,9 +495,8 @@ void App::SettingsPage(const ImRect& rect) {
       row.help = t_.resolution_hint_window;
       if (o.display != kWindow) {
         row.locked = true;
-        char value[96];
-        std::snprintf(value, sizeof(value), t_.from_monitor, SizeText(settings_.CurrentMonitor().size).c_str());
-        row.locked_value = value;
+        row.locked_value = SizeText(settings_.CurrentMonitor().size);
+        row.lock_note = t_.uses_monitor;
         row.sub = t_.from_monitor_hint;
         row.help = t_.resolution_hint_screen;
       }
@@ -603,6 +585,10 @@ void App::SettingsPage(const ImRect& rect) {
         row.sub = t_.framerate_above_240;
       }
       row.help = row.sub;
+      for (size_t i = 0; i < rates.size(); ++i) {
+        if (rates[i].value == game::kFrameRateDefault) row.default_index = int(i);
+        if (rates[i].fps > 60) row.warn = t_.framerate_warn;
+      }
       row.apply = [&o, rates](int index) { o.frame_rate = rates[size_t(index)].value; };
       push(std::move(row));
     }
@@ -616,6 +602,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.values = {t_.on, t_.off};
       row.is_switch = true;
       row.index = o.vsync ? 0 : 1;
+      row.affects = t_.vsync_affects;
       row.apply = [&o](int index) { o.vsync = index == 0; };
       if (settings_.FrameGenerationOn()) {
         // Its frames are shown a refresh apart (NativeXRenderer forces FIFO).
@@ -640,6 +627,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.tags = {t_.recommended, ""};
       row.tag_accent = {true, false};
       row.index = o.native ? 0 : 1;
+      row.affects = t_.renderer_affects;
       row.help = std::string(settings_.has_vulkan ? t_.native_text : t_.native_missing) + " " + t_.xenos_text;
       if (!settings_.has_vulkan) {
         row.locked = true;
@@ -693,7 +681,7 @@ void App::SettingsPage(const ImRect& rect) {
       }
       push(std::move(row));
     }
-    group(o.native ? t_.scaling : t_.group_image);
+    group(o.native ? t_.scaling : t_.group_image, o.native ? t_.native_only : nullptr);
     // NativeXRenderer's upscaling (launcher 3.9, settings.h): off, AMD FSR 1, NVIDIA NIS, and AMD FSR 3.1 and NVIDIA DLSS
     // where the game marks its views (game::kHasDlaa); then its quality, which sets the internal resolution.
     if (o.native) {
@@ -719,6 +707,7 @@ void App::SettingsPage(const ImRect& rect) {
         row.subs.push_back(t_.scaling_dlss_sub);
       }
       row.index = int(std::find(upscalers.begin(), upscalers.end(), o.upscaler) - upscalers.begin());
+      row.affects = t_.scaling_affects;
       row.apply = [&o, upscalers, output, aspect](int index) {
         int previous = o.upscaler;
         o.upscaler = upscalers[size_t(index)];
@@ -765,6 +754,21 @@ void App::SettingsPage(const ImRect& rect) {
         row.tag_accent.push_back(false);
         if (quality == o.upscale_quality) row.index = int(row.values.size()) - 1;
       }
+      // Its reset: FSR 3.1's and DLSS's antialiasing alone (as when they are chosen), else the default quality.
+      const int reset_quality = IsTemporal(o.upscaler) ? kQualityNative
+                                                       : FitUpscaleQuality(o.upscaler, Options{}.upscale_quality, output, aspect);
+      for (size_t i = 0; i < qualities.size(); ++i) {
+        if (qualities[i] == reset_quality) row.default_index = int(i);
+      }
+      {
+        const Size from = IsTemporal(o.upscaler) || LowersScene(o)
+                              ? TemporalInputSize(o.upscaler, output, aspect, o.upscale_quality)
+                              : NativeRenderSize(output, aspect, SpatialHeight(output, aspect, o.upscale_quality));
+        char affects[256];
+        std::snprintf(affects, sizeof(affects), t_.quality_affects, row.Value().c_str(), SizeText(from).c_str(),
+                      SizeText(output).c_str());
+        row.affects = affects;
+      }
       row.apply = [&o, qualities](int index) { o.upscale_quality = qualities[size_t(index)]; };
       row.child = true;  // under Upscaling
       push(std::move(row));
@@ -782,6 +786,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.tags = {t_.recommended, "", ""};
       row.tag_accent = {true, false, false};
       row.index = std::clamp(o.dlss_model, 0, kDlssModelCount - 1);
+      row.default_index = 0;
       row.apply = [&o](int index) { o.dlss_model = index; };
       row.child = true;  // under Upscaling
       push(std::move(row));
@@ -796,6 +801,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.help = t_.upscaler_texture_detail_help;
       row.values = {t_.off, t_.on};
       row.index = o.upscaler_texture_detail ? 1 : 0;
+      row.default_index = 0;
       row.apply = [&o](int index) { o.upscaler_texture_detail = index == 1; };
       row.child = true;  // under Upscaling
       push(std::move(row));
@@ -845,6 +851,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.help = row.sub;
       if (o.native && IsSpatial(o.upscaler) && !LowersScene(o)) {
         row.locked = true;
+        row.info = true;
         row.locked_value = SizeText(NativeRenderSize(output, aspect, SpatialHeight(output, aspect, o.upscale_quality)));
         row.sub = t_.internal_by_quality;
       } else if (o.native && (IsTemporal(o.upscaler) || IsSpatial(o.upscaler))) {
@@ -852,6 +859,7 @@ void App::SettingsPage(const ImRect& rect) {
         // the screen's, which the upscaler rebuilds the scene at (launcher 3.9.1: 3.9 showed the screen's size here).
         // FSR 1 and NIS too where they take the 3D scene only (3.27, LowersScene).
         row.locked = true;
+        row.info = true;
         row.locked_value = SizeText(TemporalInputSize(o.upscaler, output, aspect, o.upscale_quality));
         row.sub = t_.internal_scene_only;
         row.help = t_.internal_scene_help;
@@ -924,7 +932,10 @@ void App::SettingsPage(const ImRect& rect) {
       row.index = std::clamp(o.native_aa, 0, kNativeAntialiasingCount - 1);
       if (game::kHasDlaa && IsTemporal(o.upscaler)) {
         row.locked = true;
-        row.locked_value = o.upscaler == kUpscaleDlss ? "NVIDIA DLSS" : "AMD FSR 3.1";
+        row.locked_value = row.values[size_t(row.index)];
+        char note[96];
+        std::snprintf(note, sizeof(note), t_.done_by, o.upscaler == kUpscaleDlss ? "DLSS" : "FSR 3.1");
+        row.lock_note = note;
         row.sub = t_.antialiasing_by_upscaler;
       }
       row.apply = [&o](int index) { o.native_aa = index; };
@@ -1074,6 +1085,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.help = t_.audio_volume_help;
       for (int v = 0; v <= 200; v += 10) row.values.push_back(std::to_string(v) + " %");
       row.index = std::clamp((o.audio_volume + 5) / 10, 0, 20);
+      row.slider = true;
       row.apply = [&o](int index) { o.audio_volume = index * 10; };
       push(std::move(row));
     }
@@ -1101,6 +1113,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.values = {t_.on, t_.off};
       row.is_switch = true;
       row.index = o.audio_exclusive ? 0 : 1;
+      row.warn = t_.low_latency_warn;
       row.apply = [&o](int index) { o.audio_exclusive = index == 0; };
       push(std::move(row));
     }
@@ -1140,7 +1153,7 @@ void App::SettingsPage(const ImRect& rect) {
     toggle_rows(game::ToggleGroup::kStart);
     group(t_.group_game_other);
     toggle_rows(game::ToggleGroup::kGame);
-  } else if (module_->PageRows(page_, module_rows)) {
+  } else if (module_->PageRows(page, module_rows)) {
     // A Mods section whose rows are the module's.
   } else if (category == kCategoryHighway) {
     // The Mods tab (launcher 3.30): the note highway's shape and its look.
@@ -1187,7 +1200,11 @@ void App::SettingsPage(const ImRect& rect) {
       row.apply = [&o](int index) { o.debug_hotkeys = index == 0; };
       push(std::move(row));
     }
-  } else if (category == kCategoryOnline) {
+  }
+
+  // The online rows: their own category in the older pages, under General in GXNova's (Gustavo's 2026-12-11 design).
+  if (category == kCategoryOnline || (category == kCategoryGame && game::kHasOnline)) {
+    if (category == kCategoryGame) group(t_.nav_online);
     // Launcher 3.20: online play between friends (the SDK's online_play, experimental). While it is off, the other rows
     // are locked with their values.
     auto lock_while_off = [&](OptionRow& row) {
@@ -1210,6 +1227,7 @@ void App::SettingsPage(const ImRect& rect) {
       row.tag_accent = {false, false};
       row.is_switch = true;
       row.index = o.online ? 0 : 1;
+      row.warn = t_.online_warn;
       row.apply = [&o](int index) { o.online = index == 0; };
       push(std::move(row));
     }
@@ -1364,6 +1382,7 @@ void App::SettingsPage(const ImRect& rect) {
         row.index = o.online && has_steam ? 0 : 1;
         row.locked_value = row.values[size_t(row.index)];
         row.locked = true;
+        row.info = true;
         row.sub = !o.online ? t_.online_needs_on : has_steam ? t_.online_steam_auto : t_.online_steam_missing;
         row.activate = nullptr;
         row.icon = Icon::kNone;
@@ -1373,6 +1392,61 @@ void App::SettingsPage(const ImRect& rect) {
       push(std::move(row));
     }
   }
+  // GXNova's Launcher group under General: its buttons' glyphs (automatic: the controller's).
+  if (category == kCategoryGame) {
+    group(t_.group_launcher);
+    OptionRow row;
+    row.id = "launcher_glyphs";
+    row.title = t_.launcher_glyphs;
+    row.sub = t_.launcher_glyphs_help;
+    row.help = t_.launcher_glyphs_help;
+    row.values = {t_.automatic, "Xbox", "PlayStation"};
+    row.index = std::clamp(o.ui_glyphs, 0, 2);
+    row.default_index = 0;
+    row.apply = [&o](int index) { o.ui_glyphs = index; };
+    push(std::move(row));
+  }
+}
+
+void App::SettingsPage(const ImRect& rect) {
+  Options& o = settings_.o;
+  const game::GameTexts& own = game::GameTextsFor(language_);
+  bool changed = false;
+  module_->Prepare(page_);
+  // The category (launcher 3.30): a section of the Mods tab, or a category of the Settings tab.
+  if (IsModsPage(page_) && !ModsSectionHasRows(*module_, CategoryOf(page_))) {
+    for (int c = kCategoryImport; c <= kCategoryTools; ++c) {
+      if (ModsSectionHasRows(*module_, c)) {
+        page_ = PageOf(c);
+        break;
+      }
+    }
+  }
+  const bool mods_tab = IsModsPage(page_);
+  const bool custom_tab = IsCustomPage(page_);
+  const int category = CategoryOf(page_);
+
+  // --- The rows of the category ---
+  const char* online_intro = game::kOnlineByAddress ? t_.settings_intro_online : t_.settings_intro_online_steam;
+  const char* const category_labels[] = {t_.group_import,  t_.group_highway, t_.group_gameplay,   t_.group_stage,
+                                         t_.group_sound,   t_.group_tools,   t_.group_packs,      t_.group_characters,
+                                         t_.group_instruments, t_.group_custom_characters, t_.group_custom_songs,
+                                         t_.nav_display,   t_.nav_graphics,
+                                         t_.nav_effects,   t_.nav_audio,      t_.nav_game,     t_.nav_online,
+                                         t_.nav_updates};
+  const char* const intros[] = {t_.mods_intro_import,      t_.mods_intro_highway,     t_.mods_intro_gameplay,
+                                t_.mods_intro_stage,       t_.mods_intro_sound,       t_.mods_intro_tools,
+                                t_.mods_intro_packs,       t_.mods_intro_characters,  t_.mods_intro_instruments,
+                                t_.custom_intro_characters, t_.custom_intro_songs,
+                                t_.settings_intro_display, t_.settings_intro_graphics, t_.settings_intro_effects,
+                                t_.settings_intro_audio,   t_.settings_intro_game,    online_intro,
+                                t_.settings_intro_updates};
+  static_assert(std::size(category_labels) == kCategoryCount && std::size(intros) == kCategoryCount);
+  const char* category_label = category_labels[category];
+  const char* intro = intros[category];
+  std::vector<OptionRow> rows;
+  SettingsRowsOf(page_, o, rows);
+  Size output = settings_.OutputSize();
 
   // --- The layout (dp from the page's top left; the mockup's 1280 x 760 board, "propuesta A v2"): the title at 56,
   // 12; the categories at 40, 112, 46 apart; the intro at 300, 28; the rows from 300, 68 to 56 from the right edge; the

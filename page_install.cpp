@@ -599,7 +599,7 @@ void App::InstallScreen(ImVec2 size) {
           x_pressed) {
         installing_ = false;
         // The settings are not redrawn yet: Home until they are.
-        Navigate(old_pages_ ? Page::kDisplay : Page::kPlay, false);
+        Navigate(Page::kDisplay, false);
       }
       break;
     }

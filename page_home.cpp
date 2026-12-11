@@ -213,15 +213,11 @@ void App::HomePage(ImVec2 size) {
     CardWithBar(DrawCard(r, Icon::kCup, col::kAccent, 0.14f, state), Upper(t_.nav_achievements), kValue, text, fraction,
                 col::kAccent);
   }
-  // The screen: its size and frame rate; what enlarges or smooths the image, and V-Sync. (The settings are not redrawn
-  // yet: the card opens nothing until then.)
+  // The screen: its size and frame rate; what enlarges or smooths the image, and V-Sync. It opens Settings > Display.
   {
     const ImRect r = CardRect(window, cards++);
-    ItemState state;
-    if (old_pages_) {
-      state = Item("##display", r);
-      if (state.pressed) Navigate(Page::kDisplay, PressedByNav());
-    }
+    ItemState state = Item("##display", r);
+    if (state.pressed) Navigate(Page::kDisplay, PressedByNav());
     std::string screen = SizeText(settings_.OutputSize());
     if (*game::kFrameRateCvar) {
       for (const game::FrameRate& rate : game::kFrameRates) {

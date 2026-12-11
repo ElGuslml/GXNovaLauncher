@@ -35,6 +35,10 @@
 #include "pipelines.h"
 #include "profile_store.h"
 #include "updater.h"
+
+namespace launcher {
+struct OptionRow;
+}
 #include "settings.h"
 #include "texts.h"
 #include "ui/ui.h"
@@ -242,7 +246,7 @@ class App {
   void BoardPage(ImVec2 size);
   // A page in GXNova's design; the others are shell.cpp's.
   static bool IsBoardPage(Page page) {
-    return page == Page::kPlay || page == Page::kAchievements || page >= Page::kProfiles;
+    return page == Page::kPlay || page == Page::kAchievements || page >= Page::kProfiles || IsSettingsPage(page);
   }
   // The tab a page is under: the settings' categories are one; the profile's pages none (kCount).
   static Page TabOf(Page page);
@@ -306,6 +310,21 @@ class App {
   // The Settings tab's categories (launcher 3.28): Display, Graphics, Effects, Audio, Game, Mods and Online (pages
   // kDisplay to kOnline).
   void SettingsPage(const ImRect& rect);
+  // A Settings category's or Mods section's rows (page_settings.cpp), for `o` (the defaults' too: GXNova's reset).
+  void SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows);
+  // GXNova's Settings (page_settings_board.cpp, Gustavo's 2026-12-11 design): its sections (General is the Game
+  // category with Online under it), the page, and Updates' own (page_updates.cpp).
+  struct SettingsSection {
+    Page page;
+    const char* label;
+    ui::Icon icon;
+  };
+  std::vector<SettingsSection> SettingsSections() const;
+  void SettingsBoard(const ImRect& window);
+  void UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& panel);
+  Page settings_last_ = Page::kGame;  // the Settings tab opens on it
+  int mouse_moved_frame_ = -1;  // the frame the mouse last moved in by the hand (OnEvent)
+  std::string settings_board_row_[int(Page::kCount)];  // each section's chosen row, by its id
   // Settings > Updates (launcher 3.30, page_updates.cpp): the version, the card that checks or updates, its switches and
   // the release notes' row, in the category's place; the release notes in the info sheet.
   void UpdatesCategory(const ImRect& rect);
@@ -359,7 +378,7 @@ class App {
   ImGuiID header_focus_ = 0;   // the header's control up from the page reaches: the current tab, or the avatar
   std::vector<ImGuiID> header_items_;  // the header's controls (tabs, Donate, avatar), this frame
   ImGuiID category_focus_ = 0; // the Settings tab's current category button
-  int settings_row_[16] = {};  // the row in focus in each Mods section and Settings category (its help shows)
+  int settings_row_[24] = {};  // the row in focus in each Mods section and Settings category (its help shows)
   std::string settings_row_id_;  // the id of that row on the page shown (the footer's hints)
   // The folding groups' rows that are open, by their keys (page_settings.cpp's fold_group; a module's lists too).
   std::map<std::string, bool> row_group_open_;

@@ -27,6 +27,7 @@ struct OptionRow {
   bool locked = false;            // shown with a lock: `locked_value`, no arrows
   std::string locked_value;
   std::string group;              // a group's title above the row (launcher 3.28: "Screen", "Upscaling", ...)
+  std::string group_note;         // GXNova: a few words after it ("NativeXRenderer only")
   bool child = false;             // it depends on the row above: indented under it, a line at its left (3.28)
   std::string notice;             // a line in a dashed box under the row (3.28: what Xenos lacks)
   bool is_switch = false;         // on (index 0) or off (index 1): drawn as a switch
@@ -44,6 +45,16 @@ struct OptionRow {
   bool open = false;
   bool mixed = false;
   std::string count;
+  // GXNova's Settings (the detail panel at the right): the value a reset gives (-1: the one the defaults' rows show, or
+  // none), a row that only tells (locked, "Info only"; Graphics' internal resolution with an upscaler), a value drawn
+  // as a bar (Audio's volume), the few words beside a locked value ("Uses the monitor's"), and the panel's notes: what
+  // the row changes elsewhere (`affects`) and a warning (`warn`).
+  int default_index = -1;
+  bool info = false;
+  bool slider = false;
+  std::string lock_note;
+  std::string affects;
+  std::string warn;
 
   std::string Value() const {
     if (locked) return locked_value;

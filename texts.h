@@ -932,6 +932,63 @@ struct Texts {
   const char* stopped;
   const char* iso_ok;
   const char* preparing;  // names the folder backups\ itself
+  const char* nav_general;  // Settings > General (GXNova)
+  const char* board_intro_general;
+  const char* board_intro_effects;
+  const char* board_intro_audio;
+  const char* board_intro_updates;
+  const char* changes_none;  // how many rows differ from their default
+  const char* changes_one;
+  const char* changes_many;  // %d: the count
+  const char* panel_options;  // the detail panel: "OPTIONS · ← → TO CHANGE" (written in capitals)
+  const char* panel_to_change;
+  const char* default_chip;
+  const char* reset_to;  // followed by the default value
+  const char* right_now;
+  const char* info_only;
+  const char* locked_word;
+  const char* depends_on;  // %s: the row it depends on
+  const char* slider_steps;
+  const char* group_launcher;
+  const char* native_only;
+  const char* launcher_glyphs;
+  const char* launcher_glyphs_help;
+  const char* framerate_warn;
+  const char* online_warn;
+  const char* vsync_affects;
+  const char* display_affects;
+  const char* renderer_affects;
+  const char* scaling_affects;
+  const char* quality_affects;  // %s: the quality, then the size drawn and the screen's
+  const char* needs_this;  // %s: the row that needs this one
+  const char* low_latency_warn;
+  const char* uses_monitor;
+  const char* done_by;  // %s: DLSS or FSR 3.1
+  const char* hint_navigate;
+  const char* installed_version;  // Settings > Updates (GXNova)
+  const char* last_search;
+  const char* today_at;  // %s: the time
+  const char* new_version_kicker;
+  const char* ready_to_install;  // %s: the version
+  const char* install_keeps;
+  const char* up_to_date_kicker;
+  const char* latest_title;
+  const char* latest_sub;  // %s: the version
+  const char* check_now;
+  const char* downloading_kicker;  // %d: percent
+  const char* downloading_title;  // %s: the version
+  const char* downloading_sub;
+  const char* error_kicker;
+  const char* update_failed_title;
+  const char* retry;
+  const char* see_details;
+  const char* checking_kicker;
+  const char* not_checked_kicker;
+  const char* preferences;
+  const char* open_whats_new;
+  const char* whats_new_kicker;  // %s: the version
+  const char* whats_new_title;
+  const char* full_notes;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

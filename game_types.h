@@ -86,6 +86,9 @@ struct Choice {
   bool quoted = false;
   // Launcher 3.30: a switch's cvar this row is under (indented); while that switch is off the row is locked.
   const char* needs = nullptr;
+  // GXNova: the cvar of a switch this row replaced (its first value is that switch off, e.g. a strength of 0 %): an
+  // options file with that switch false reads as the first value.
+  const char* off_switch = nullptr;
 };
 
 // Launcher 3.30: the Mods tab's Highway section (game.h's kHighwayPreview): a gallery of the player's pictures for the

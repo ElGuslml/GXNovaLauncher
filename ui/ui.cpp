@@ -178,6 +178,20 @@ constexpr const char* kIconBodies[int(Icon::kCount)] = {
     /* kFire */
     "<path d='M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 "
     "5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z'/>",
+    /* kSlidersH */
+    "<path d='M21 4h-7'/><path d='M10 4H3'/><path d='M21 12h-9'/><path d='M8 12H3'/><path d='M21 20h-5'/>"
+    "<path d='M12 20H3'/><path d='M14 2v4'/><path d='M8 10v4'/><path d='M16 18v4'/>",
+    /* kImage */
+    "<rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='9' cy='9' r='2'/>"
+    "<path d='M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/>",
+    /* kSparkles */
+    "<path d='M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135"
+    "a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 "
+    "1.437l-1.582 6.135a.5.5 0 0 1-.963 0z'/>",
+    /* kSpeaker */
+    "<path d='M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416"
+    "a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z'/><path d='M16 9a5 5 0 0 1 0 6'/>"
+    "<path d='M19.364 18.364a9 9 0 0 0 0-12.728'/>",
 };
 
 struct Picture {
@@ -1099,22 +1113,22 @@ const char* GlyphText(PadButton button) {
   int i = int(button);
   switch (g_glyph_style) {
     case GlyphStyle::kKeyboard: {
-      static constexpr const char* kKeys[] = {"Enter", "Esc", "F", "R", "Q", "E", "P"};
+      static constexpr const char* kKeys[] = {"Enter", "Esc", "F", "R", "Q", "E", "P", "Z", "C"};
       return kKeys[i];
     }
     case GlyphStyle::kPlayStation: {
-      static constexpr const char* kNames[] = {"", "", "", "", "L1", "R1", ""};
+      static constexpr const char* kNames[] = {"", "", "", "", "L1", "R1", "", "L2", "R2"};
       return button == PadButton::kView ? g_view_label : kNames[i];
     }
     case GlyphStyle::kNintendo: {
       // By position: the bottom button is B on a Switch controller, the right one A.
-      static constexpr const char* kNames[] = {"B", "A", "Y", "X", "L", "R", "â"};
+      static constexpr const char* kNames[] = {"B", "A", "Y", "X", "L", "R", "â", "ZL", "ZR"};
       return kNames[i];
     }
     case GlyphStyle::kXbox:
       break;
   }
-  static constexpr const char* kNames[] = {"A", "B", "X", "Y", "LB", "RB", ""};
+  static constexpr const char* kNames[] = {"A", "B", "X", "Y", "LB", "RB", "", "LT", "RT"};
   return button == PadButton::kView ? g_view_label : kNames[i];
 }
 
@@ -1189,9 +1203,9 @@ void DrawGlyph(PadButton button, ImVec2 pos, float size, bool on_accent) {
 bool ButtonPressed(PadButton button) {
   static constexpr ImGuiKey kPad[] = {ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight, ImGuiKey_GamepadFaceLeft,
                                       ImGuiKey_GamepadFaceUp,   ImGuiKey_GamepadL1,        ImGuiKey_GamepadR1,
-                                      ImGuiKey_GamepadBack};
-  static constexpr ImGuiKey kKeys[] = {ImGuiKey_Enter, ImGuiKey_Escape, ImGuiKey_F, ImGuiKey_R,
-                                       ImGuiKey_Q,     ImGuiKey_E,      ImGuiKey_P};
+                                      ImGuiKey_GamepadBack,     ImGuiKey_GamepadL2,        ImGuiKey_GamepadR2};
+  static constexpr ImGuiKey kKeys[] = {ImGuiKey_Enter, ImGuiKey_Escape, ImGuiKey_F, ImGuiKey_R, ImGuiKey_Q,
+                                       ImGuiKey_E,     ImGuiKey_P,      ImGuiKey_Z, ImGuiKey_C};
   int i = int(button);
   if (ImGui::IsKeyPressed(kPad[i], false)) {
     return true;

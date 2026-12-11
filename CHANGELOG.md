@@ -20,7 +20,20 @@ GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_lau
   Dates with the month's name ("3 de diciembre").
 - The first run's four steps (WoR-Instalar-1 to -4) and "Compiling shaders" in the redesign: the game's name, the steps
   and Support in the first run's bar; Enter (or the footer's A) presses the step's main button. "Review settings" leads
-  to Home until the settings are redrawn.
+  to Settings > Display.
+- Settings in the redesign (WoR-Ajustes-*, page_settings_board.cpp): General (the languages, the start, online play and
+  the launcher's own rows), Display, Graphics, Effects, Audio and Updates at the left, changed with LT and RT (Z and C on
+  the keyboard; `PadButton::kLT`/`kRT`); the rows in the middle, left and right change the chosen one; at the right its
+  panel with its values (a click picks one), the volume's bar, why a row is locked or only tells, what it changes
+  elsewhere, and X resets that row to its default (from the defaults' own rows; "N changes" counts them). The rows are
+  `App::SettingsRowsOf`'s, shared with the older pages; `OptionRow` gains `default_index`, `info`, `slider`,
+  `lock_note`, `affects`, `warn` and `group_note`. A row's panel shows as many of its values as fit under its help. Online play is a group of General. Updates has the design's card
+  (new version, up to date, downloading with Cancel, an error) and the new version's notes in its panel.
+- `game::Choice::off_switch` (game_types.h): the cvar of a switch a row with several values replaced, whose first value
+  is that switch off; an options file with the switch false reads as that value. GH Warriors of Rock's Effects: the
+  depth of field's and the motion blur's strength rows, with 0 % (off), in place of their switches.
+- Settings > General > On-screen buttons: a controller's buttons drawn as Xbox's or PlayStation's whatever it is
+  (`launcher_glyphs`, 0 automatic).
 - **A game that moves to it adds to its `res/launcher.rc`** the fonts IDR_FONT_UI_REGULAR .. IDR_FONT_TITLE and the
   picture, and to its `palette.h` kGlass, kGlassCard, kGlassDark, kVeil and kAvatar (GHWoRRecomp's are the example).
 

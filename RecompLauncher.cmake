@@ -104,6 +104,7 @@ function(recomp_launcher_add target)
       "${dir}/texts.cpp"
       "${dir}/page_home.cpp"
       "${dir}/page_settings.cpp"
+      "${dir}/page_settings_board.cpp"
       "${dir}/page_controls.cpp"
       "${dir}/controllers.cpp"
       "${dir}/page_keyboard.cpp"

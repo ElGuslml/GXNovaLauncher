@@ -17,6 +17,7 @@
 #include "app.h"
 #include "game.h"
 #include "pages.h"
+#include "ui/board.h"
 
 namespace launcher {
 
@@ -531,6 +532,411 @@ void App::UpdatesCategory(const ImRect& rect) {
     OpenInfo(t_.updates_title, t_.release_notes_title, "");
     info_.release_notes = true;
   }
+  if (changed) Changed();
+}
+
+}  // namespace launcher
+
+namespace launcher {
+
+using namespace ui;
+
+void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& panel) {
+  // GXNova's Settings > Updates (Gustavo's 2026-12-11 design, WoR-Ajustes-Actualizaciones): the installed version and
+  // the last check in two cards, a card with the state and its buttons (the new version, up to date, downloading, an
+  // error), the preferences, and the new version's notes in the panel (Y opens them whole).
+  (void)window;
+  Options& o = settings_.o;
+  ImGuiContext& g = *GImGui;
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  bool changed = false;
+  const bool checking = update_check_.valid();
+  const Update::Progress progress = update_.Get();
+  const bool updating = progress.state == Update::State::kDownloading || progress.state == Update::State::kVerifying ||
+                        progress.state == Update::State::kInstalling || progress.state == Update::State::kDone;
+  const bool failed_update = progress.state == Update::State::kFailed;
+  const bool failed_check = updates_ && !updates_->ok && !checking;
+  const Release* newer = NewerRelease();
+  const bool off = update_url_.empty();
+  const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || confirm_.open || info_.open;
+  constexpr Type kSmallCaps{Font::kMono, 12, 0.16f};
+  constexpr ImU32 kPanelText = Hex(0xD8CEC8);
+  std::vector<std::array<ImGuiID, 2>> ids;
+  auto open_notes = [&] {
+    OpenInfo(t_.updates_title, t_.release_notes_title, "");
+    info_.release_notes = true;
+  };
+  auto version_of = [](const std::string& tag) { return tag.empty() || tag[0] == 'v' || tag[0] == 'V' ? tag : "v" + tag; };
+
+  // --- The two cards: the installed version, the last check ("Today, 01:58") ---
+  float y = list.Min.y + Px(26.0f);
+  {
+    const float w = (list.GetWidth() - Px(16.0f)) * 0.5f;
+    std::string last = t_.never;
+    if (o.last_update_check > 0) {
+      last = LastCheckedText();
+      std::time_t then = std::time_t(o.last_update_check);
+      std::time_t now = std::time(nullptr);
+      std::tm a = {}, b = {};
+      if (localtime_s(&a, &then) == 0 && localtime_s(&b, &now) == 0 && a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) {
+        char time_text[16];
+        std::snprintf(time_text, sizeof(time_text), "%02d:%02d", a.tm_hour, a.tm_min);
+        char today[64];
+        std::snprintf(today, sizeof(today), t_.today_at, time_text);
+        last = today;
+      }
+    }
+    const std::string values[] = {"v" + std::string(kVersion), last};
+    const char* labels[] = {t_.installed_version, t_.last_search};
+    for (int c = 0; c < 2; ++c) {
+      const ImRect card(ImVec2(list.Min.x + (w + Px(16.0f)) * float(c), y), ImVec2(list.Min.x + (w + Px(16.0f)) * float(c) + w, y + Px(88.0f)));
+      FillRect(card, Hex(0x100706, 179), 16.0f);
+      StrokeRect(card, Hex(0xFFFFFF, 20), 16.0f);
+      constexpr Type kValue{Font::kUiBold, 24};
+      const float block = LineHeight(kSmallCaps) + Px(6.0f) + LineHeight(kValue);
+      const float top = card.GetCenter().y - block * 0.5f;
+      DrawLabel(kSmallCaps, ImVec2(card.Min.x + Px(24.0f), top), ink::kWarmNote, Upper(labels[c]));
+      DrawLabel(kValue, ImVec2(card.Min.x + Px(24.0f), top + LineHeight(kSmallCaps) + Px(6.0f)), col::kText,
+                Ellipsize(kValue, values[c], card.GetWidth() - Px(48.0f)));
+    }
+    y += Px(88.0f + 16.0f);
+  }
+
+  // --- The state's card ---
+  {
+    enum class Look { kNew, kOk, kBusy, kError, kQuiet };
+    Look look = Look::kQuiet;
+    std::string kicker = Upper(t_.not_checked_kicker);
+    std::string title = t_.updates_title;
+    std::string sub = t_.check_on_start_hint;
+    std::string details;  // an error's whole text (See details)
+    Icon icon = Icon::kRefresh;
+    float fraction = -1.0f;  // a progress bar instead of the buttons
+    char text[512];
+    if (off) {
+      sub = t_.updates_off;
+    } else if (updating) {
+      look = Look::kBusy;
+      icon = Icon::kDownload;
+      const int percent = progress.total ? int(100.0 * double(progress.done) / double(progress.total)) : 100;
+      if (progress.state == Update::State::kDownloading) {
+        std::snprintf(text, sizeof(text), t_.downloading_kicker, percent);
+        kicker = Upper(text);
+      } else {
+        kicker = Upper(progress.state == Update::State::kVerifying ? t_.update_verifying : t_.update_installing);
+      }
+      std::snprintf(text, sizeof(text), t_.downloading_title, newer ? version_of(newer->tag).c_str() : "");
+      title = text;
+      sub = t_.downloading_sub;
+      fraction = progress.state == Update::State::kDownloading && progress.total ? float(percent) / 100.0f : 1.0f;
+    } else if (checking) {
+      look = Look::kBusy;
+      icon = Icon::kNone;
+      kicker = Upper(t_.checking_kicker);
+      title = t_.updates_checking_title;
+      sub = t_.updates_checking_sub;
+    } else if (failed_update) {
+      look = Look::kError;
+      icon = Icon::kAlert;
+      kicker = Upper(t_.error_kicker);
+      title = t_.update_failed_title;
+      switch (progress.problem) {
+        case Update::Problem::kNoChecksum:
+          details = t_.update_no_checksum;
+          break;
+        case Update::Problem::kChecksumMismatch:
+          details = t_.update_checksum_mismatch;
+          break;
+        case Update::Problem::kInUse:
+          std::snprintf(text, sizeof(text), t_.update_in_use, progress.detail.c_str());
+          details = text;
+          break;
+        default:
+          details = progress.error;
+          break;
+      }
+      sub = details;
+    } else if (newer) {
+      look = Look::kNew;
+      icon = Icon::kDownload;
+      kicker = Upper(t_.new_version_kicker);
+      std::snprintf(text, sizeof(text), t_.ready_to_install, version_of(newer->tag).c_str());
+      title = text;
+      sub = t_.install_keeps;
+    } else if (failed_check) {
+      look = Look::kError;
+      icon = Icon::kAlert;
+      kicker = Upper(t_.error_kicker);
+      title = t_.updates_failed_title;
+      if (updates_->rate_limited) {
+        details = t_.check_rate_limited;
+      } else {
+        std::snprintf(text, sizeof(text), t_.check_failed, updates_->error.c_str());
+        details = text;
+      }
+      sub = details;
+    } else if (updates_) {
+      look = Look::kOk;
+      icon = Icon::kCheck;
+      kicker = Upper(t_.up_to_date_kicker);
+      title = t_.latest_title;
+      std::snprintf(text, sizeof(text), t_.latest_sub, ("v" + std::string(kVersion)).c_str());
+      sub = text;
+    }
+    const bool error = look == Look::kError;
+    const ImU32 tone = error ? ink::kRed : col::kAccent;
+    const ImRect card(ImVec2(list.Min.x, y), ImVec2(list.Max.x, y + Px(262.0f)));
+    DrawShadow(card, 22.0f, 14.0f, 40.0f, Fade(tone, error ? 0.12f : 0.15f));
+    FillRect(card, Fade(tone, error ? 0.1f : 0.12f), 22.0f);
+    StrokeRect(card, tone, 22.0f, 2.0f);
+    // The disc, the kicker, the title and its line.
+    constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
+    constexpr Type kTitle{Font::kTitle, 28};
+    constexpr Type kSub{Font::kUiRegular, 18};
+    const float text_x = card.Min.x + Px(34.0f + 72.0f + 24.0f);
+    const float text_w = card.Max.x - Px(34.0f) - text_x;
+    const std::string sub_shown = Ellipsize(kSub, sub, text_w);
+    const float block = LineHeight(kKicker) + Px(6.0f) + LineHeight(kTitle) + Px(6.0f) + LineHeight(kSub);
+    const float content = std::max(Px(72.0f), block) + Px(22.0f) + Px(60.0f);
+    const float top = card.GetCenter().y - content * 0.5f;
+    const float head_cy = top + std::max(Px(72.0f), block) * 0.5f;
+    const ImVec2 disc(card.Min.x + Px(34.0f + 36.0f), head_cy);
+    const ImU32 disc_fill = look == Look::kNew    ? col::kAccent
+                            : look == Look::kOk    ? Fade(ink::kGreen, 0.18f)
+                            : look == Look::kError ? Fade(ink::kRed, 0.18f)
+                                                   : Hex(0xFFFFFF, 26);
+    const ImU32 icon_color = look == Look::kNew ? col::kOnAccent : look == Look::kOk ? ink::kGreen : look == Look::kError ? ink::kRed : col::kText;
+    draw->AddCircleFilled(disc, Px(36.0f), disc_fill, 64);
+    if (icon == Icon::kNone) {
+      const float start = float(ImGui::GetTime()) * 5.0f;
+      draw->PathArcTo(disc, Px(14.0f), start, start + 4.7f, 32);
+      draw->PathStroke(col::kAccent, ImDrawFlags_None, Px(3.0f));
+    } else {
+      DrawIcon(icon, ImVec2(disc.x - Px(16.0f), disc.y - Px(16.0f)), 32.0f, icon_color, 2.2f);
+    }
+    float ty = head_cy - block * 0.5f;
+    DrawLabel(kKicker, ImVec2(text_x, ty), look == Look::kOk ? ink::kGreen : tone, Ellipsize(kKicker, kicker, text_w));
+    ty += LineHeight(kKicker) + Px(6.0f);
+    DrawLabel(kTitle, ImVec2(text_x, ty), col::kText, Ellipsize(kTitle, title, text_w));
+    ty += LineHeight(kTitle) + Px(6.0f);
+    DrawLabel(kSub, ImVec2(text_x, ty), kPanelText, sub_shown);
+    // The buttons (or the progress and Cancel).
+    const float by = top + std::max(Px(72.0f), block) + Px(22.0f);
+    float bx = card.Min.x + Px(34.0f);
+    std::array<ImGuiID, 2> button_ids = {0, 0};
+    PillSpec main = MainPill(PadButton::kA, 60.0f, 20.0f);
+    PillSpec second = SoftPill(PadButton::kY);
+    second.height = 60.0f;
+    second.font = 19.0f;
+    if (fraction >= 0.0f) {
+      PillSpec cancel = SoftPill(PadButton::kB);
+      cancel.height = 60.0f;
+      cancel.font = 19.0f;
+      const bool can_cancel = progress.state == Update::State::kDownloading;
+      const float cw = can_cancel ? PillWidth(cancel, t_.cancel) : 0.0f;
+      const ImRect track(ImVec2(bx, by + Px(24.0f)), ImVec2(card.Max.x - Px(34.0f) - (cw > 0 ? cw + Px(20.0f) : 0.0f), by + Px(36.0f)));
+      FillRect(track, Hex(0xFFFFFF, 36), 6.0f);
+      FillRect(ImRect(track.Min, ImVec2(track.Min.x + track.GetWidth() * std::clamp(fraction, 0.0f, 1.0f), track.Max.y)),
+               col::kAccent, 6.0f);
+      if (can_cancel) {
+        const ItemState state = PillButton("##cancel_update", ImVec2(card.Max.x - Px(34.0f) - cw, by), cancel, t_.cancel);
+        button_ids = {ImGui::GetItemID(), ImGui::GetItemID()};
+        // B cancels here (the app then only puts the focus on this button, not back to Home).
+        if (state.pressed || (!popup && ButtonPressed(PadButton::kB))) update_.Cancel();
+        back_focus_ = button_ids[0];
+      }
+    } else if (!off && !checking) {
+      const char* label = error ? t_.retry : newer ? t_.update_now : t_.check_now;
+      const ItemState state = PillButton("##update_main", ImVec2(bx, by), main, label);
+      button_ids[0] = ImGui::GetItemID();
+      button_ids[1] = button_ids[0];
+      if (state.pressed) {
+        if (failed_update && newer) {
+          update_.Start(*newer, exe_dir_);
+        } else if (newer && !error) {
+          update_.Start(*newer, exe_dir_);
+        } else {
+          CheckForUpdatesNow();
+        }
+      }
+      bx += PillWidth(main, label) + Px(14.0f);
+      const char* second_label = error ? t_.see_details : t_.release_notes_title;
+      if (!(look == Look::kQuiet && !updates_)) {
+        if (PillButton("##update_second", ImVec2(bx, by), second, second_label).pressed) {
+          if (error) {
+            OpenInfo(Upper(t_.error_kicker), title, details);
+          } else {
+            open_notes();
+          }
+        }
+        button_ids[1] = ImGui::GetItemID();
+      }
+      // Y: the release notes, or an error's details.
+      if (!popup && ButtonPressed(PadButton::kY)) {
+        if (error) {
+          OpenInfo(Upper(t_.error_kicker), title, details);
+        } else {
+          open_notes();
+        }
+      }
+    }
+    if (button_ids[0]) {
+      ids.push_back(button_ids);
+      page_focus_ = button_ids[0];
+    }
+    y = card.Max.y;
+  }
+
+  // --- The preferences ---
+  constexpr Type kGroup{Font::kMonoBold, 13, 0.16f};
+  y += Px(24.0f);
+  DrawLabel(kGroup, ImVec2(list.Min.x + Px(20.0f), y), ink::kWarmNote, Upper(t_.preferences));
+  y += LineHeight(kGroup) + Px(8.0f);
+  constexpr Type kLabel{Font::kUiSemiBold, 20};
+  constexpr Type kValue{Font::kUiSemiBold, 18};
+  auto row_frame = [&](const char* id, ItemState& state) {
+    const ImRect r(ImVec2(list.Min.x, y), ImVec2(list.Max.x, y + Px(62.0f)));
+    state = Item(id, r);
+    if (state.focused) {
+      FillRect(r, Fade(col::kAccent, 0.14f), 14.0f);
+      StrokeRect(r, col::kAccent, 14.0f, 2.0f);
+    } else if (state.hovered) {
+      FillRect(r, Hex(0xFFFFFF, 8), 14.0f);
+    }
+    ids.push_back({ImGui::GetItemID(), ImGui::GetItemID()});
+    if (!page_focus_) page_focus_ = ImGui::GetItemID();
+    y = r.Max.y + Px(4.0f);
+    return r;
+  };
+  if (!off) {
+    auto switch_row = [&](const char* id, const char* label, bool& value) {
+      ItemState state;
+      const ImRect r = row_frame(id, state);
+      const float cy = r.GetCenter().y;
+      if (state.pressed) {
+        value = !value;
+        changed = true;
+      }
+      // The switch: on the accent, its knob dark at the right; off on grey, its knob light at the left.
+      const ImRect sw(ImVec2(r.Max.x - Px(20.0f) - Px(52.0f), cy - Px(15.0f)), ImVec2(r.Max.x - Px(20.0f), cy + Px(15.0f)));
+      FillRect(sw, value ? col::kAccent : Hex(0xFFFFFF, 41), kPill);
+      draw->AddCircleFilled(ImVec2(value ? sw.Max.x - Px(15.0f) : sw.Min.x + Px(15.0f), cy), Px(11.0f),
+                            value ? col::kOnAccent : ink::kWarm, 32);
+      const char* shown = value ? t_.on : t_.off;
+      const float vx = sw.Min.x - Px(12.0f) - MeasureText(kValue, shown).x;
+      LabelMid(kValue, vx, cy, ink::kWarm, shown);
+      LabelMid(kLabel, r.Min.x + Px(20.0f), cy, state.focused ? col::kText : Hex(0xE9E1DC),
+               Ellipsize(kLabel, label, vx - Px(24.0f) - r.Min.x - Px(20.0f)));
+    };
+    switch_row("##check_on_start", t_.check_on_start, o.check_updates);
+    switch_row("##beta_updates", t_.beta_updates, o.beta_updates);
+  }
+  {
+    ItemState state;
+    const ImRect r = row_frame("##release_notes", state);
+    const float cy = r.GetCenter().y;
+    constexpr Type kOpen{Font::kUiRegular, 17};
+    const float cx = r.Max.x - Px(20.0f) - Px(16.0f);
+    DrawIcon(Icon::kChevronRight, ImVec2(cx, cy - Px(8.0f)), 16.0f, ink::kWarm, 2.2f);
+    const float vx = cx - Px(10.0f) - MeasureText(kOpen, t_.open_whats_new).x;
+    LabelMid(kOpen, vx, cy, ink::kWarm, t_.open_whats_new);
+    LabelMid(kLabel, r.Min.x + Px(20.0f), cy, state.focused ? col::kText : Hex(0xE9E1DC), t_.release_notes_title);
+    if (state.pressed) open_notes();
+  }
+  ColumnNav(ids);
+
+  // --- The panel: what the new version brings (or the installed one's notes) ---
+  DrawPanel(panel, 24.0f);
+  {
+    const ImRect inner(ImVec2(panel.Min.x + Px(36.0f), panel.Min.y + Px(36.0f)),
+                       ImVec2(panel.Max.x - Px(36.0f), panel.Max.y - Px(30.0f)));
+    const Version running = Version::Parse(kVersion);
+    const Release* shown = newer;
+    if (!shown && updates_ && updates_->ok) shown = updates_->Of(running);
+    constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
+    constexpr Type kTitle{Font::kTitle, 30, -0.01f};
+    constexpr Type kDesc{Font::kUiRegular, 20};
+    constexpr Type kItem{Font::kUiRegular, 18};
+    constexpr Type kTag{Font::kMonoBold, 11, 0.1f};
+    float py = inner.Min.y;
+    // "WHAT'S NEW · v1.2.1": the words in capitals, the version as it is written.
+    std::string kicker = t_.whats_new_kicker;
+    const size_t mark = kicker.find("%s");
+    const std::string version = shown ? version_of(shown->tag) : "v" + std::string(kVersion);
+    kicker = mark == std::string::npos ? Upper(kicker)
+                                       : Upper(kicker.substr(0, mark)) + version + Upper(kicker.substr(mark + 2));
+    DrawLabel(kKicker, ImVec2(inner.Min.x, py), col::kAccent, kicker);
+    py += LineHeight(kKicker) + Px(12.0f);
+    py += DrawParagraph(kTitle, ImVec2(inner.Min.x, py), inner.GetWidth(), 1.2f, col::kText, t_.whats_new_title);
+    py += Px(14.0f);
+    const float foot = inner.Max.y - Px(30.0f) - Px(18.0f);
+    if (!shown) {
+      DrawParagraph(kDesc, ImVec2(inner.Min.x, py), inner.GetWidth(), 1.45f, kPanelText,
+                    off ? t_.updates_off : checking ? t_.checking_updates : t_.release_notes_none);
+    } else {
+      // The notes: their first line as the summary, then each heading a tag in a color of its own and its items.
+      const ImU32 kTags[] = {Hex(0x7BD88F), Hex(0x6AA9F5), Hex(0xF5CF5B), col::kAccent};
+      ImGui::PushClipRect(ImVec2(inner.Min.x - Px(2.0f), py), ImVec2(inner.Max.x + Px(2.0f), foot - Px(8.0f)), true);
+      int section = -1;
+      bool summary = false;
+      std::string_view notes = shown->notes;
+      size_t start = 0;
+      while (start < notes.size() && py < foot) {
+        size_t end = notes.find('\n', start);
+        std::string_view line = Trim(notes.substr(start, (end == std::string_view::npos ? notes.size() : end) - start));
+        start = end == std::string_view::npos ? notes.size() : end + 1;
+        if (line.empty() || line[0] == '>' || (line[0] == '<' && Trim(PlainInline(line)).empty())) continue;
+        if (line[0] == '#') {
+          while (!line.empty() && line[0] == '#') line.remove_prefix(1);
+          ++section;
+          const std::string tag = Upper(PlainInline(Trim(line)));
+          py += Px(section ? 14.0f : 6.0f);
+          const float w = MeasureText(kTag, tag).x + Px(14.0f);
+          const ImRect r(ImVec2(inner.Min.x, py), ImVec2(inner.Min.x + w, py + LineHeight(kTag) + Px(6.0f)));
+          FillRect(r, kTags[section % 4], 6.0f);
+          LabelMid(kTag, r.Min.x + Px(7.0f), r.GetCenter().y, Hex(0x1A0703), tag);
+          py = r.Max.y + Px(10.0f);
+          continue;
+        }
+        if (!summary) {
+          summary = true;
+          py += DrawParagraph(kDesc, ImVec2(inner.Min.x, py), inner.GetWidth(), 1.45f, kPanelText, PlainInline(line));
+          py += Px(14.0f);
+          continue;
+        }
+        size_t marker = ListMarker(line);
+        const bool item = marker != std::string_view::npos;
+        const std::string text = PlainInline(item ? line.substr(marker) : line);
+        const float indent = item ? Px(18.0f) : 0.0f;
+        if (item) draw->AddCircleFilled(ImVec2(inner.Min.x + Px(5.0f), py + Px(18.0f) * 0.7f), Px(3.0f),
+                                        section >= 0 ? kTags[section % 4] : col::kAccent, 12);
+        py += DrawParagraph(kItem, ImVec2(inner.Min.x + indent, py), inner.GetWidth() - indent, 1.4f, Hex(0xE9E1DC), text);
+        py += Px(8.0f);
+      }
+      ImGui::PopClipRect();
+      if (py >= foot - Px(8.0f)) {
+        FillGradient(ImRect(ImVec2(panel.Min.x + Px(1.0f), foot - Px(70.0f)), ImVec2(panel.Max.x - Px(1.0f), foot - Px(8.0f))),
+                     Fade(col::kGlassPanel, 0.0f), col::kGlassPanel, true);
+      }
+    }
+    // "Y See the full notes".
+    FillRect(ImRect(ImVec2(inner.Min.x, foot), ImVec2(inner.Max.x, foot + Snap(Px(1.0f)))), Hex(0xFFFFFF, 20));
+    const float cy = inner.Max.y - Px(15.0f);
+    constexpr Type kFoot{Font::kUiSemiBold, 17};
+    const float key = KeyWidth(PadButton::kY, KeyStyle::kHint, 30.0f);
+    const float w = key + Px(10.0f) + MeasureText(kFoot, t_.full_notes).x;
+    const ImRect hit(ImVec2(inner.Min.x - Px(4.0f), cy - Px(19.0f)), ImVec2(inner.Min.x + w + Px(6.0f), cy + Px(19.0f)));
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    const ItemState state = Item("##full_notes", hit);
+    ImGui::PopItemFlag();
+    if (state.hovered) FillRect(hit, Hex(0xFFFFFF, 10), 10.0f);
+    DrawKey(PadButton::kY, inner.Min.x, cy, KeyStyle::kHint, 30.0f);
+    LabelMid(kFoot, inner.Min.x + key + Px(10.0f), cy, kPanelText, t_.full_notes);
+    if (state.pressed) open_notes();
+    // Y with no button for it in the card (checking, off): the notes too.
+    if (!popup && (off || checking) && ButtonPressed(PadButton::kY)) open_notes();
+  }
+  (void)g;
   if (changed) Changed();
 }
 
