@@ -15,7 +15,7 @@
 
 #include <imgui_internal.h>
 
-#include "app.h"
+#include "guitar_hero.h"
 #include "dlc.h"
 #include "game.h"
 #include "highway.h"
@@ -73,33 +73,33 @@ std::string SizeText(uint64_t bytes, const char* decimal_separator) {
 
 }  // namespace
 
-bool App::ImportTicked(SourceGame game, const char* kind) {
+bool GuitarHero::ImportTicked(SourceGame game, const char* kind) {
   for (const SourceGameInfo& info : SourceGames()) {
     if (info.game == game) return !import_unticked_[std::string(info.id) + "/" + kind];
   }
   return false;
 }
 
-void App::StartImport(SourceGame game, const std::filesystem::path& source) {
+void GuitarHero::StartImport(SourceGame game, const std::filesystem::path& source) {
   ImportWhat what;
   what.characters = ImportTicked(game, "characters");
   what.instruments = HasInstruments(game) && ImportTicked(game, "instruments");
   what.venues = VenueCount(game) && ImportTicked(game, "venues");
   what.highways = HighwayCount(game) && game::kHighwayPreview && game::kHighwayGallery.folder_cvar &&
-                  ImportTicked(game, "highways") && !settings_.o.highway_folder.empty();
-  if (what.highways) what.highway_folder = highway::PathFromUtf8(settings_.o.highway_folder);
+                  ImportTicked(game, "highways") && !own_.highway_folder.empty();
+  if (what.highways) what.highway_folder = highway::PathFromUtf8(own_.highway_folder);
   what.songs = SongCount(game) && ImportTicked(game, "songs");
   if (what.songs) what.songs_folder = DlcFolder(exe_dir_);
   if (!what.characters && !what.instruments && !what.venues && !what.highways && !what.songs) return;
   StartCharacterImport(game, source, what);
 }
 
-void App::ImportCategory(const ImRect& rect) {
+void GuitarHero::ImportCategory(const ImRect& rect) {
   ImGuiContext& g = *GImGui;
   import_focus_kind_ = 0;
   // Play's offer to import is done with once this section has been seen.
-  if (!settings_.o.import_offer_seen) {
-    settings_.o.import_offer_seen = true;
+  if (!own_.import_offer_seen) {
+    own_.import_offer_seen = true;
     Changed();
   }
   if (!character_sources_ && !character_scan_.valid()) ReadCharacterSources();
@@ -153,9 +153,9 @@ void App::ImportCategory(const ImRect& rect) {
   float row_y = origin.y;
   // Inside the list, its first row (the controller's up and down go through the list's rows).
   {
-    const float all_width = ButtonWidth(primary, t_.import_all);
+    const float all_width = ButtonWidth(primary, gt().import_all);
     const bool all_enabled = any_to_import && !importing && import_queue_.empty();
-    if (Button("##import_all", ImVec2(origin.x + width - Px(16.0f) - all_width, row_y), primary, t_.import_all,
+    if (Button("##import_all", ImVec2(origin.x + width - Px(16.0f) - all_width, row_y), primary, gt().import_all,
                all_enabled)) {
       import_all = true;
     }
@@ -202,9 +202,9 @@ void App::ImportCategory(const ImRect& rect) {
       if (imported) place(Control::kDelete, &danger, t_.mod_packs_remove, idle);
       if (found) {
         place(Control::kImport, imported ? &ghost : &primary,
-              imported ? t_.characters_import_again : t_.characters_import, idle && ticked);
+              imported ? gt().characters_import_again : gt().characters_import, idle && ticked);
       }
-      place(Control::kChoose, found || imported ? &ghost : &primary, t_.characters_choose, idle && ticked);
+      place(Control::kChoose, found || imported ? &ghost : &primary, gt().characters_choose, idle && ticked);
     }
     ImGuiID row_first = 0, row_last = 0;
     for (auto it = controls.rbegin(); it != controls.rend(); ++it) {
@@ -248,12 +248,12 @@ void App::ImportCategory(const ImRect& rect) {
     ImU32 sub_color = col::kTextDim;
     char text[512];
     if (this_importing) {
-      std::snprintf(text, sizeof(text), t_.characters_importing, int(character_import_->done),
+      std::snprintf(text, sizeof(text), gt().characters_importing, int(character_import_->done),
                     int(character_import_->total));
       sub = text;
       sub_color = col::kTextMuted;
     } else if (this_queued) {
-      sub = t_.import_queued;
+      sub = gt().import_queued;
       sub_color = col::kTextMuted;
     } else if (!characters_notice_.empty() && characters_notice_game_ == info.game) {
       sub = characters_notice_;
@@ -268,20 +268,20 @@ void App::ImportCategory(const ImRect& rect) {
         std::snprintf(text, sizeof(text), format, int(n));
         sub += (sub.empty() ? "" : " \xC2\xB7 ") + std::string(text);
       };
-      count(t_.import_count_characters, source->looks.size());
-      count(t_.import_count_instruments, source->instruments.size());
-      count(t_.import_count_venues, source->own_venues);
-      count(t_.import_count_highways, source->own_highways);
-      count(t_.import_count_songs, source->songs);
+      count(gt().import_count_characters, source->looks.size());
+      count(gt().import_count_instruments, source->instruments.size());
+      count(gt().import_count_venues, source->own_venues);
+      count(gt().import_count_highways, source->own_highways);
+      count(gt().import_count_songs, source->songs);
       sub += (sub.empty() ? "" : " \xC2\xB7 ") + SizeText(source->bytes, t_.decimal_separator);
       sub_color = col::kTextMuted;
     } else if (!ticked) {
-      sub = t_.import_nothing_ticked;
+      sub = gt().import_nothing_ticked;
     } else if (found) {
-      std::snprintf(text, sizeof(text), t_.characters_found, source->found_name.c_str());
+      std::snprintf(text, sizeof(text), gt().characters_found, source->found_name.c_str());
       sub = text;
     } else {
-      sub = info.game == SourceGame::kGhwtde ? t_.characters_ghwtde_choose : t_.characters_not_found;
+      sub = info.game == SourceGame::kGhwtde ? gt().characters_ghwtde_choose : gt().characters_not_found;
     }
     DrawLabel(kSmall, ImVec2(name_x, ty + LineHeight(kTitle) + Px(2.0f)), sub_color, Ellipsize(kSmall, sub, text_width));
     if (this_importing) {
@@ -297,12 +297,12 @@ void App::ImportCategory(const ImRect& rect) {
     float kx = kinds_row.Min.x;
     ImGuiID kinds_first = 0, kinds_last = 0;
     for (const Kind& kind : KindsOf(info.game)) {
-      const char* name = std::string_view(kind.key) == "characters"    ? t_.import_kind_characters
-                         : std::string_view(kind.key) == "instruments" ? t_.import_kind_instruments
-                         : std::string_view(kind.key) == "venues"      ? t_.import_kind_venues
-                         : std::string_view(kind.key) == "songs"       ? t_.import_kind_songs
-                                                                       : t_.import_kind_highways;
-      const std::string label = kind.ready ? std::string(name) : std::string(name) + " \xC2\xB7 " + t_.import_soon;
+      const char* name = std::string_view(kind.key) == "characters"    ? gt().import_kind_characters
+                         : std::string_view(kind.key) == "instruments" ? gt().import_kind_instruments
+                         : std::string_view(kind.key) == "venues"      ? gt().import_kind_venues
+                         : std::string_view(kind.key) == "songs"       ? gt().import_kind_songs
+                                                                       : gt().import_kind_highways;
+      const std::string label = kind.ready ? std::string(name) : std::string(name) + " \xC2\xB7 " + gt().import_soon;
       const float label_width = MeasureText(kKind, label).x;
       ImRect chip(ImVec2(kx, kinds_row.Min.y + Px(6.0f)),
                   ImVec2(kx + Px(16.0f) + Px(52.0f) + Px(10.0f) + label_width + Px(16.0f), kinds_row.Max.y - Px(6.0f)));
@@ -381,8 +381,8 @@ void App::ImportCategory(const ImRect& rect) {
 
   // Y: what an import is, where it reads from, what each kind is.
   if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ButtonPressed(PadButton::kY)) {
-    OpenInfo(t_.more_info, t_.group_import, t_.import_help,
-             {t_.import_help_kinds, t_.characters_help_sources, t_.characters_note});
+    OpenInfo(t_.more_info, t_.group_import, gt().import_help,
+             {gt().import_help_kinds, gt().characters_help_sources, gt().characters_note});
   }
 }
 

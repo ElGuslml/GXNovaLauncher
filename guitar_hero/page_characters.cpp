@@ -25,7 +25,7 @@
 #include <SDL3/SDL_dialog.h>
 #include <imgui_internal.h>
 
-#include "app.h"
+#include "guitar_hero.h"
 #include "dlc.h"
 #include "game.h"
 #include "highway_import.h"
@@ -97,7 +97,7 @@ struct CharacterGroup {
 
 }  // namespace
 
-void App::ReadCharacterSources() {
+void GuitarHero::ReadCharacterSources() {
   if (character_scan_.valid()) {
     character_rescan_ = true;  // read again after this one
     return;
@@ -105,7 +105,7 @@ void App::ReadCharacterSources() {
   const std::filesystem::path exe_dir = exe_dir_;
   const profiles::Store store = store_;
   const std::filesystem::path ghwtde =
-      settings_.o.ghwtde_folder.empty() ? std::filesystem::path() : std::filesystem::path(Wide(settings_.o.ghwtde_folder));
+      own_.ghwtde_folder.empty() ? std::filesystem::path() : std::filesystem::path(Wide(own_.ghwtde_folder));
   character_scan_ = std::async(std::launch::async, [exe_dir, store, ghwtde] {
     std::vector<CharacterSource> out;
     const std::vector<profiles::GameInfo> games = store.found ? profiles::Games(store) : std::vector<profiles::GameInfo>{};
@@ -191,7 +191,7 @@ void App::ReadCharacterSources() {
   });
 }
 
-void App::BrowseCharacterSource(SourceGame game) {
+void GuitarHero::BrowseCharacterSource(SourceGame game) {
   // As BrowseModPack: the dialog answers on a thread of its own, PollCharacters takes the file on the UI thread. A
   // game folder is chosen by its default.xex; GHWT:DE's custom characters by the folder that holds them.
   static const SDL_DialogFileFilter kFilters[] = {{"Disc image, default.xex", "iso;xiso;xex"}};
@@ -207,7 +207,7 @@ void App::BrowseCharacterSource(SourceGame game) {
           }
           delete result;
         },
-        holder, window_, settings_.o.ghwtde_folder.empty() ? nullptr : settings_.o.ghwtde_folder.c_str(), false);
+        holder, window_, own_.ghwtde_folder.empty() ? nullptr : own_.ghwtde_folder.c_str(), false);
     return;
   }
   SDL_ShowOpenFileDialog(
@@ -222,7 +222,7 @@ void App::BrowseCharacterSource(SourceGame game) {
       holder, window_, kFilters, 1, nullptr, false);
 }
 
-void App::StartCharacterImport(SourceGame game, const std::filesystem::path& source, const ImportWhat& what) {
+void GuitarHero::StartCharacterImport(SourceGame game, const std::filesystem::path& source, const ImportWhat& what) {
   if (character_import_) return;  // one at a time
   const SourceGameInfo& info = InfoOf(game);
   auto job = std::make_unique<CharacterImportJob>();
@@ -231,9 +231,9 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
   job->start = std::chrono::steady_clock::now();
   characters_notice_.clear();
   ImportTexts texts;
-  texts.outfit = t_.characters_outfit;
-  texts.style = t_.characters_style;
-  texts.zombie = t_.characters_zombie;
+  texts.outfit = gt().characters_outfit;
+  texts.style = gt().characters_style;
+  texts.zombie = gt().characters_zombie;
   texts.language = language_;
   const std::filesystem::path wor = GameDataRoot(exe_dir_) / "data" / "pak" / "archive";
   const std::filesystem::path pack = ModsFolder(exe_dir_) / PackFolderName(info.game);
@@ -266,11 +266,11 @@ void App::StartCharacterImport(SourceGame game, const std::filesystem::path& sou
   character_import_ = std::move(job);
 }
 
-void App::RemoveImportedCharacters(SourceGame game) {
+void GuitarHero::RemoveImportedCharacters(SourceGame game) {
   const SourceGameInfo& info = InfoOf(game);
   const std::string folder = PackFolderName(info.game);
   const std::string name = info.name;
-  AskConfirm(Formatted(t_.characters_remove_title, name), t_.characters_remove_text, t_.mod_packs_remove,
+  AskConfirm(Formatted(gt().characters_remove_title, name), gt().characters_remove_text, t_.mod_packs_remove,
              [this, folder, name, game] {
                // Its songs (song_import.h): the folder renamed out of the DLC folder first, then deleted.
                bool removed = false;
@@ -295,15 +295,15 @@ void App::RemoveImportedCharacters(SourceGame game) {
                  }
                }
                if (!removed) return;
-               characters_notice_ = Formatted(t_.characters_removed, name);
+               characters_notice_ = Formatted(gt().characters_removed, name);
                characters_notice_error_ = false;
                characters_notice_game_ = game;
                ReadCharacterSources();
              });
 }
 
-void App::SetLooksOn(const std::vector<std::string>& ids, bool on) {
-  std::vector<std::string>& off = settings_.o.imported_off;
+void GuitarHero::SetLooksOn(const std::vector<std::string>& ids, bool on) {
+  std::vector<std::string>& off = own_.imported_off;
   for (const std::string& id : ids) {
     auto it = std::find(off.begin(), off.end(), id);
     if (on && it != off.end()) off.erase(it);
@@ -313,7 +313,7 @@ void App::SetLooksOn(const std::vector<std::string>& ids, bool on) {
   Changed();
 }
 
-void App::PollCharacters() {
+void GuitarHero::PollCharacters() {
   if (!game::kCharacterImport || !game::kHasModPacks) {
     return;
   }
@@ -330,7 +330,7 @@ void App::PollCharacters() {
       for (wchar_t& c : file) c = wchar_t(towlower(c));
       if (file == L"default.xex") path = path.parent_path();
       if (character_dialog_game_ == SourceGame::kGhwtde) {
-        settings_.o.ghwtde_folder = *chosen;
+        own_.ghwtde_folder = *chosen;
         Changed();
       }
       StartImport(character_dialog_game_, path);
@@ -370,17 +370,17 @@ void App::PollCharacters() {
           std::snprintf(text, sizeof(text), format, n);
           what += (what.empty() ? "" : " \xC2\xB7 ") + std::string(text);
         };
-        count(t_.import_count_characters, r.characters);
-        count(t_.import_count_venues, r.venues);
-        count(t_.import_count_highways, r.highways);
-        count(t_.import_count_songs, r.songs);
-        std::snprintf(text, sizeof(text), t_.import_done, time, what.c_str());
+        count(gt().import_count_characters, r.characters);
+        count(gt().import_count_venues, r.venues);
+        count(gt().import_count_highways, r.highways);
+        count(gt().import_count_songs, r.songs);
+        std::snprintf(text, sizeof(text), gt().import_done, time, what.c_str());
       } else {
-        std::snprintf(text, sizeof(text), t_.characters_done, r.characters, time);
+        std::snprintf(text, sizeof(text), gt().characters_done, r.characters, time);
       }
       characters_notice_ = text;
       if (!r.skipped.empty()) {
-        std::snprintf(text, sizeof(text), t_.characters_skipped, int(r.skipped.size()));
+        std::snprintf(text, sizeof(text), gt().characters_skipped, int(r.skipped.size()));
         characters_notice_ += std::string(" ") + text;
       }
       Log("characters: %s: %d looks, %d venues (%d with their encore's sound), %d highways and %d songs imported in "
@@ -393,15 +393,15 @@ void App::PollCharacters() {
         SuggestCustomLists(r.folders, std::filesystem::path(Wide(character_import_->source)));
       }
     } else if (r.error == "cancelled") {
-      characters_notice_ = t_.characters_cancelled;
+      characters_notice_ = gt().characters_cancelled;
       characters_notice_error_ = false;
       Log("characters: %s: the import cancelled", info.name);
     } else if (r.error == kNotTheGame) {
       const std::filesystem::path chosen(Wide(character_import_->source));
-      characters_notice_ = Formatted(t_.characters_not_game, Utf8(chosen.filename().wstring()));
+      characters_notice_ = Formatted(gt().characters_not_game, Utf8(chosen.filename().wstring()));
       Log("characters: %s: %s does not hold its files", info.name, character_import_->source.c_str());
     } else {
-      characters_notice_ = Formatted(t_.characters_failed, r.error);
+      characters_notice_ = Formatted(gt().characters_failed, r.error);
       Log("characters: %s: not imported after %.1f s: %s", info.name, seconds, r.error.c_str());
     }
     character_import_.reset();
@@ -429,7 +429,7 @@ void App::PollCharacters() {
   }
 }
 
-void App::CharactersCategory(const ImRect& rect) {
+void GuitarHero::CharactersCategory(const ImRect& rect) {
   ImGuiContext& g = *GImGui;
   characters_focus_kind_ = 0;
   if (!character_sources_ && !character_scan_.valid()) ReadCharacterSources();
@@ -446,7 +446,7 @@ void App::CharactersCategory(const ImRect& rect) {
   std::vector<std::array<ImGuiID, 2>> ids;
   ImGuiID first_id = 0;
   const bool importing = character_import_ != nullptr;
-  const std::vector<std::string>& off = settings_.o.imported_off;
+  const std::vector<std::string>& off = own_.imported_off;
   auto look_on = [&](const std::string& id) { return std::find(off.begin(), off.end(), id) == off.end(); };
 
   // What the frame asks for, done after it.
@@ -508,7 +508,7 @@ void App::CharactersCategory(const ImRect& rect) {
     if (info.game == SourceGame::kGhwtde) continue;  // in Custom > Characters (GHWoRRecomp 2026-12-10), counted here
     ++games_shown;
     const std::string game_key = std::string("game:") + info.id;
-    const bool open = has_looks && character_group_open_[game_key];
+    const bool open = has_looks && row_group_open_[game_key];
     ImGui::PushID(info.id);
 
     // The game's row (the DLC page's groups, taller for its state line and its buttons): the chevron, its name and
@@ -555,7 +555,7 @@ void App::CharactersCategory(const ImRect& rect) {
       } else if (fold.hovered) {
         FillRect(header, Fade(col::kFocus, 0.03f), 12.0f);
       }
-      if (fold.pressed) character_group_open_[game_key] = !open;
+      if (fold.pressed) row_group_open_[game_key] = !open;
       if (fold.focused && !importing && ButtonPressed(PadButton::kX)) {
         looks_on = !all_on;
         for (const auto& gr : groups)
@@ -624,7 +624,7 @@ void App::CharactersCategory(const ImRect& rect) {
     ImU32 sub_color = col::kTextDim;
     char text[512];
     if (this_importing) {
-      std::snprintf(text, sizeof(text), t_.characters_importing, int(character_import_->done),
+      std::snprintf(text, sizeof(text), gt().characters_importing, int(character_import_->done),
                     int(character_import_->total));
       sub = text;
       sub_color = col::kTextMuted;
@@ -634,17 +634,17 @@ void App::CharactersCategory(const ImRect& rect) {
     } else if (!source) {
       sub = "\xE2\x80\xA6";
     } else if (imported) {
-      std::snprintf(text, sizeof(text), t_.characters_imported, int(looks_total), int(looks_on_count),
+      std::snprintf(text, sizeof(text), gt().characters_imported, int(looks_total), int(looks_on_count),
                     SizeText(source->bytes, t_.decimal_separator).c_str());
       sub = text;
       if (pack_index != SIZE_MAX && !pack_on) {
-        sub = t_.characters_off_in_packs;
+        sub = gt().characters_off_in_packs;
         sub_color = col::kGlyphY;
       }
     } else if (found) {
-      sub = Formatted(t_.characters_found, source->found_name);
+      sub = Formatted(gt().characters_found, source->found_name);
     } else {
-      sub = t_.characters_not_found;
+      sub = gt().characters_not_found;
     }
     DrawLabel(kSmall, ImVec2(name_x, ty + LineHeight(kTitle) + Px(2.0f)), sub_color, Ellipsize(kSmall, sub, text_width));
     if (this_importing) {
@@ -664,7 +664,7 @@ void App::CharactersCategory(const ImRect& rect) {
                          const char* title, const char* hint) {
       const int count = int(values.size());
       int index = 0;
-      if (auto it = settings_.o.band_looks.find(cvar); it != settings_.o.band_looks.end()) {
+      if (auto it = own_.band_looks.find(cvar); it != own_.band_looks.end()) {
         for (int i = 0; i < count; ++i) {
           if (it->second == values[size_t(i)]) index = i;
         }
@@ -726,22 +726,22 @@ void App::CharactersCategory(const ImRect& rect) {
     if (imported && info.band_cvar && !info.band_looks.empty()) {
       value_row("band", info.band_cvar, info.band_looks,
                 [&](const std::string& v) -> std::string {
-                  return v == "off"      ? t_.characters_band_off
-                         : v == "normal" ? t_.characters_band_normal
-                         : v == "zombie" ? t_.characters_zombie
-                                         : t_.characters_band_young;
+                  return v == "off"      ? gt().characters_band_off
+                         : v == "normal" ? gt().characters_band_normal
+                         : v == "zombie" ? gt().characters_zombie
+                                         : gt().characters_band_young;
                 },
-                true, Icon::kMicrophone, t_.characters_band, t_.characters_band_hint);
+                true, Icon::kMicrophone, gt().characters_band, gt().characters_band_hint);
     }
     if (imported && info.guests_cvar && !info.guests_values.empty()) {
       value_row("guests", info.guests_cvar, info.guests_values,
                 [&](const std::string& v) -> std::string { return v == "on" ? t_.on : t_.off; }, true,
-                Icon::kMicrophone, t_.characters_guests, t_.characters_guests_hint);
+                Icon::kMicrophone, gt().characters_guests, gt().characters_guests_hint);
     }
     if (imported && info.kit_cvar && !info.kit_values.empty()) {
       value_row("kit", info.kit_cvar, info.kit_values,
-                [&](const std::string& v) -> std::string { return Formatted(t_.characters_kit_value, v); }, false,
-                Icon::kDrum, t_.characters_kit, t_.characters_kit_hint);
+                [&](const std::string& v) -> std::string { return Formatted(gt().characters_kit_value, v); }, false,
+                Icon::kDrum, gt().characters_kit, gt().characters_kit_hint);
     }
 
     // Opened: its characters, a row each (56 dp: its chevron, name, how many looks are on and the switch for all of
@@ -750,7 +750,7 @@ void App::CharactersCategory(const ImRect& rect) {
       for (size_t gi = 0; gi < groups.size(); ++gi) {
         const CharacterGroup& group = groups[gi];
         ImGui::PushID(group.key.c_str());
-        const bool group_open = character_group_open_[group.key];
+        const bool group_open = row_group_open_[group.key];
         ImRect row_header(ImVec2(origin.x + indent, row_y), ImVec2(origin.x + width, row_y + Px(56.0f)));
         const bool group_all_on = group.on == group.looks.size();
         const bool group_mixed = group.on > 0 && !group_all_on;
@@ -764,7 +764,7 @@ void App::CharactersCategory(const ImRect& rect) {
           if (fold.hovered) FillRect(row_header, Fade(col::kFocus, 0.03f), 12.0f);
           FillRect(ImRect(ImVec2(row_header.Min.x, row_header.Max.y - Snap(Px(1.0f))), row_header.Max), col::kHairline);
         }
-        if (fold.pressed) character_group_open_[group.key] = !group_open;
+        if (fold.pressed) row_group_open_[group.key] = !group_open;
         ImVec2 toggle(row_header.Max.x - Px(16.0f) - Px(52.0f), row_header.GetCenter().y - Px(15.0f));
         bool group_value = group_all_on;
         const bool by_switch = Toggle("##all", toggle, &group_value, !importing, group_mixed, false);
@@ -825,10 +825,10 @@ void App::CharactersCategory(const ImRect& rect) {
   if (games_shown == 0 && character_sources_) {
     constexpr Type kNone{Font::kRegular, 16};
     const float h = DrawParagraph(kNone, ImVec2(origin.x + Px(16.0f), row_y + Px(16.0f)), width - Px(32.0f), 1.4f,
-                                  col::kTextMuted, t_.characters_none);
+                                  col::kTextMuted, gt().characters_none);
     const ButtonSpec go{ButtonKind::kPrimary, Type{Font::kSemiBold, 15}, 40, 16, 10};
     if (Button("##to_import", ImVec2(origin.x + Px(16.0f), row_y + Px(16.0f) + h + Px(16.0f)), go,
-               t_.characters_to_import)) {
+               gt().characters_to_import)) {
       to_import = true;
     }
     ids.push_back({ImGui::GetItemID(), ImGui::GetItemID()});
@@ -872,16 +872,16 @@ void App::CharactersCategory(const ImRect& rect) {
     if (pack_to_switch_on) SwitchModPack(*pack_to_switch_on, true);
     SetLooksOn(looks_changed, looks_on);
   } else if (band_changed) {
-    settings_.o.band_looks[band_changed->first] = band_changed->second;
+    own_.band_looks[band_changed->first] = band_changed->second;
     Log("characters: %s = %s", band_changed->first.c_str(), band_changed->second.c_str());
     Changed();
   }
 
   // Y: what an import is, where it reads from, the switches, the songs' bands, the player's save.
   if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ButtonPressed(PadButton::kY)) {
-    OpenInfo(t_.more_info, t_.group_characters, t_.characters_help,
-             {t_.characters_help_sources, t_.characters_help_switches, t_.characters_help_band, t_.characters_help_save,
-              t_.characters_note});
+    OpenInfo(t_.more_info, t_.group_characters, gt().characters_help,
+             {gt().characters_help_sources, gt().characters_help_switches, gt().characters_help_band, gt().characters_help_save,
+              gt().characters_note});
   }
 }
 

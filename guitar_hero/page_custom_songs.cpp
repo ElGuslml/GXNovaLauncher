@@ -19,7 +19,7 @@
 #include <SDL3/SDL_gamepad.h>
 #include <imgui_internal.h>
 
-#include "app.h"
+#include "guitar_hero.h"
 #include "game.h"
 #include "launcher_log.h"
 #include "rockband_import.h"
@@ -61,7 +61,7 @@ std::string Grouped(int n) {
 
 }  // namespace
 
-void App::ReadCloneHero() {
+void GuitarHero::ReadCloneHero() {
   songs_library_ = ReadCloneHeroLibrary(CloneHeroFolder(exe_dir_));
   songs_read_ = true;
   songs_dirty_ = true;
@@ -72,9 +72,9 @@ void App::ReadCloneHero() {
   songs_charters_ = int(charters.size());
 }
 
-void App::BrowseCloneHero() {
+void GuitarHero::BrowseCloneHero() {
   auto* holder = new std::shared_ptr<DialogResult>(songs_dialog_);
-  const std::string start = settings_.o.clonehero_folders.empty() ? std::string() : settings_.o.clonehero_folders.back();
+  const std::string start = own_.clonehero_folders.empty() ? std::string() : own_.clonehero_folders.back();
   SDL_ShowOpenFolderDialog(
       [](void* userdata, const char* const* folders, int) {
         auto* result = static_cast<std::shared_ptr<DialogResult>*>(userdata);
@@ -87,8 +87,8 @@ void App::BrowseCloneHero() {
       holder, window_, start.empty() ? nullptr : start.c_str(), false);
 }
 
-void App::StartCloneHero() {
-  if (settings_.o.clonehero_folders.empty()) return;
+void GuitarHero::StartCloneHero() {
+  if (own_.clonehero_folders.empty()) return;
   if (songs_job_) {
     songs_rescan_ = true;  // a folder added meanwhile: read again after this one
     return;
@@ -97,7 +97,7 @@ void App::StartCloneHero() {
   job->start = std::chrono::steady_clock::now();
   std::vector<std::filesystem::path> roots;
   std::string names;
-  for (const std::string& folder : settings_.o.clonehero_folders) {
+  for (const std::string& folder : own_.clonehero_folders) {
     roots.push_back(PathOf(folder));
     names += (names.empty() ? "" : ", ") + folder;
   }
@@ -116,7 +116,7 @@ void App::StartCloneHero() {
   Log("clone hero: reading %s", names.c_str());
 }
 
-void App::PollCloneHero() {
+void GuitarHero::PollCloneHero() {
   if (!game::kCharacterImport || !game::kHasModPacks) return;
   std::optional<std::string> chosen;
   {
@@ -124,7 +124,7 @@ void App::PollCloneHero() {
     chosen.swap(songs_dialog_->path);
   }
   if (chosen) {
-    std::vector<std::string>& folders = settings_.o.clonehero_folders;
+    std::vector<std::string>& folders = own_.clonehero_folders;
     if (std::find(folders.begin(), folders.end(), *chosen) == folders.end()) folders.push_back(*chosen);
     Changed();
     StartCloneHero();
@@ -138,8 +138,8 @@ void App::PollCloneHero() {
     for (const std::string& missing : r.missing) Log("clone hero: %s is not there: its songs stay", missing.c_str());
     if (r.ok) {
       Log("clone hero: %d songs, %d of them new or changed, %d left out, in %.1f s", r.songs, r.converted, r.left_out, seconds);
-      songs_notice_ = r.missing.empty() ? Text(t_.songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str())
-                                        : Text(t_.songs_missing, r.missing.front().c_str());
+      songs_notice_ = r.missing.empty() ? Text(gt().songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str())
+                                        : Text(gt().songs_missing, r.missing.front().c_str());
       songs_notice_error_ = !r.missing.empty();
       ReadCloneHero();
       for (const CloneHeroLeftOut& o : songs_library_.left_out) {
@@ -147,10 +147,10 @@ void App::PollCloneHero() {
             Utf8Of(o.folder).c_str());
       }
     } else if (r.error == "cancelled") {
-      songs_notice_ = t_.songs_cancelled;
+      songs_notice_ = gt().songs_cancelled;
       Log("clone hero: the scan cancelled");
     } else {
-      songs_notice_ = Text(t_.songs_failed, r.error.c_str());
+      songs_notice_ = Text(gt().songs_failed, r.error.c_str());
       songs_notice_error_ = true;
       Log("clone hero: the scan failed after %.1f s: %s", seconds, r.error.c_str());
     }
@@ -169,7 +169,7 @@ void App::PollCloneHero() {
   }
 }
 
-void App::FilterCloneHero() {
+void GuitarHero::FilterCloneHero() {
   songs_dirty_ = false;
   songs_shown_.clear();
   // Every word typed, anywhere in the song's names.
@@ -216,12 +216,12 @@ void App::FilterCloneHero() {
   if (songs_descending_) std::reverse(songs_shown_.begin(), songs_shown_.end());
 }
 
-void App::CustomSongsCategory(const ImRect& rect) {
+void GuitarHero::CustomSongsCategory(const ImRect& rect) {
   ImGuiContext& g = *GImGui;
   preview_shown_ = false;
   if (!songs_read_) ReadCloneHero();
   if (songs_dirty_) FilterCloneHero();
-  const std::vector<std::string>& folders = settings_.o.clonehero_folders;
+  const std::vector<std::string>& folders = own_.clonehero_folders;
   const bool scanning = songs_job_ != nullptr;
   const bool chosen = !folders.empty();
   const std::vector<CloneHeroSong>& songs = songs_library_.songs;
@@ -230,13 +230,13 @@ void App::CustomSongsCategory(const ImRect& rect) {
 
   // Why a song is left out.
   auto reason = [&](const CloneHeroLeftOut& o) -> std::string {
-    if (o.kind == "sng") return t_.songs_reason_sng;
-    if (o.kind == "part") return t_.songs_reason_part;
-    if (o.kind == "audio") return t_.songs_reason_audio;
-    if (o.kind == "format") return o.detail.size() <= 5 ? Text(t_.songs_reason_format, o.detail.c_str()) : std::string(t_.songs_reason_audio_bad);
-    if (o.kind == "encrypted") return t_.songs_reason_encrypted;
-    if (o.kind == "duplicate") return t_.songs_reason_duplicate;
-    return t_.songs_reason_chart;
+    if (o.kind == "sng") return gt().songs_reason_sng;
+    if (o.kind == "part") return gt().songs_reason_part;
+    if (o.kind == "audio") return gt().songs_reason_audio;
+    if (o.kind == "format") return o.detail.size() <= 5 ? Text(gt().songs_reason_format, o.detail.c_str()) : std::string(gt().songs_reason_audio_bad);
+    if (o.kind == "encrypted") return gt().songs_reason_encrypted;
+    if (o.kind == "duplicate") return gt().songs_reason_duplicate;
+    return gt().songs_reason_chart;
   };
 
   // What the frame asks for, done after it.
@@ -266,9 +266,9 @@ void App::CustomSongsCategory(const ImRect& rect) {
   if (scanning) {
     place(3, &ghost, t_.cancel);
   } else {
-    if (any) place(2, &ghost, t_.songs_remove);
-    if (chosen) place(1, &primary, t_.songs_scan);
-    place(0, chosen ? &ghost : &primary, chosen ? t_.custom_change : t_.custom_choose);
+    if (any) place(2, &ghost, gt().songs_remove);
+    if (chosen) place(1, &primary, gt().songs_scan);
+    place(0, chosen ? &ghost : &primary, chosen ? gt().custom_change : gt().custom_choose);
   }
   std::vector<ImGuiID> card_ids;
   ImRect change_rect;
@@ -288,10 +288,10 @@ void App::CustomSongsCategory(const ImRect& rect) {
   }
   const float text_x = card.Min.x + Px(20.0f);
   const float text_width = std::max(Px(60.0f), control_x - Px(10.0f) - text_x);
-  DrawLabel(kLabel, ImVec2(text_x, card.Min.y + Px(13.0f)), col::kLabel, Title(t_.custom_folder));
+  DrawLabel(kLabel, ImVec2(text_x, card.Min.y + Px(13.0f)), col::kLabel, Title(gt().custom_folder));
   const float path_y = card.Min.y + Px(13.0f) + LineHeight(kLabel) + Px(2.0f);
   std::string more = folders.size() > 1 ? Text("  +%d", int(folders.size()) - 1) : std::string();
-  const std::string path = Ellipsize(kPath, chosen ? folders.front() : std::string(t_.custom_no_folder),
+  const std::string path = Ellipsize(kPath, chosen ? folders.front() : std::string(gt().custom_no_folder),
                                      text_width - MeasureText(kPath, more).x);
   DrawLabel(kPath, ImVec2(text_x, path_y), chosen ? col::kText : col::kTextMuted, path);
   if (!more.empty()) DrawLabel(kPath, ImVec2(text_x + MeasureText(kPath, path).x, path_y), col::kAccentLight, more);
@@ -299,15 +299,15 @@ void App::CustomSongsCategory(const ImRect& rect) {
   ImU32 state_color = col::kTextDim;
   if (scanning) {
     const int total = songs_job_->total, done = songs_job_->done;
-    state = total ? Text(t_.songs_converting, done, total) : std::string(t_.songs_searching);
+    state = total ? Text(gt().songs_converting, done, total) : std::string(gt().songs_searching);
     state_color = col::kTextMuted;
   } else if (!songs_notice_.empty()) {
     state = songs_notice_;
     state_color = songs_notice_error_ ? col::kError : col::kSuccess;
   } else if (any) {
-    state = Text(t_.songs_counts, Grouped(int(songs.size())).c_str(), Grouped(songs_charters_).c_str());
+    state = Text(gt().songs_counts, Grouped(int(songs.size())).c_str(), Grouped(songs_charters_).c_str());
   } else {
-    state = chosen ? t_.songs_none : t_.songs_choose_text;
+    state = chosen ? gt().songs_none : gt().songs_choose_text;
   }
   const float state_y = path_y + LineHeight(kPath) + Px(1.0f);
   DrawLabel(kSmall, ImVec2(text_x, state_y), state_color, Ellipsize(kSmall, state, text_width));
@@ -326,8 +326,8 @@ void App::CustomSongsCategory(const ImRect& rect) {
   if (any) {
     constexpr Type kChipText{Font::kSemiBold, 13};
     const float h = Px(38.0f), chip_h = Px(30.0f);
-    const std::string left_label = Text(t_.songs_filter_left_out, int(left_out.size()));
-    const char* labels[5] = {t_.songs_filter_all, t_.songs_filter_guitar, t_.songs_filter_bass, t_.songs_filter_drums,
+    const std::string left_label = Text(gt().songs_filter_left_out, int(left_out.size()));
+    const char* labels[5] = {gt().songs_filter_all, gt().songs_filter_guitar, gt().songs_filter_bass, gt().songs_filter_drums,
                              left_label.c_str()};
     const int filters[5] = {0, 1, 2, 3, 4};
     if (left_out.empty() && songs_filter_ == 4) songs_filter_ = 0, songs_dirty_ = true;
@@ -335,7 +335,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
     float chips = 0.0f;
     for (int i = 0; i < count; ++i) chips += MeasureText(kChipText, labels[i]).x + Px(24.0f) + Px(8.0f);
     const ImRect field(ImVec2(rect.Min.x, y), ImVec2(std::max(rect.Min.x + Px(160.0f), rect.Max.x - chips - Px(8.0f)), y + h));
-    if (TextField("##songs_search", field, &songs_search_, 60, t_.songs_search_hint)) {
+    if (TextField("##songs_search", field, &songs_search_, 60, gt().songs_search_hint)) {
       songs_dirty_ = true;
       songs_index_ = 0;
       songs_scroll_top_ = true;
@@ -386,7 +386,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
       const float w = std::min(area.GetWidth() - Px(80.0f), Px(560.0f));
       const ImVec2 center((area.Min.x + area.Max.x) * 0.5f, area.Min.y + area.GetHeight() * 0.32f);
       DrawIcon(Icon::kGuitar, ImVec2(center.x - Px(24.0f), center.y - Px(60.0f)), 48.0f, col::kTextDim, 1.5f);
-      DrawParagraph(kLine, ImVec2(center.x - w * 0.5f, center.y + Px(8.0f)), w, 1.5f, col::kTextMuted, t_.songs_empty, true, 0.5f);
+      DrawParagraph(kLine, ImVec2(center.x - w * 0.5f, center.y + Px(8.0f)), w, 1.5f, col::kTextMuted, gt().songs_empty, true, 0.5f);
     }
   } else {
     // The columns: title, artist, year, charter, length, parts, level (a song left out: title, artist, why).
@@ -399,15 +399,15 @@ void App::CustomSongsCategory(const ImRect& rect) {
     const float width = table.GetWidth();
     const float pad = Px(10.0f);
     if (left_list) {
-      columns = {{t_.songs_col_title, 0.0f, width * 0.32f, -1}, {t_.songs_col_artist, 0.0f, width * 0.24f, -1},
-                 {t_.songs_col_reason, 0.0f, width * 0.44f, -1}};
+      columns = {{gt().songs_col_title, 0.0f, width * 0.32f, -1}, {gt().songs_col_artist, 0.0f, width * 0.24f, -1},
+                 {gt().songs_col_reason, 0.0f, width * 0.44f, -1}};
     } else {
       const float year = Px(52.0f), length = Px(64.0f), parts = Px(74.0f), level = Px(84.0f);
       const float free = std::max(Px(240.0f), width - year - length - parts - level);
-      columns = {{t_.songs_col_title, 0.0f, free * 0.42f, 0}, {t_.songs_col_artist, 0.0f, free * 0.33f, 1},
-                 {t_.songs_col_year, 0.0f, year, 2},          {t_.songs_col_charter, 0.0f, free * 0.25f, 3},
-                 {t_.songs_col_length, 0.0f, length, 4},      {t_.songs_col_parts, 0.0f, parts, -1},
-                 {t_.songs_col_level, 0.0f, level, 5}};
+      columns = {{gt().songs_col_title, 0.0f, free * 0.42f, 0}, {gt().songs_col_artist, 0.0f, free * 0.33f, 1},
+                 {gt().songs_col_year, 0.0f, year, 2},          {gt().songs_col_charter, 0.0f, free * 0.25f, 3},
+                 {gt().songs_col_length, 0.0f, length, 4},      {gt().songs_col_parts, 0.0f, parts, -1},
+                 {gt().songs_col_level, 0.0f, level, 5}};
     }
     float at = table.Min.x;
     for (Column& c : columns) c.x = at, at += c.width;
@@ -496,7 +496,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
       DrawLabel(kCell, ImVec2(columns[4].x, row.Min.y), col::kTextMuted, Length(s.duration), h);
       // The parts the chart has: G B D, lit.
       constexpr Type kLetter{Font::kBold, 10};
-      const char* letters[3] = {t_.songs_letter_guitar, t_.songs_letter_bass, t_.songs_letter_drums};
+      const char* letters[3] = {gt().songs_letter_guitar, gt().songs_letter_bass, gt().songs_letter_drums};
       for (int p = 0; p < 3; ++p) {
         const ImVec2 corner(columns[5].x + Px(20.0f) * float(p), row.GetCenter().y - Px(8.0f));
         const ImRect box(corner, ImVec2(corner.x + Px(17.0f), corner.y + Px(16.0f)));
@@ -526,7 +526,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
     }
     EndScroll();
     if (!rows) {
-      const std::string none = t_.songs_no_match;
+      const std::string none = gt().songs_no_match;
       DrawLabel(kCell, ImVec2(table.GetCenter().x - MeasureText(kCell, none).x * 0.5f, head.Max.y + Px(40.0f)), col::kTextDim, none);
     }
 
@@ -559,7 +559,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
         if (!album.empty()) facts.push_back({album, col::kTextMuted});
         // A Rock Band song's charter is its game.
         if (!s.charter.empty()) {
-          facts.push_back({s.package.empty() ? Text(t_.songs_charter, s.charter.c_str()) : s.charter, col::kTextMuted});
+          facts.push_back({s.package.empty() ? Text(gt().songs_charter, s.charter.c_str()) : s.charter, col::kTextMuted});
         }
         std::string last = Length(s.duration);
         if (!s.genre.empty()) last += " \xC2\xB7 " + s.genre;
@@ -617,9 +617,9 @@ void App::CustomSongsCategory(const ImRect& rect) {
     const float note_x = foot.Min.x + Px(28.0f);
     const float note_width = foot.Max.x - note_x;
     const float note_y =
-        foot.GetCenter().y - DrawParagraph(kSmall, ImVec2(0, 0), note_width, 1.4f, 0, t_.songs_note, false) * 0.5f;
+        foot.GetCenter().y - DrawParagraph(kSmall, ImVec2(0, 0), note_width, 1.4f, 0, gt().songs_note, false) * 0.5f;
     DrawIcon(Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f), 18.0f, col::kTextDim, 1.9f);
-    DrawParagraph(kSmall, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, t_.songs_note);
+    DrawParagraph(kSmall, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, gt().songs_note);
   }
 
   // The controller: up and down between the card's buttons, the search's line and the rows; left from the first of a
@@ -661,9 +661,9 @@ void App::CustomSongsCategory(const ImRect& rect) {
   if (cancel && songs_job_) {
     songs_job_->cancel = true;
   } else if (remove) {
-    AskConfirm(t_.songs_remove_title, t_.songs_remove_text, t_.songs_remove, [this] {
+    AskConfirm(gt().songs_remove_title, gt().songs_remove_text, gt().songs_remove, [this] {
       RemoveCloneHero(CloneHeroFolder(exe_dir_));
-      settings_.o.clonehero_folders.clear();
+      own_.clonehero_folders.clear();
       songs_notice_.clear();
       songs_filter_ = 0;
       Changed();
@@ -679,10 +679,10 @@ void App::CustomSongsCategory(const ImRect& rect) {
     CustomMenu m;
     m.open = true;
     m.anchor = change_rect;
-    m.labels.push_back(t_.songs_folder_add);
+    m.labels.push_back(gt().songs_folder_add);
     m.icons.push_back(Icon::kPlus);
     for (const std::string& folder : folders) {
-      m.labels.push_back(Text(t_.songs_folder_remove, folder.c_str()));
+      m.labels.push_back(Text(gt().songs_folder_remove, folder.c_str()));
       m.icons.push_back(Icon::kClose);
     }
     m.pick = [this](int i) {
@@ -690,7 +690,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
         BrowseCloneHero();
         return;
       }
-      std::vector<std::string>& all = settings_.o.clonehero_folders;
+      std::vector<std::string>& all = own_.clonehero_folders;
       if (size_t(i) > all.size()) return;
       Log("clone hero: %s no longer read", all[size_t(i) - 1].c_str());
       all.erase(all.begin() + (i - 1));
@@ -708,8 +708,8 @@ void App::CustomSongsCategory(const ImRect& rect) {
 
   // Y: what the section does.
   if (!popup && ButtonPressed(PadButton::kY)) {
-    OpenInfo(t_.more_info, t_.group_custom_songs, t_.songs_help,
-             {t_.songs_help_folder, t_.songs_help_game, t_.songs_help_scores, t_.songs_help_soon});
+    OpenInfo(t_.more_info, t_.group_custom_songs, gt().songs_help,
+             {gt().songs_help_folder, gt().songs_help_game, gt().songs_help_scores, gt().songs_help_soon});
   }
 }
 

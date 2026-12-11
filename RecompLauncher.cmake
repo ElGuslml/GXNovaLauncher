@@ -8,7 +8,8 @@
 #       SDK_DIR <dir>                   the ReXGlue SDK tree: SDL3, Dear ImGui, toml++ and stb (its targets imgui and
 #                                       SDL3::SDL3 must exist)
 #       [INCLUDE_DIRS <dir>...]         more include directories (the game's src/ for project.h, res/ for version.h)
-#       [DEFAULT_GAME_ROOT <dir>])      a development build's game files: the launcher then skips the first run
+#       [DEFAULT_GAME_ROOT <dir>]       a development build's game files: the launcher then skips the first run
+#       [MODULES <module>...])          what the launcher has beyond the common pages (module.h): guitar_hero, or none
 #
 #   recomp_launcher_add_profiles(<game target> SDK_DIR <dir>)
 #       the game executable reads which profile it runs with (profile_store.h's ForGame): the store's code compiled
@@ -32,14 +33,56 @@ function(recomp_launcher_audio)
   target_include_directories(recomp_launcher_opus PUBLIC "${dir}/thirdparty/opus/include")
   target_include_directories(recomp_launcher_opus PRIVATE "${dir}/thirdparty/opus/celt" "${dir}/thirdparty/opus/silk")
   target_compile_options(recomp_launcher_opus PRIVATE -w)
-  add_library(recomp_launcher_audio STATIC "${dir}/audio_file.cpp" "${dir}/vorbis.cpp")
+  add_library(recomp_launcher_audio STATIC "${dir}/guitar_hero/audio_file.cpp"
+      "${dir}/guitar_hero/vorbis.cpp")
   target_compile_definitions(recomp_launcher_audio PRIVATE UNICODE _UNICODE NOMINMAX)
-  target_include_directories(recomp_launcher_audio PUBLIC "${dir}")
+  target_include_directories(recomp_launcher_audio PUBLIC "${dir}/guitar_hero" PRIVATE "${dir}")
   target_link_libraries(recomp_launcher_audio PRIVATE recomp_launcher_opus)
 endfunction()
 
+# The Guitar Hero module (guitar_hero/): the note highway's preview and pictures, the imports from other Guitar Hero
+# games, the Custom tab.
+function(recomp_launcher_add_guitar_hero target)
+  set(dir "${RECOMP_LAUNCHER_DIR}")
+  set(module "${dir}/guitar_hero")
+  target_sources(${target} PRIVATE
+      "${module}/guitar_hero.cpp"
+      "${module}/gh_options.cpp"
+      "${module}/gh_texts.cpp"
+      "${module}/page_highway.cpp"
+      "${module}/highway.cpp"
+      "${module}/page_characters.cpp"
+      "${module}/page_custom.cpp"
+      "${module}/page_custom_songs.cpp"
+      "${module}/clonehero_import.cpp"
+      "${module}/rockband_import.cpp"
+      "${module}/sng_file.cpp"
+      "${module}/character_preview.cpp"
+      "${module}/page_import.cpp"
+      "${module}/character_import.cpp"
+      "${module}/gh_formats.cpp"
+      "${module}/gh_models.cpp"
+      "${module}/hair_cloth.cpp"
+      "${module}/highway_import.cpp"
+      "${module}/gh_qb_files.cpp"
+      "${module}/lip_sync.cpp"
+      "${module}/song_import.cpp"
+      "${module}/stage_show.cpp"
+      "${module}/venue_import.cpp"
+      "${module}/venue_wt_anims.cpp"
+      "${module}/venue_wt_models.cpp"
+      "${module}/wtde_skin.cpp"
+      "${module}/xenos_tex.cpp"
+      "${module}/qb_script.cpp"
+      "${dir}/thirdparty/meshoptimizer/simplifier.cpp"
+      "${dir}/thirdparty/meshoptimizer/allocator.cpp")
+  target_include_directories(${target} PRIVATE "${module}" "${dir}/thirdparty/meshoptimizer")
+  recomp_launcher_audio()
+  target_link_libraries(${target} PRIVATE recomp_launcher_audio)
+endfunction()
+
 function(recomp_launcher_add target)
-  cmake_parse_arguments(ARG "" "OUTPUT_NAME;GAME_DIR;RC;SDK_DIR;DEFAULT_GAME_ROOT" "INCLUDE_DIRS" ${ARGN})
+  cmake_parse_arguments(ARG "" "OUTPUT_NAME;GAME_DIR;RC;SDK_DIR;DEFAULT_GAME_ROOT" "INCLUDE_DIRS;MODULES" ${ARGN})
   foreach(required OUTPUT_NAME GAME_DIR RC SDK_DIR)
     if(NOT ARG_${required})
       message(FATAL_ERROR "recomp_launcher_add(${target}): ${required} is missing")
@@ -61,8 +104,6 @@ function(recomp_launcher_add target)
       "${dir}/page_keyboard.cpp"
       "${dir}/page_microphone.cpp"
       "${dir}/page_updates.cpp"
-      "${dir}/page_highway.cpp"
-      "${dir}/highway.cpp"
       "${dir}/page_achievements.cpp"
       "${dir}/page_install.cpp"
       "${dir}/page_dlc.cpp"
@@ -70,31 +111,6 @@ function(recomp_launcher_add target)
       "${dir}/dlc.cpp"
       "${dir}/page_mod_packs.cpp"
       "${dir}/mod_packs.cpp"
-      "${dir}/page_characters.cpp"
-      "${dir}/page_custom.cpp"
-      "${dir}/page_custom_songs.cpp"
-      "${dir}/clonehero_import.cpp"
-      "${dir}/rockband_import.cpp"
-      "${dir}/sng_file.cpp"
-      "${dir}/character_preview.cpp"
-      "${dir}/page_import.cpp"
-      "${dir}/character_import.cpp"
-      "${dir}/gh_formats.cpp"
-      "${dir}/gh_models.cpp"
-      "${dir}/hair_cloth.cpp"
-      "${dir}/highway_import.cpp"
-      "${dir}/gh_qb_files.cpp"
-      "${dir}/lip_sync.cpp"
-      "${dir}/song_import.cpp"
-      "${dir}/stage_show.cpp"
-      "${dir}/venue_import.cpp"
-      "${dir}/venue_wt_anims.cpp"
-      "${dir}/venue_wt_models.cpp"
-      "${dir}/wtde_skin.cpp"
-      "${dir}/xenos_tex.cpp"
-      "${dir}/thirdparty/meshoptimizer/simplifier.cpp"
-      "${dir}/thirdparty/meshoptimizer/allocator.cpp"
-      "${dir}/qb_script.cpp"
       "${dir}/page_pipelines.cpp"
       "${dir}/pipelines.cpp"
       "${dir}/iso.cpp"
@@ -118,13 +134,21 @@ function(recomp_launcher_add target)
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp"
       "${ARG_RC}")
   set_target_properties(${target} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
+  # The module (module.h): one at most, its files in a folder of its own.
+  if(NOT ARG_MODULES)
+    target_sources(${target} PRIVATE "${dir}/module_none.cpp")
+  elseif(ARG_MODULES STREQUAL "guitar_hero")
+    recomp_launcher_add_guitar_hero(${target})
+  else()
+    message(FATAL_ERROR "recomp_launcher_add(${target}): MODULES ${ARG_MODULES}: no such module (guitar_hero)")
+  endif()
   target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX IMGUI_DEFINE_MATH_OPERATORS)
   if(ARG_DEFAULT_GAME_ROOT)
     target_compile_definitions(${target} PRIVATE LAUNCHER_DEFAULT_GAME_ROOT="${ARG_DEFAULT_GAME_ROOT}")
   endif()
   # The game's folder first: its game.h and palette.h are what the common code includes.
   target_include_directories(${target} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS} "${dir}/thirdparty/nanosvg"
-      "${dir}/thirdparty/stb" "${dir}/thirdparty/meshoptimizer" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
+      "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
       "${ARG_SDK_DIR}/thirdparty/inja/third_party/include" "${ARG_SDK_DIR}/thirdparty/stb")
   # Dear ImGui: the SDK's imgui target where it has one (before 0.13); SDK 0.13 builds it into its rexbase library for
   # the game, so the launcher compiles its sources itself, with ImGui's default configuration.
@@ -136,8 +160,6 @@ function(recomp_launcher_add target)
         "${ARG_SDK_DIR}/thirdparty/imgui/imgui_widgets.cpp")
     target_include_directories(${target} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui")
   endif()
-  recomp_launcher_audio()
-  target_link_libraries(${target} PRIVATE recomp_launcher_audio)
   # SDL3: static before SDK 0.13, its DLL with 0.13 (SDL3.dll, beside the game's executable already).
   target_link_libraries(${target} PRIVATE SDL3::SDL3 d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
       bcrypt shell32 secur32 iphlpapi ws2_32 normaliz)

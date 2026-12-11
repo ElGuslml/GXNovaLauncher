@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace launcher {
@@ -571,7 +572,6 @@ struct Texts {
   const char* not_installed;
   const char* game_stats_line;  // %d / %d achievements, %d / %d G; then the showcase
   const char* showcase_count;  // %d of 3
-  const char* preview_kicker;  // upper case when drawn
   const char* your_name;  // the preview without a name; upper case when drawn
   const char* new_profile_sub;
   const char* motto_label;
@@ -787,8 +787,6 @@ struct Texts {
   const char* mods_intro_tools;
   const char* mods_note;
   const char* settings_intro_updates;
-  // The Highway section's groups and rows.
-  const char* group_highway_background;
   const char* group_highway_shape;
   const char* group_highway_look;
   // Launcher 3.37: the Highway section's "Note effects" group and the Stage section's "Venues in Quickplay" one
@@ -798,59 +796,7 @@ struct Texts {
   // Launcher 3.38: the Mods tab's Gameplay section (game::ToggleGroup::kModsGameplay): its name and intro.
   const char* group_gameplay;
   const char* mods_intro_gameplay;
-  const char* highway_folder;
-  const char* highway_folder_sub;
-  const char* highway_folder_help;
-  const char* highway_image;
-  const char* highway_image_sub;
-  const char* highway_image_sub_empty;
-  const char* highway_image_help;
-  const char* highway_original;
-  const char* highway_random;
-  const char* highway_random_from;
-  const char* highway_random_from_sub;
-  const char* highway_random_from_help;
-  const char* highway_all;
-  const char* highway_favorites;
-  const char* highway_dim;
-  const char* highway_dim_sub;
-  const char* highway_dim_help;
-  const char* highway_dim_auto;
-  // The preview and the gallery.
-  const char* preview_title;
-  const char* preview_badge;
-  const char* preview_note;
-  const char* preview_no_game;
-  const char* gallery_title;
-  const char* gallery_count_all;
-  const char* gallery_count_favorites;
-  const char* gallery_recent;
-  const char* gallery_by_name;
-  const char* gallery_position;
-  const char* gallery_favorite;
-  const char* gallery_random_all;
-  const char* gallery_random_favorites;
-  const char* gallery_original;
-  const char* gallery_no_favorites_title;
-  const char* gallery_no_favorites;
   const char* see_all;
-  const char* gallery_no_recent_title;
-  const char* gallery_no_recent;
-  const char* gallery_empty_title;
-  const char* gallery_empty;
-  const char* gallery_open_folder;
-  const char* gallery_unreadable;
-  const char* gallery_no_preview;
-  const char* gallery_dim;
-  const char* gallery_dim_as_all;
-  const char* hint_use;
-  const char* hint_favorite;
-  const char* hint_dim;
-  const char* hint_choose_image;
-  const char* hint_choose_folder;
-  // Launcher 3.30.1: the Folder row's list.
-  const char* highway_folder_open;
-  const char* highway_folder_change;
   // Settings > Updates and Play's update button.
   const char* updates_last_check;
   const char* update_available_title;
@@ -934,223 +880,20 @@ struct Texts {
   const char* mod_packs_broken_large;   // %s: the patch's file
   const char* mod_packs_broken_folder;
   const char* mod_packs_unavailable;
-  // Launcher next: the Mods tab's Characters section (game::kCharacterImport, character_import.h): its name and intro, a
-  // source game's card (its state, its buttons, what an import did), a character's and a look's lines, the delete
-  // question, the hints, the note at the foot and the help (Y).
+  // The names and intros of the module's sections (the rest of their texts: guitar_hero/gh_texts.h).
   const char* group_characters;
   const char* mods_intro_characters;
-  const char* characters_found;      // %s: the recomp's name
-  const char* characters_not_found;
-  // GHWT:DE's custom characters' row before a folder is chosen (Mods > Import).
-  const char* characters_ghwtde_choose;
-  const char* characters_imported;   // %d looks, %d on, %s: the pack's size
-  const char* characters_importing;  // %d done, %d in all
-  const char* characters_import;
-  const char* characters_import_again;
-  const char* characters_choose;
-  const char* characters_done;       // %d looks, %s: the seconds
-  const char* characters_failed;     // %s: why (in English, or the system's message)
-  const char* characters_not_game;   // %s: the file or folder chosen
-  const char* characters_cancelled;
-  const char* characters_skipped;    // %d looks not converted
-  const char* characters_remove_title;  // %s: the game
-  const char* characters_remove_text;
-  const char* characters_removed;       // %s: the game
   const char* characters_group_on;      // %d on, %d in all
-  const char* characters_looks_count;   // %d looks on (in packs that are on), %d at most (kCharacterImportMaxLooks)
-  const char* characters_looks_over;    // %d at most, %d left out by the game
-  const char* characters_outfit;        // a look's name: "Outfit 1 · Style 2"
-  const char* characters_style;
-  const char* characters_zombie;        // GH Metallica's zombie looks
-  const char* characters_hint_open;
-  const char* characters_hint_open_game;  // a game's row: its characters shown
-  const char* characters_hint_all;
-  const char* characters_off_in_packs;
-  const char* characters_note;
-  const char* characters_help;
-  const char* characters_help_sources;
-  const char* characters_help_switches;
-  const char* characters_help_save;
-  // Launcher next: a game's band in its songs (SourceGameInfo::band_cvar; GH Van Halen's), the row under the game's:
-  // its name and line, its values (off: the players' own characters; the band's normal or young looks; GH Metallica's
-  // zombie looks are characters_zombie), and its paragraph of the help (Y).
-  const char* characters_band;
-  const char* characters_band_hint;
-  const char* characters_band_off;
-  const char* characters_band_normal;
-  const char* characters_band_young;
-  // Launcher next (GHWoRRecomp's local_docs/122): a drummer's kit outside its game's venues (SourceGameInfo::
-  // kit_cvar; GH Van Halen's Alex), the row under the band's: its name and line, and a value (%s: 1-5).
-  const char* characters_kit;
-  const char* characters_kit_hint;
-  const char* characters_kit_value;
-  // Launcher next (GHWoRRecomp's local_docs/122): a game's guest artists in their songs (SourceGameInfo::guests_cvar),
-  // a row under the game's: its name and line (its values are off / on).
-  const char* characters_guests;
-  const char* characters_guests_hint;
-  const char* characters_help_band;
-  // Launcher next (GHWoRRecomp 2026-12-02, Gustavo's plan): the Mods tab's Import section (game::kCharacterImport): its
-  // name and intro, the kinds a source game offers (its ticks), "coming soon", Import all ticked, a game waiting for
-  // its turn, nothing ticked, what a game's pack holds, and the help (Y); its note at the foot is characters_note.
   const char* group_import;
   const char* mods_intro_import;
-  const char* import_kind_characters;
-  const char* import_kind_instruments;
-  const char* import_kind_venues;
-  const char* import_kind_highways;
-  const char* import_kind_songs;
-  const char* import_soon;
-  const char* import_all;
-  const char* import_queued;
-  const char* import_nothing_ticked;
-  const char* import_count_characters;   // %d characters
-  const char* import_count_instruments;  // %d instruments
-  const char* import_count_venues;       // %d venues
-  const char* import_count_highways;     // %d highways (their pictures in the gallery's folder)
-  const char* import_count_songs;        // %d songs (song_import.h)
-  const char* import_done;               // %s: the seconds, %s: what ("21 characters · 13 venues")
-  const char* import_help;
-  const char* import_help_kinds;
-  // The Characters section with nothing imported, and its button to the Import section.
-  const char* characters_none;
-  const char* characters_to_import;
-  // The Mods tab's Instruments section: its name and intro, a row's line (a guitar or a bass), its help (Y).
   const char* group_instruments;
   const char* mods_intro_instruments;
-  const char* instruments_guitar;
-  const char* instruments_bass;
-  const char* instruments_help;
-  // Mods > Stage: the imported venues, a group per game ("Venues of %s"), a venue's line and its help (Y).
-  const char* venues_imported_group;  // %s: the game
-  const char* venues_imported_title;  // the group of the games' venues in Mods > Stage
-  // The footer's hints on a game's row that folds (Mods > Stage's venues, Mods > Instruments): A shows its items, X
-  // sets all of them.
-  const char* venues_hint_open;
-  const char* venues_hint_all;
-  const char* instruments_hint_open;
-  const char* instruments_hint_all;
-  const char* venues_imported_hint;
-  const char* venues_imported_help;
-  // Mods > Stage: a game's imported venues' brightness, the first row under the game (its line and its help, Y).
-  const char* venues_brightness;
-  const char* venues_brightness_sub;
-  const char* venues_brightness_help;
-  // Play: the offer to import from another Guitar Hero recomp found on the PC (one game: its name; several).
-  const char* play_import_one;   // %s: the game
-  const char* play_import_many;
   // The Custom tab (GHWoRRecomp 2026-12-10: the community's content; "Custom" in every language).
   const char* nav_custom;
   const char* group_custom_characters;
   const char* group_custom_songs;
   const char* custom_intro_characters;
   const char* custom_intro_songs;
-  // Custom > Songs (Clone Hero's): the card, the search and the filters, the columns, why a song is left out, the help.
-  const char* songs_hint_folder;
-  const char* songs_scan;
-  const char* songs_folder_add;
-  const char* songs_folder_remove;
-  const char* songs_choose_text;
-  const char* songs_empty;
-  const char* songs_none;
-  const char* songs_searching;
-  const char* songs_converting;
-  const char* songs_counts;
-  const char* songs_done;
-  const char* songs_missing;
-  const char* songs_failed;
-  const char* songs_cancelled;
-  const char* songs_search_hint;
-  const char* songs_no_match;
-  const char* songs_filter_all;
-  const char* songs_filter_guitar;
-  const char* songs_filter_bass;
-  const char* songs_filter_drums;
-  const char* songs_filter_left_out;
-  const char* songs_col_title;
-  const char* songs_col_artist;
-  const char* songs_col_year;
-  const char* songs_col_charter;
-  const char* songs_col_length;
-  const char* songs_col_parts;
-  const char* songs_col_level;
-  const char* songs_col_reason;
-  const char* songs_letter_guitar;
-  const char* songs_letter_bass;
-  const char* songs_letter_drums;
-  const char* songs_charter;
-  const char* songs_reason_sng;
-  const char* songs_reason_chart;
-  const char* songs_reason_part;
-  const char* songs_reason_audio;
-  const char* songs_reason_audio_bad;
-  const char* songs_reason_format;
-  const char* songs_reason_duplicate;
-  const char* songs_reason_encrypted;
-  const char* songs_remove;
-  const char* songs_remove_title;
-  const char* songs_remove_text;
-  const char* songs_note;
-  const char* songs_help;
-  const char* songs_help_folder;
-  const char* songs_help_game;
-  const char* songs_help_scores;
-  const char* songs_help_soon;
-  // Custom > Characters: the folder's card.
-  const char* custom_folder;
-  const char* custom_no_folder;
-  const char* custom_choose;
-  const char* custom_change;
-  const char* custom_import;
-  const char* custom_import_again;
-  // %d: the folder's characters, %d: of them in the game.
-  const char* custom_counts;
-  const char* custom_none;
-  // A character's state in the list.
-  const char* custom_state_in_game;
-  const char* custom_state_new;
-  // The preview: while it reads, a character not imported, one it could not show (%s: why), the hint.
-  const char* custom_preview_loading;
-  const char* custom_preview_new;
-  const char* custom_preview_failed;
-  const char* custom_preview_drag;
-  // A mod the last import left out (or whose character.ini the import cannot read): its state, then why (its step).
-  const char* custom_state_incompatible;
-  const char* custom_reason_ini;
-  const char* custom_reason_skin;
-  const char* custom_reason_skeleton;
-  const char* custom_reason_textures;
-  const char* custom_reason_size;
-  const char* custom_reason_other;
-  // The preview of a mod left out: %s the reason above, then the import's own words (English).
-  const char* custom_preview_left_out;
-  // The foot's note.
-  const char* custom_note;
-  // Y: the section's help, then its paragraphs.
-  const char* custom_help;
-  const char* custom_help_folder;
-  const char* custom_help_import;
-  const char* custom_help_switches;
-  const char* custom_help_preview;
-  // Custom > Characters' lists: the menus, the name's sheet and its errors, a list's line, the hints.
-  const char* custom_list_new;
-  const char* custom_list_new_title;
-  const char* custom_list_rename;
-  const char* custom_list_rename_title;
-  const char* custom_list_up;
-  const char* custom_list_down;
-  const char* custom_list_delete;
-  const char* custom_list_delete_title;
-  const char* custom_list_delete_text;
-  const char* custom_list_sheet_text;
-  const char* custom_list_error_empty;
-  const char* custom_list_error_taken;
-  const char* custom_list_error_letters;
-  const char* custom_list_count;
-  const char* custom_list_count_one;
-  const char* custom_list_move;
-  const char* custom_list_options;
-  const char* custom_list_suggested;
-  const char* custom_help_lists;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,
@@ -1170,5 +913,19 @@ inline constexpr LauncherLanguage kLauncherLanguages[] = {
 uint32_t TextsLanguage(uint32_t chosen);
 // A launcher language's name (kLauncherLanguages), English's for another id.
 const char* LauncherLanguageName(uint32_t id);
+
+// A language's texts with the English ones where it lacks any. Every member of a struct of texts is a string, or an array
+// of them.
+template <typename T>
+T CompleteTexts(const T& texts, const T& english) {
+  static_assert(sizeof(T) % sizeof(const char*) == 0);
+  T complete = texts;
+  auto* entries = reinterpret_cast<const char**>(&complete);
+  auto* fallback = reinterpret_cast<const char* const*>(&english);
+  for (size_t i = 0; i < sizeof(T) / sizeof(const char*); ++i) {
+    if (!entries[i]) entries[i] = fallback[i];
+  }
+  return complete;
+}
 
 }  // namespace launcher

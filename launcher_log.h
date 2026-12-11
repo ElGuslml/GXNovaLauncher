@@ -15,7 +15,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <filesystem>
+#include <future>
 #include <string>
 
 namespace launcher {
@@ -30,6 +32,17 @@ __attribute__((format(printf, 1, 2)))
 void Log(const char* format, ...);
 // A path or other wide text for the log, in UTF-8.
 std::string LogText(const std::wstring& text);
+
+// Closing: waits for a background task still running, the wait logged with the task's name.
+template <typename Future>
+void WaitLogged(Future& future, const char* name) {
+  if (!future.valid() || future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) return;
+  Log("closing: waiting for %s", name);
+  const auto start = std::chrono::steady_clock::now();
+  future.wait();
+  Log("closing: %s done after %.1f s", name,
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+}
 
 // The main loop's heartbeat (main.cpp, each pass): a pass that does not come within 3 s while the loop is not waiting on
 // purpose is logged, and the first one of a run dumped (`launcher_NNN_stall.dmp`). Windows calls a window not

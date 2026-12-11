@@ -1,8 +1,9 @@
 // The launcher's settings (settings.h).
 
 #include "settings.h"
-#include "character_import.h"
 #include "dlc.h"
+#include "module.h"
+#include "options_file.h"
 #include "texts.h"
 
 #ifndef NOMINMAX
@@ -116,11 +117,6 @@ void ResetGame(Options& o) {
 }
 
 void ResetModsHighway(Options& o) {
-  Options defaults;
-  o.highway_folder = o.highway_default_folder;
-  o.highway_image = defaults.highway_image;
-  o.highway_random_favorites = defaults.highway_random_favorites;
-  o.highway_dim = defaults.highway_dim;
   ResetToggles(o, {game::ToggleGroup::kModsHighway, game::ToggleGroup::kModsHighwayLook,
                    game::ToggleGroup::kModsNoteEffects});
 }
@@ -135,15 +131,6 @@ void ResetModsTools(Options& o) {
   Options defaults;
   o.debug_hotkeys = defaults.debug_hotkeys;
   ResetToggles(o, {game::ToggleGroup::kModsTools});
-}
-
-namespace {
-
-// File names compared as Windows does, ASCII letters in any case.
-bool SameName(std::string_view a, std::string_view b) {
-  return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-           return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-         });
 }
 
 std::vector<std::string> SplitList(std::string_view s, char separator) {
@@ -165,45 +152,6 @@ std::string JoinList(const std::vector<std::string>& items) {
     out += item;
   }
   return out;
-}
-
-}  // namespace
-
-std::string HighwayImageDim(const Options& o, std::string_view name) {
-  for (const auto& [file, value] : o.highway_image_dims) {
-    if (SameName(file, name)) return value;
-  }
-  return {};
-}
-
-void SetHighwayImageDim(Options& o, std::string_view name, std::string_view value) {
-  auto& dims = o.highway_image_dims;
-  dims.erase(std::remove_if(dims.begin(), dims.end(), [&](const auto& d) { return SameName(d.first, name); }),
-             dims.end());
-  if (!value.empty()) dims.emplace_back(std::string(name), std::string(value));
-}
-
-bool IsHighwayFavorite(const Options& o, std::string_view name) {
-  return std::any_of(o.highway_favorites.begin(), o.highway_favorites.end(),
-                     [&](const std::string& f) { return SameName(f, name); });
-}
-
-void ToggleHighwayFavorite(Options& o, std::string_view name) {
-  auto& favorites = o.highway_favorites;
-  auto it = std::find_if(favorites.begin(), favorites.end(), [&](const std::string& f) { return SameName(f, name); });
-  if (it != favorites.end()) {
-    favorites.erase(it);
-  } else {
-    favorites.emplace_back(name);
-  }
-}
-
-void AddHighwayRecent(Options& o, std::string_view name) {
-  auto& recent = o.highway_recent;
-  recent.erase(std::remove_if(recent.begin(), recent.end(), [&](const std::string& r) { return SameName(r, name); }),
-               recent.end());
-  recent.insert(recent.begin(), std::string(name));
-  if (recent.size() > kHighwayRecentCount) recent.resize(kHighwayRecentCount);
 }
 
 void ResetAudio(Options& o) {
@@ -530,6 +478,18 @@ std::string Trim(const std::string& s) {
   return begin == std::string::npos ? std::string() : s.substr(begin, end - begin + 1);
 }
 
+std::string Utf8(const wchar_t* text) {
+  int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+  if (length <= 1) {
+    return {};
+  }
+  std::string out(size_t(length - 1), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), length, nullptr, nullptr);
+  return out;
+}
+
+}  // namespace
+
 std::string GetString(const Config& c, const std::string& key) {
   auto it = c.find(key);
   return it != c.end() ? it->second : std::string();
@@ -577,18 +537,6 @@ std::string Escaped(std::string_view s) {
   }
   return out;
 }
-
-std::string Utf8(const wchar_t* text) {
-  int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-  if (length <= 1) {
-    return {};
-  }
-  std::string out(size_t(length - 1), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), length, nullptr, nullptr);
-  return out;
-}
-
-}  // namespace
 
 void ReadToml(const std::filesystem::path& path, Config& config) {
   std::ifstream f(path);
@@ -692,73 +640,6 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
       if (value == candidate || (numeric && !game::kChoices[i].quoted && std::strtod(candidate, nullptr) == number)) {
         o.choices[i] = int(j);
       }
-    }
-  }
-  // The Highway gallery (launcher 3.30): the game's cvars, and the launcher's recent pictures.
-  if (kHighwayPictures) {
-    const game::HighwayGallery& gallery = game::kHighwayGallery;
-    o.highway_folder = GetEscapedString(c, gallery.folder_cvar);
-    o.highway_image = GetEscapedString(c, gallery.image_cvar);
-    o.highway_random_favorites = GetString(c, gallery.random_from_cvar) == "favorites";
-    o.highway_favorites = SplitList(GetEscapedString(c, gallery.favorites_cvar), '|');
-    const std::string dim = GetString(c, gallery.dim_cvar);
-    o.highway_dim = "off";
-    for (const char* value : kHighwayDims) {
-      if (dim == value) o.highway_dim = value;
-    }
-    for (const std::string& item : SplitList(GetEscapedString(c, gallery.image_dims_cvar), '|')) {
-      const size_t colon = item.rfind(':');
-      if (colon == std::string::npos) continue;
-      const std::string value = item.substr(colon + 1);
-      if (std::find_if(std::begin(kHighwayDims), std::end(kHighwayDims),
-                       [&](const char* v) { return value == v; }) != std::end(kHighwayDims)) {
-        o.highway_image_dims.emplace_back(item.substr(0, colon), value);
-      }
-    }
-    o.highway_recent = SplitList(GetEscapedString(c, "launcher_highway_recent"), '|');
-    if (o.highway_recent.size() > kHighwayRecentCount) o.highway_recent.resize(kHighwayRecentCount);
-  }
-  if (game::kCharacterImport) {
-    o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
-    o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
-    o.venues_off = SplitList(GetEscapedString(c, "imported_venues_off"), '|');
-    o.import_offer_seen = GetBool(c, "launcher_import_offer_seen", false);
-    o.ghwtde_folder = GetEscapedString(c, "launcher_ghwtde_folder");
-    o.clonehero_folders = SplitList(GetEscapedString(c, "launcher_clonehero_folders"), '|');
-    o.custom_lists.clear();
-    for (const std::string& entry : SplitList(GetEscapedString(c, "imported_character_lists"), '|')) {
-      const size_t eq = entry.find('=');
-      Options::CustomList list;
-      list.name = entry.substr(0, eq);
-      if (list.name.empty()) continue;
-      if (eq != std::string::npos) list.groups = SplitList(std::string_view(entry).substr(eq + 1), ',');
-      o.custom_lists.push_back(std::move(list));
-    }
-    for (const SourceGameInfo& info : SourceGames()) {
-      if (!info.band_cvar || info.band_looks.empty()) continue;
-      const std::string value = GetString(c, info.band_cvar);
-      const bool known = std::find_if(info.band_looks.begin(), info.band_looks.end(),
-                                      [&](const char* v) { return value == v; }) != info.band_looks.end();
-      o.band_looks[info.band_cvar] = known ? value : info.band_looks.front();
-    }
-    // A drummer's kit outside its venues (GH Van Halen's Alex) and a game's guest artists, kept beside the bands: one
-    // of their values.
-    for (const SourceGameInfo& info : SourceGames()) {
-      for (const auto& [cvar, values] : {std::pair{info.kit_cvar, info.kit_values},
-                                         std::pair{info.guests_cvar, info.guests_values}}) {
-        if (!cvar || values.empty()) continue;
-        const std::string value = GetString(c, cvar);
-        const bool known =
-            std::find_if(values.begin(), values.end(), [&](const char* v) { return value == v; }) != values.end();
-        o.band_looks[cvar] = known ? value : values.front();
-      }
-    }
-    for (const SourceGameInfo& info : SourceGames()) {
-      if (!info.venue_brightness_cvar) continue;
-      const int value = GetInt(c, info.venue_brightness_cvar, 100);
-      const bool known = std::find(std::begin(kVenueBrightness), std::end(kVenueBrightness), value) !=
-                         std::end(kVenueBrightness);
-      o.venue_brightness[info.venue_brightness_cvar] = known ? value : 100;
     }
   }
   // Off where the game has no such row (game::kHasLowLatencyAudio), whatever an older launcher left in the file.
@@ -1281,20 +1162,7 @@ Settings LoadSettings(const std::filesystem::path& exe_dir) {
   s.FitFrameRate();
   Size output = s.OutputSize();
   s.o.upscale_quality = FitUpscaleQuality(s.o.upscaler, s.o.upscale_quality, output, ImageAspect(output, s.o.native_aspect));
-  // The Highway gallery's folder by default: Highways in the game's user data folder (launcher 3.30), written whole so
-  // that the game finds it. A default folder of another place (the game moved) that is gone: this one's.
-  if (kHighwayPictures) {
-    const std::filesystem::path default_folder = GameUserDataFolder(exe_dir) / game::kHighwayGallery.folder;
-    const std::u8string folder = default_folder.u8string();
-    s.o.highway_default_folder.assign(reinterpret_cast<const char*>(folder.data()), folder.size());
-    const std::filesystem::path chosen(
-        std::u8string(reinterpret_cast<const char8_t*>(s.o.highway_folder.data()), s.o.highway_folder.size()));
-    std::error_code ec;
-    if (s.o.highway_folder.empty() ||
-        (chosen.filename() == default_folder.filename() && !std::filesystem::is_directory(chosen, ec))) {
-      s.o.highway_folder = s.o.highway_default_folder;
-    }
-  }
+  LoadModuleOptions(config, exe_dir);
   return s;
 }
 
@@ -1410,57 +1278,7 @@ bool SaveOptions(const Settings& s) {
     const char* quote = choice.quoted ? "\"" : "";
     f << choice.cvar << " = " << quote << value << quote << "\n";
   }
-  // The Highway gallery (launcher 3.30): the folder of pictures, the one chosen ("" the game's own, "<random>"), where
-  // a random one comes from, the favorites, the darkenings (every picture's, each one's).
-  if (kHighwayPictures) {
-    const game::HighwayGallery& gallery = game::kHighwayGallery;
-    std::vector<std::string> dims;
-    for (const auto& [name, value] : o.highway_image_dims) dims.push_back(name + ":" + value);
-    f << gallery.folder_cvar << " = \"" << Escaped(o.highway_folder) << "\"\n";
-    f << gallery.image_cvar << " = \"" << Escaped(o.highway_image) << "\"\n";
-    f << gallery.random_from_cvar << " = \"" << (o.highway_random_favorites ? "favorites" : "all") << "\"\n";
-    f << gallery.favorites_cvar << " = \"" << Escaped(JoinList(o.highway_favorites)) << "\"\n";
-    f << gallery.dim_cvar << " = \"" << o.highway_dim << "\"\n";
-    f << gallery.image_dims_cvar << " = \"" << Escaped(JoinList(dims)) << "\"\n";
-  }
-  // The imported characters left out (launcher next, game::kCharacterImport): the game reads it at its start.
-  if (game::kCharacterImport) {
-    f << "imported_characters_off = \"" << Escaped(JoinList(o.imported_off)) << "\"\n";
-    // Mods > Instruments' and Mods > Stage's switches (GHWoRRecomp 2026-12-02): the game reads them at its start.
-    f << "imported_instruments_off = \"" << Escaped(JoinList(o.instruments_off)) << "\"\n";
-    f << "imported_venues_off = \"" << Escaped(JoinList(o.venues_off)) << "\"\n";
-    f << "launcher_import_offer_seen = " << (o.import_offer_seen ? "true" : "false") << "\n";
-    f << "launcher_ghwtde_folder = \"" << Escaped(o.ghwtde_folder) << "\"\n";
-    f << "launcher_clonehero_folders = \"" << Escaped(JoinList(o.clonehero_folders)) << "\"\n";
-    // Custom > Characters' lists: each a group of its own in the game's menu.
-    std::vector<std::string> lists;
-    for (const Options::CustomList& list : o.custom_lists) {
-      std::string entry = list.name + "=";
-      for (size_t i = 0; i < list.groups.size(); ++i) entry += (i ? "," : "") + list.groups[i];
-      lists.push_back(std::move(entry));
-    }
-    f << "imported_character_lists = \"" << Escaped(JoinList(lists)) << "\"\n";
-    // Each source game's band in its songs (Mods > Characters): off, or the look it plays in.
-    for (const SourceGameInfo& info : SourceGames()) {
-      if (!info.band_cvar || info.band_looks.empty()) continue;
-      auto it = o.band_looks.find(info.band_cvar);
-      f << info.band_cvar << " = \"" << (it != o.band_looks.end() ? it->second : info.band_looks.front()) << "\"\n";
-    }
-    for (const SourceGameInfo& info : SourceGames()) {
-      for (const auto& [cvar, values] : {std::pair{info.kit_cvar, info.kit_values},
-                                         std::pair{info.guests_cvar, info.guests_values}}) {
-        if (!cvar || values.empty()) continue;
-        auto it = o.band_looks.find(cvar);
-        f << cvar << " = \"" << (it != o.band_looks.end() ? it->second : values.front()) << "\"\n";
-      }
-    }
-    // Each source game's imported venues' brightness (Mods > Stage), in percent: the game reads it at its start.
-    for (const SourceGameInfo& info : SourceGames()) {
-      if (!info.venue_brightness_cvar) continue;
-      auto it = o.venue_brightness.find(info.venue_brightness_cvar);
-      f << info.venue_brightness_cvar << " = " << (it != o.venue_brightness.end() ? it->second : 100) << "\n";
-    }
-  }
+  SaveModuleOptions(f);
   // The sound in exclusive mode (WASAPI), past Windows' audio engine; the shared output when the device refuses.
   f << "audio_wasapi_exclusive = " << boolean(o.audio_exclusive) << "\n";
   // Settings > Audio (the SDK's change 85): the output device by name ("" = Windows' default), the channels (auto,
@@ -1690,9 +1508,6 @@ bool SaveOptions(const Settings& s) {
   f << "launcher_language = " << o.launcher_language << "\n";
   f << "launcher_check_updates = " << boolean(o.check_updates) << "\n";
   f << "launcher_beta_updates = " << boolean(o.beta_updates) << "\n";
-  if (kHighwayPictures) {
-    f << "launcher_highway_recent = \"" << Escaped(JoinList(o.highway_recent)) << "\"\n";
-  }
   if (o.last_update_check > 0) {
     f << "launcher_last_update_check = " << o.last_update_check << "\n";
   }

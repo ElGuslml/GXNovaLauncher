@@ -23,7 +23,7 @@
 #include <SDL3/SDL_gamepad.h>
 #include <imgui_internal.h>
 
-#include "app.h"
+#include "guitar_hero.h"
 #include "game.h"
 #include "launcher_log.h"
 #include "mod_packs.h"
@@ -60,16 +60,16 @@ struct Row {
 
 }  // namespace
 
-void App::CustomCharactersCategory(const ImRect& rect) {
+void GuitarHero::CustomCharactersCategory(const ImRect& rect) {
   ImGuiContext& g = *GImGui;
   // A left-out mod's reason, by the step it failed in.
   auto ReasonText = [this](const std::string& kind) -> std::string {
-    return kind == "ini"        ? t_.custom_reason_ini
-           : kind == "skin"     ? t_.custom_reason_skin
-           : kind == "skeleton" ? t_.custom_reason_skeleton
-           : kind == "textures" ? t_.custom_reason_textures
-           : kind == "size"     ? t_.custom_reason_size
-                                : t_.custom_reason_other;
+    return kind == "ini"        ? gt().custom_reason_ini
+           : kind == "skin"     ? gt().custom_reason_skin
+           : kind == "skeleton" ? gt().custom_reason_skeleton
+           : kind == "textures" ? gt().custom_reason_textures
+           : kind == "size"     ? gt().custom_reason_size
+                                : gt().custom_reason_other;
   };
   custom_focus_kind_ = 0;
   preview_shown_ = false;
@@ -91,7 +91,7 @@ void App::CustomCharactersCategory(const ImRect& rect) {
       if (mod_packs_->packs[i].folder == pack_folder) pack_index = i, pack_on = mod_packs_->packs[i].on;
     }
   }
-  const std::vector<std::string>& off = settings_.o.imported_off;
+  const std::vector<std::string>& off = own_.imported_off;
   auto look_on = [&](const std::string& id) { return std::find(off.begin(), off.end(), id) == off.end(); };
 
   // The rows: the folder's mods in the import's order, each with its look when the pack has it; then the pack's looks
@@ -144,7 +144,7 @@ void App::CustomCharactersCategory(const ImRect& rect) {
   const ButtonSpec primary{ButtonKind::kPrimary, Type{Font::kSemiBold, 15}, 40, 16, 10};
   const ButtonSpec ghost{ButtonKind::kGhost, Type{Font::kSemiBold, 15}, 40, 16, 10};
   const ButtonSpec danger{ButtonKind::kDanger, Type{Font::kSemiBold, 15}, 40, 14, 10, Icon::kTrash, 16, 2.0f};
-  const bool chosen = !settings_.o.ghwtde_folder.empty();
+  const bool chosen = !own_.ghwtde_folder.empty();
   const bool found = source && !source->found.empty();
   const bool imported = source && !source->looks.empty();
   struct Control {
@@ -164,8 +164,8 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     place(3, &ghost, t_.cancel);
   } else {
     if (imported) place(2, &danger, t_.mod_packs_remove);
-    if (found) place(1, &primary, imported ? t_.custom_import_again : t_.custom_import);
-    place(0, found ? &ghost : &primary, chosen ? t_.custom_change : t_.custom_choose);
+    if (found) place(1, &primary, imported ? gt().custom_import_again : gt().custom_import);
+    place(0, found ? &ghost : &primary, chosen ? gt().custom_change : gt().custom_choose);
   }
   const float button_y = card.Min.y + Px(16.0f);
   for (auto it = controls.rbegin(); it != controls.rend(); ++it) {
@@ -190,15 +190,15 @@ void App::CustomCharactersCategory(const ImRect& rect) {
   }
   const float text_x = card.Min.x + Px(20.0f);
   const float text_width = std::max(Px(60.0f), control_x - Px(10.0f) - text_x);
-  DrawLabel(kLabel, ImVec2(text_x, card.Min.y + Px(13.0f)), col::kLabel, Title(t_.custom_folder));
-  const std::string path = chosen ? settings_.o.ghwtde_folder : std::string(t_.custom_no_folder);
+  DrawLabel(kLabel, ImVec2(text_x, card.Min.y + Px(13.0f)), col::kLabel, Title(gt().custom_folder));
+  const std::string path = chosen ? own_.ghwtde_folder : std::string(gt().custom_no_folder);
   DrawLabel(kPath, ImVec2(text_x, card.Min.y + Px(13.0f) + LineHeight(kLabel) + Px(2.0f)),
             chosen ? col::kText : col::kTextMuted, Ellipsize(kPath, path, text_width));
   std::string state;
   ImU32 state_color = col::kTextDim;
   char text[512];
   if (this_importing) {
-    std::snprintf(text, sizeof(text), t_.characters_importing, int(character_import_->done), int(character_import_->total));
+    std::snprintf(text, sizeof(text), gt().characters_importing, int(character_import_->done), int(character_import_->total));
     state = text;
     state_color = col::kTextMuted;
   } else if (!characters_notice_.empty() && characters_notice_game_ == SourceGame::kGhwtde) {
@@ -207,14 +207,14 @@ void App::CustomCharactersCategory(const ImRect& rect) {
   } else if (!source) {
     state = "\xE2\x80\xA6";
   } else if (chosen && !found && !imported) {
-    state = t_.custom_none;
+    state = gt().custom_none;
   } else if (!chosen && !imported) {
-    state = t_.characters_ghwtde_choose;
+    state = gt().characters_ghwtde_choose;
   } else if (imported && pack_index != SIZE_MAX && !pack_on) {
-    state = t_.characters_off_in_packs;
+    state = gt().characters_off_in_packs;
     state_color = col::kGlyphY;
   } else {
-    std::snprintf(text, sizeof(text), t_.custom_counts, int(rows.size()), in_game);
+    std::snprintf(text, sizeof(text), gt().custom_counts, int(rows.size()), in_game);
     state = text;
   }
   const float state_y = card.Min.y + Px(13.0f) + LineHeight(kLabel) + Px(2.0f) + LineHeight(kPath) + Px(1.0f);
@@ -241,7 +241,7 @@ void App::CustomCharactersCategory(const ImRect& rect) {
   const Row* selected = nullptr;
   // The player's lists (Gustavo, 2026-12-10): a character in one at most, by its group; a section each, after GHWT:DE's
   // (the characters in none), as the game's menu orders them. Without lists, no sections.
-  const std::vector<Options::CustomList>& lists = settings_.o.custom_lists;
+  const std::vector<GuitarHeroOptions::CustomList>& lists = own_.custom_lists;
   auto group_of = [](const Row& r) -> std::string {
     return r.look ? r.look->group : r.mod && !r.mod->problem ? r.mod->group : std::string();
   };
@@ -258,11 +258,11 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     m.anchor = anchor;
     m.labels.push_back("GHWT:DE");
     m.icons.push_back(Icon::kGuitar);
-    for (const Options::CustomList& l : lists) {
+    for (const GuitarHeroOptions::CustomList& l : lists) {
       m.labels.push_back(l.name);
       m.icons.push_back(Icon::kList);
     }
-    m.labels.push_back(t_.custom_list_new);
+    m.labels.push_back(gt().custom_list_new);
     m.icons.push_back(Icon::kPlus);
     m.checked = list_of(group) + 1;
     const int count = int(lists.size());
@@ -281,11 +281,11 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     CustomMenu m;
     m.open = true;
     m.anchor = anchor;
-    m.labels = {t_.custom_list_rename, t_.custom_list_up, t_.custom_list_down, t_.custom_list_delete};
+    m.labels = {gt().custom_list_rename, gt().custom_list_up, gt().custom_list_down, gt().custom_list_delete};
     m.icons = {Icon::kPencil, Icon::kArrowUp, Icon::kArrowDown, Icon::kTrash};
     const std::string name = lists[size_t(list)].name;
     m.pick = [this, list, name, back](int i) {
-      std::vector<Options::CustomList>& all = settings_.o.custom_lists;
+      std::vector<GuitarHeroOptions::CustomList>& all = own_.custom_lists;
       if (list >= int(all.size()) || all[size_t(list)].name != name) return;
       if (i == 0) {
         AskCustomListName(list, "");
@@ -299,9 +299,9 @@ void App::CustomCharactersCategory(const ImRect& rect) {
         (void)back;
       } else {
         char title[256];
-        std::snprintf(title, sizeof(title), t_.custom_list_delete_title, name.c_str());
-        AskConfirm(title, t_.custom_list_delete_text, t_.custom_list_delete, [this, name] {
-          std::erase_if(settings_.o.custom_lists, [&](const Options::CustomList& l) { return l.name == name; });
+        std::snprintf(title, sizeof(title), gt().custom_list_delete_title, name.c_str());
+        AskConfirm(title, gt().custom_list_delete_text, gt().custom_list_delete, [this, name] {
+          std::erase_if(own_.custom_lists, [&](const GuitarHeroOptions::CustomList& l) { return l.name == name; });
           Log("characters: list %s deleted", name.c_str());
           Changed();
         });
@@ -325,7 +325,7 @@ void App::CustomCharactersCategory(const ImRect& rect) {
                           ImVec2(origin.x + list_width, row_y + Px(section >= 0 || row_y > origin.y ? 52.0f : 44.0f)));
       const std::string title = section < 0 ? std::string("GHWT:DE") : lists[size_t(section)].name;
       char count[64];
-      std::snprintf(count, sizeof(count), members == 1 ? t_.custom_list_count_one : t_.custom_list_count, members);
+      std::snprintf(count, sizeof(count), members == 1 ? gt().custom_list_count_one : gt().custom_list_count, members);
       if (section >= 0) {
         ImGui::PushID(1000 + section);
         ItemState state = Item("##list", header, !importing);
@@ -439,7 +439,7 @@ void App::CustomCharactersCategory(const ImRect& rect) {
       }
     }
     const bool incompatible = !r.reason_kind.empty();
-    const char* chip = incompatible ? t_.custom_state_incompatible : r.look ? t_.custom_state_in_game : t_.custom_state_new;
+    const char* chip = incompatible ? gt().custom_state_incompatible : r.look ? gt().custom_state_in_game : gt().custom_state_new;
     const ImU32 chip_color = incompatible ? col::kError : r.look ? col::kSuccess : col::kAccentLight;
     const std::string chip_text = Title(chip);
     const ImVec2 chip_size = MeasureText(kChipText, chip_text);
@@ -506,25 +506,25 @@ void App::CustomCharactersCategory(const ImRect& rect) {
       ImGui::GetWindowDrawList()->AddImageRounded(ImTextureID(picture), view.Min, view.Max, ImVec2(0, 0), ImVec2(1, 1),
                                                   IM_COL32_WHITE, Px(14.0f), ImDrawFlags_RoundCornersTop);
       preview_shown_ = true;
-      const std::string hint = t_.custom_preview_drag;
+      const std::string hint = gt().custom_preview_drag;
       DrawLabel(kHint, ImVec2(view.Max.x - Px(14.0f) - MeasureText(kHint, hint).x, view.Min.y + Px(12.0f)),
                 col::kTextDim, hint);
     } else if (!preview_.error().empty()) {
       char failed[512];
-      std::snprintf(failed, sizeof(failed), t_.custom_preview_failed, preview_.error().c_str());
+      std::snprintf(failed, sizeof(failed), gt().custom_preview_failed, preview_.error().c_str());
       message = failed;
     } else {
-      message = t_.custom_preview_loading;
+      message = gt().custom_preview_loading;
       preview_shown_ = true;  // drawn again until it is ready
     }
   } else if (selected && !selected->reason_kind.empty()) {
     // Not compatible: why, and the import's own words for one who reports it.
     char left[768];
-    std::snprintf(left, sizeof(left), t_.custom_preview_left_out, ReasonText(selected->reason_kind).c_str());
+    std::snprintf(left, sizeof(left), gt().custom_preview_left_out, ReasonText(selected->reason_kind).c_str());
     message = left;
     if (!selected->reason.empty()) message += " (" + selected->reason + ")";
   } else if (selected) {
-    message = t_.custom_preview_new;
+    message = gt().custom_preview_new;
   }
   if (!message.empty()) {
     DrawIcon(Icon::kInfo, ImVec2(view.GetCenter().x - Px(11.0f), view.GetCenter().y - Px(36.0f)), 22.0f, col::kTextDim, 1.9f);
@@ -554,9 +554,9 @@ void App::CustomCharactersCategory(const ImRect& rect) {
     const float note_x = foot.Min.x + Px(28.0f);
     const float note_width = foot.Max.x - note_x;
     const float note_y =
-        foot.GetCenter().y - DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.4f, 0, t_.custom_note, false) * 0.5f;
+        foot.GetCenter().y - DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.4f, 0, gt().custom_note, false) * 0.5f;
     DrawIcon(Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f), 18.0f, col::kTextDim, 1.9f);
-    DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, t_.custom_note);
+    DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, col::kTextMuted, gt().custom_note);
   }
 
   // The controller: up and down through the card's buttons and the rows, left back to the categories.
@@ -592,9 +592,9 @@ void App::CustomCharactersCategory(const ImRect& rect) {
 
   // Y: what the section does.
   if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ButtonPressed(PadButton::kY)) {
-    OpenInfo(t_.more_info, t_.group_custom_characters, t_.custom_help,
-             {t_.custom_help_folder, t_.custom_help_import, t_.custom_help_lists, t_.custom_help_switches,
-              t_.custom_help_preview});
+    OpenInfo(t_.more_info, t_.group_custom_characters, gt().custom_help,
+             {gt().custom_help_folder, gt().custom_help_import, gt().custom_help_lists, gt().custom_help_switches,
+              gt().custom_help_preview});
   }
 }
 
@@ -622,34 +622,34 @@ static bool SameName(const std::string& a, const std::string& b) {
          });
 }
 
-void App::SetCustomList(const std::string& group, int list) {
-  std::vector<Options::CustomList>& lists = settings_.o.custom_lists;
-  for (Options::CustomList& l : lists) std::erase(l.groups, group);
+void GuitarHero::SetCustomList(const std::string& group, int list) {
+  std::vector<GuitarHeroOptions::CustomList>& lists = own_.custom_lists;
+  for (GuitarHeroOptions::CustomList& l : lists) std::erase(l.groups, group);
   if (list >= 0 && list < int(lists.size())) lists[size_t(list)].groups.push_back(group);
   Log("characters: %s in %s", group.c_str(), list >= 0 && list < int(lists.size()) ? lists[size_t(list)].name.c_str() : "no list");
   Changed();
 }
 
-void App::AskCustomListName(int list, std::string group) {
-  const bool rename = list >= 0 && list < int(settings_.o.custom_lists.size());
-  const std::string old_name = rename ? settings_.o.custom_lists[size_t(list)].name : std::string();
-  OpenTextSheet(t_.group_custom_characters, rename ? t_.custom_list_rename_title : t_.custom_list_new_title,
-                t_.custom_list_sheet_text, old_name, "", 24, [this, list, rename, old_name, group](const std::string& typed) {
-                  std::vector<Options::CustomList>& lists = settings_.o.custom_lists;
+void GuitarHero::AskCustomListName(int list, std::string group) {
+  const bool rename = list >= 0 && list < int(own_.custom_lists.size());
+  const std::string old_name = rename ? own_.custom_lists[size_t(list)].name : std::string();
+  OpenTextSheet(t_.group_custom_characters, rename ? gt().custom_list_rename_title : gt().custom_list_new_title,
+                gt().custom_list_sheet_text, old_name, "", 24, [this, list, rename, old_name, group](const std::string& typed) {
+                  std::vector<GuitarHeroOptions::CustomList>& lists = own_.custom_lists;
                   const std::string name = CustomListName(typed);
-                  if (typed.find_first_not_of(" \t") == std::string::npos) return std::string(t_.custom_list_error_empty);
-                  if (name.empty()) return std::string(t_.custom_list_error_letters);
-                  for (const Options::CustomList& l : lists) {
-                    if (SameName(l.name, name) && !(rename && l.name == old_name)) return std::string(t_.custom_list_error_taken);
+                  if (typed.find_first_not_of(" \t") == std::string::npos) return std::string(gt().custom_list_error_empty);
+                  if (name.empty()) return std::string(gt().custom_list_error_letters);
+                  for (const GuitarHeroOptions::CustomList& l : lists) {
+                    if (SameName(l.name, name) && !(rename && l.name == old_name)) return std::string(gt().custom_list_error_taken);
                   }
                   if (rename) {
-                    for (Options::CustomList& l : lists) {
+                    for (GuitarHeroOptions::CustomList& l : lists) {
                       if (l.name == old_name) l.name = name;
                     }
                     Log("characters: list %s renamed %s", old_name.c_str(), name.c_str());
                     custom_reveal_ = "list:" + name;
                   } else {
-                    for (Options::CustomList& l : lists) std::erase(l.groups, group);
+                    for (GuitarHeroOptions::CustomList& l : lists) std::erase(l.groups, group);
                     lists.push_back({name, group.empty() ? std::vector<std::string>{} : std::vector<std::string>{group}});
                     custom_reveal_ = group.empty() ? "list:" + name : group;
                     Log("characters: list %s made%s%s", name.c_str(), group.empty() ? "" : " with ", group.c_str());
@@ -660,13 +660,13 @@ void App::AskCustomListName(int list, std::string group) {
   (void)list;
 }
 
-void App::SuggestCustomLists(const std::vector<std::pair<std::string, std::string>>& folders,
+void GuitarHero::SuggestCustomLists(const std::vector<std::pair<std::string, std::string>>& folders,
                              const std::filesystem::path& root) {
   std::map<std::string, std::vector<std::string>> by_folder;   // lower case -> its characters' groups
   for (const auto& [group, folder] : folders) by_folder[folder].push_back(group);
-  std::vector<Options::CustomList>& lists = settings_.o.custom_lists;
+  std::vector<GuitarHeroOptions::CustomList>& lists = own_.custom_lists;
   auto in_a_list = [&](const std::string& group) {
-    return std::any_of(lists.begin(), lists.end(), [&](const Options::CustomList& l) {
+    return std::any_of(lists.begin(), lists.end(), [&](const GuitarHeroOptions::CustomList& l) {
       return std::find(l.groups.begin(), l.groups.end(), group) != l.groups.end();
     });
   };
@@ -687,7 +687,7 @@ void App::SuggestCustomLists(const std::vector<std::pair<std::string, std::strin
     if (name.empty()) name = CustomListName(folder);
     if (name.empty()) continue;
     if (name.size() > 24) name.resize(24);
-    auto list = std::find_if(lists.begin(), lists.end(), [&](const Options::CustomList& l) { return SameName(l.name, name); });
+    auto list = std::find_if(lists.begin(), lists.end(), [&](const GuitarHeroOptions::CustomList& l) { return SameName(l.name, name); });
     for (const std::string& group : groups) {
       if (in_a_list(group)) continue;
       if (list == lists.end()) {
@@ -703,13 +703,13 @@ void App::SuggestCustomLists(const std::vector<std::pair<std::string, std::strin
   Log("characters: GHWT:DE: %d lists made from the folders, %d characters put in lists", made, put);
   if (made) {
     char text[256];
-    std::snprintf(text, sizeof(text), t_.custom_list_suggested, made);
+    std::snprintf(text, sizeof(text), gt().custom_list_suggested, made);
     characters_notice_ += (characters_notice_.empty() ? "" : " ") + std::string(text);
   }
   Changed();
 }
 
-void App::CustomMenuWindow() {
+void GuitarHero::CustomMenuWindow() {
   // As Mods > Highway's folder menu: a card under the anchor's right side, the controller's focus on its first item
   // (or the one checked), up and down move, A or a click picks, B, Escape or a click outside closes it.
   constexpr const char* kPopup = "##custom_menu";

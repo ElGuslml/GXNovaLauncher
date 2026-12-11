@@ -27,13 +27,14 @@ constexpr const char* kDonateUrl = "https://ko-fi.com/elguslml";
 // The tabs, in the header's order (game.h decides whether the game has a DLC page). Launcher 3.30: Play, DLC,
 // Achievements, Mods (opening on its first section with rows), Controls, Settings (opening on Display; Updates its
 // last category).
-// GHWoRRecomp 2026-12-10: Custom after Mods, in a game that imports characters (the community's content).
+// GHWoRRecomp 2026-12-10: Custom after Mods, the community's content, where the module has it.
 constexpr Page kTabs[] = {Page::kPlay,       Page::kDlc,               Page::kAchievements, Page::kModsImport,
                           Page::kCustomCharacters, Page::kControls, Page::kDisplay};
 
-bool HasPage(Page page) {
+// The Custom tab is the module's (module.h).
+bool HasPage(const Module& module, Page page) {
   if (page == Page::kDlc) return game::kHasDlcPage;
-  if (page == Page::kCustomCharacters) return game::kCharacterImport && game::kHasModPacks;
+  if (IsCustomPage(page)) return module.HasPage(page);
   return true;
 }
 
@@ -106,7 +107,7 @@ void App::NextTab(int step) {
   int i = index;
   do {
     i = (i + count + step) % count;
-  } while (!HasPage(kTabs[i]));
+  } while (!HasPage(*module_, kTabs[i]));
   Navigate(kTabs[i], true);
 }
 
@@ -276,7 +277,7 @@ void App::Header(const ImRect& rect) {
   float tabs_width = 0.0f;
   int shown = 0;
   for (int i = 0; i < int(std::size(kTabs)); ++i) {
-    if (HasPage(kTabs[i])) {
+    if (HasPage(*module_, kTabs[i])) {
       tabs_width += MeasureText(kTab, labels[i]).x + Px(32.0f);
       ++shown;
     }
@@ -292,7 +293,7 @@ void App::Header(const ImRect& rect) {
   };
   if (bumpers) bumper(PadButton::kLB);
   for (int i = 0; i < int(std::size(kTabs)); ++i) {
-    if (!HasPage(kTabs[i])) {
+    if (!HasPage(*module_, kTabs[i])) {
       continue;
     }
     const char* label = labels[i];
@@ -469,15 +470,7 @@ std::vector<App::Hint> App::PageHints() const {
   if (info_.open) {
     return {{HintKey::kB, t_.close}};
   }
-  // Launcher 3.30.1: the Highway folder's list.
-  if (folder_menu_.open) {
-    return {{HintKey::kA, t_.hint_select}, {HintKey::kB, t_.cancel}};
-  }
-  // Launcher 3.30: the Highway gallery's (Mods > Highway): five, its own list on LB / RB.
-  if (gallery_.open) {
-    return {{HintKey::kA, t_.hint_use}, {HintKey::kX, t_.hint_favorite}, {HintKey::kY, t_.hint_dim},
-            {HintKey::kBumpers, t_.hint_filter}, {HintKey::kB, t_.cancel}};
-  }
+  if (std::optional<Hints> own = module_->WindowHints()) return *own;
   if (text_sheet_.open) {
     return {{HintKey::kA, t_.save}, {HintKey::kB, t_.cancel}};
   }
@@ -521,6 +514,7 @@ std::vector<App::Hint> App::PageHints() const {
         return {{HintKey::kA, t_.nav_play}, {HintKey::kX, t_.review_settings}};
     }
   }
+  if (std::optional<Hints> own = module_->PageHints(page_)) return *own;
   switch (page_) {
     case Page::kPlay:
       // Launcher 3.30: Y to the new version's page while there is one.
@@ -543,42 +537,7 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kOnline:
       // A row being changed: left and right step it, A (or B) ends it.
       if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
-      // GHWoRRecomp 2026-12-02: a game's row that folds (Mods > Stage's venues, Mods > Instruments): A shows its items,
-      // X sets all of them.
-      if (settings_row_id_.rfind("fold:", 0) == 0) {
-        const bool venues = settings_row_id_.rfind("fold:venues:", 0) == 0;
-        return {{HintKey::kA, venues ? t_.venues_hint_open : t_.instruments_hint_open},
-                {HintKey::kX, venues ? t_.venues_hint_all : t_.instruments_hint_all},
-                {HintKey::kY, t_.more_info},
-                {HintKey::kB, t_.hint_back}};
-      }
-      // Launcher 3.30: the Highway section's folder and image rows open something.
-      return {{HintKey::kA, settings_row_id_ == "highway_image"    ? t_.hint_choose_image
-                            : settings_row_id_ == "highway_folder" ? t_.hint_choose_folder
-                                                                   : t_.hint_edit},
-              {HintKey::kX, t_.hint_reset},
-              {HintKey::kY, t_.more_info},
-              {HintKey::kB, t_.hint_back}};
-    case Page::kCustomCharacters:
-      // GHWoRRecomp 2026-12-10: a button, a character in the game (A switches it, X its list), one not imported, a
-      // list (A its menu).
-      if (custom_focus_kind_ == 1) {
-        return {{HintKey::kA, t_.dlc_hint_toggle}, {HintKey::kX, t_.custom_list_move}, {HintKey::kY, t_.more_info},
-                {HintKey::kB, t_.hint_back}};
-      }
-      if (custom_focus_kind_ == 2) {
-        return {{HintKey::kX, t_.custom_list_move}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-      }
-      if (custom_focus_kind_ == 4) return {{HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};  // not compatible
-      if (custom_focus_kind_ == 3) {
-        return {{HintKey::kA, t_.custom_list_options}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-      }
-      return {{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-    case Page::kCustomSongs:
-      return {{HintKey::kX, t_.songs_hint_folder}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-    case Page::kModsImport:
-      // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).
-      return {{HintKey::kA, import_focus_kind_ == 1 ? t_.dlc_hint_toggle : t_.hint_select}, {HintKey::kY, t_.more_info},
+      return {{HintKey::kA, t_.hint_edit}, {HintKey::kX, t_.hint_reset}, {HintKey::kY, t_.more_info},
               {HintKey::kB, t_.hint_back}};
     case Page::kModsPacks:
       // Launcher next: the card's controls, a pack's switch, or the pack being prepared (A cancels it).
@@ -588,24 +547,6 @@ std::vector<App::Hint> App::PageHints() const {
                   {HintKey::kB, t_.hint_back}};
         case 2:
           return {{HintKey::kA, t_.cancel}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-        default:
-          return {{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-      }
-    case Page::kModsCharacters:
-      // A game's buttons, a game or a character (A opens it, X switches all of it), a look (A switches it), a game's
-      // songs' band (A changes it; then left and right step it, A ends).
-      if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
-      switch (characters_focus_kind_) {
-        case 4:
-          return {{HintKey::kA, t_.hint_edit}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-        case 1:
-          return {{HintKey::kA, t_.characters_hint_open}, {HintKey::kX, t_.characters_hint_all},
-                  {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-        case 2:
-          return {{HintKey::kA, t_.dlc_hint_toggle}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
-        case 3:
-          return {{HintKey::kA, t_.characters_hint_open_game}, {HintKey::kX, t_.characters_hint_all},
-                  {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
         default:
           return {{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
       }

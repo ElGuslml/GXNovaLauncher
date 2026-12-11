@@ -4,6 +4,14 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+The launcher in two parts (2026-12-11, towards GXNova Launcher; GHWoRRecomp's local_docs/141): the common launcher, and
+what only Guitar Hero games have as a module of it.
+- `guitar_hero/`: the Highway section's preview and gallery, Import, Characters, Instruments and the imported venues, the
+  Custom tab, their converters, options (gh_options.h) and texts (gh_texts.h). The common code reaches it through module.h
+  only, and builds without it (module_none.cpp). Nothing changes on screen or in the options file.
+- **A game that sets `kHighwayPreview` or `kCharacterImport` adds `MODULES guitar_hero` to its `recomp_launcher_add`**;
+  without it the build stops and says so. `kHighwayPreview` is false by default now.
+
 Custom > Songs (GH Warriors of Rock, 2026-12-10; GHWoRRecomp's local_docs/132 section 17): the player's Clone Hero songs.
 - page_custom_songs.cpp: the folders' card (Choose… / Change…: several folders, each read at any depth; Scan again; Take
   out; the scan's progress), a search (every word, in the title, artist, album and charter, accents ignored), filters

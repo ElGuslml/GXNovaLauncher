@@ -20,7 +20,6 @@
 
 #include "app.h"
 #include "game.h"
-#include "highway_import.h"
 #include "launcher_log.h"
 #include "pages.h"
 
@@ -191,15 +190,10 @@ void App::RemoveModPackAt(size_t index) {
   }
   const std::string folder = mod_packs_->packs[index].folder;
   const std::string name = Localized(mod_packs_->packs[index].names, mod_packs_->packs[index].name, language_);
-  // An imported game's highways (highway_import.h): its pictures out of the gallery once the pack is gone, but those
-  // another pack lists.
-  const std::filesystem::path pack_dir = ModsFolder(exe_dir_) / Wide(folder);
-  const std::vector<std::filesystem::path> pictures = ReadImportedHighways(pack_dir);
+  // What the module keeps of the pack elsewhere (an imported game's highways), gone with it.
+  const std::function<void()> gone = module_->PackGoes(ModsFolder(exe_dir_) / Wide(folder));
   const ModPackRemove removed = RemoveModPack(exe_dir_, *mod_packs_, index);
-  if (removed.result != ModPackRemove::Result::kFailed && !pictures.empty()) {
-    Log("mod pack %s: %d of its %d highways' pictures deleted", folder.c_str(),
-        RemoveHighwayPictures(pictures, ModsFolder(exe_dir_), pack_dir), int(pictures.size()));
-  }
+  if (removed.result != ModPackRemove::Result::kFailed && gone) gone();
   switch (removed.result) {
     case ModPackRemove::Result::kRemoved:
       Log("mod pack %s: deleted", folder.c_str());
@@ -349,7 +343,8 @@ void App::PollModPacks() {
     ReadModPacks();
   }
   // Play pressed meanwhile: now, unless a question waits (a pack to replace) or a reading started again.
-  if (play_after_mod_packs_ && !mod_packs_scan_.valid() && !mod_pack_adding_.valid() && !character_import_ && !songs_job_) {
+  if (play_after_mod_packs_ && !mod_packs_scan_.valid() && !mod_pack_adding_.valid() &&
+      !module_->HoldsPlay()) {
     play_after_mod_packs_ = false;
     if (profile_notice_ == t_.mod_packs_play_waits) profile_notice_.clear();
     if (confirm_.open) {

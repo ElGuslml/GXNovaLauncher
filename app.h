@@ -28,12 +28,9 @@
 
 #include "achievements.h"
 #include "dlc.h"
-#include "highway.h"
 #include "install.h"
-#include "character_import.h"
-#include "character_preview.h"
-#include "clonehero_import.h"
 #include "mod_packs.h"
+#include "module.h"
 #include "picture.h"
 #include "pipelines.h"
 #include "profile_store.h"
@@ -55,28 +52,6 @@ void OpenUrl(const char* url);
 void OpenFolder(const std::filesystem::path& folder);
 
 
-// kDlc only when the game takes downloadable content (game::kHasDlcPage). The Settings tab's categories, kDisplay to
-// kOnline (launcher 3.28): kEffects only when the game has screen effects to turn off, kOnline only when the game plays
-// online (game::kHasOnline); the others always. kProfiles .. kProfileEdit are not tabs: the header's avatar opens
-// kProfiles, the others follow from it.
-// Launcher 3.30 (Gustavo's "mods-galeria" mockup): Mods is a tab of its own, its sections kModsHighway to kModsTools,
-// and Updates the Settings tab's last category. Launcher next: kModsPacks, the mod packs, only when the game has them
-// (game::kHasModPacks); kModsCharacters, the characters imported from other games (game::kCharacterImport); then
-// (GHWoRRecomp 2026-12-02, Gustavo's plan) kModsImport first, where the other games' characters, instruments, venues
-// and highways are imported, and kModsInstruments after Characters, the imported guitars and basses (both with
-// game::kCharacterImport). The tab is kModsImport: a game without it opens on its first section with rows.
-enum class Page : int {
-  kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsStage, kModsSound, kModsTools, kModsPacks,
-  kModsCharacters, kModsInstruments, kCustomCharacters, kCustomSongs, kControls,
-  kDisplay, kGraphics, kEffects, kAudio, kGame, kOnline, kUpdates,
-  kProfiles, kProfile, kProfileGame, kProfileEdit, kCount
-};
-// The Settings tab's categories, kDisplay to kUpdates.
-inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kUpdates; }
-// The Mods tab's sections, kModsImport to kModsInstruments.
-inline constexpr bool IsModsPage(Page page) { return page >= Page::kModsImport && page <= Page::kModsInstruments; }
-// The Custom tab's sections (GHWoRRecomp 2026-12-10: the community's content), kCustomCharacters to kCustomSongs.
-inline constexpr bool IsCustomPage(Page page) { return page >= Page::kCustomCharacters && page <= Page::kCustomSongs; }
 // A page's name, for the log.
 const char* PageName(Page page);
 
@@ -130,6 +105,9 @@ class App {
   // The arguments of the launcher's next start after an update (main.cpp): it names the version it came from.
   std::string UpdatedFromArgument() const;
 
+  // The module's pages (module.h) use the launcher's own state and widgets as its own pages do.
+  friend class GuitarHero;
+
  private:
   // A setting changed: the options file (game::kOptionsFile) is written at once.
   void Changed();
@@ -140,11 +118,8 @@ class App {
   // The shell (shell.cpp): the art under every page, darkened by `dim` (0 to 1); the header with the tabs, Donate and
   // the profile's avatar; the footer with the controller, the version and the controller's hints for the page.
   // kA .. kY and kView are ui::Button's (the same order).
-  enum class HintKey { kA, kB, kX, kY, kLB, kRB, kView, kBumpers, kArrows };
-  struct Hint {
-    HintKey key;
-    const char* label;
-  };
+  using HintKey = launcher::HintKey;
+  using Hint = launcher::Hint;
   // The frame's contents (Frame draws them, then the page's fade-in and the focus frame over every window).
   void FrameContents(ImVec2 size);
   void Background(ImVec2 size, float dim);
@@ -291,40 +266,6 @@ class App {
   float ReleaseNotesSheet(ImVec2 pos, float width, bool draw);
   // The Mods tab's Packs section (launcher next, page_mod_packs.cpp; its state with the DLC page's, below).
   void ModPacksCategory(const ImRect& rect);
-  // The Mods tab's Highway section (launcher 3.30, page_highway.cpp; game::kHighwayPreview): the preview at the rows'
-  // right, or the gallery of the player's pictures over it (a popup: its own focus and buttons), the folder's dialog.
-  void HighwayPanel(const ImRect& rect);
-  void HighwayGalleryWindow();
-  // The Folder row's list (launcher 3.30.1): open the folder in Explorer, or change it; under the row's right side.
-  void HighwayFolderMenuWindow();
-  struct HighwayFolderMenu {
-    bool open = false;
-    bool opened = false;
-    ImRect anchor;  // the row
-  };
-  HighwayFolderMenu folder_menu_;
-  void OpenHighwayGallery();
-  void ChooseHighwayFolder();
-  void PollHighwayFolder();
-  highway::Look HighwayLook(std::string_view picture) const;
-  // The Image row's value: Original, Random or the picture's name.
-  std::string HighwayImageLabel() const;
-  std::unique_ptr<highway::GameTextures> highway_game_;
-  std::unique_ptr<highway::Pictures> highway_pictures_;
-  struct HighwayGalleryState {
-    bool open = false;
-    bool opened = false;
-    int filter = 0;        // 0 all, 1 favorites, 2 recent
-    std::string focus;     // the tile in focus: a picture's name, "" Original, kHighwayRandom Random
-    bool focus_valid = false;
-    std::string hovered;   // the mouse's tile (the preview follows it)
-    bool hovered_valid = false;
-    ImRect rect;           // where the preview's card is (the gallery opens over it)
-    int position = 0;      // the focus's place among the tiles, and how many
-    int count = 0;
-    bool refocus = false;  // the focus given again (the filter changed)
-  };
-  HighwayGalleryState gallery_;
   // The release notes (Markdown) at `pos`, `width` wide. Returns the height; draws only when `draw`.
   float ReleaseNotes(const std::string& markdown, ImVec2 pos, float width, bool draw);
   // A notice across the top of the Play page's art (an error exit code, an update installed).
@@ -377,6 +318,8 @@ class App {
   ImGuiID category_focus_ = 0; // the Settings tab's current category button
   int settings_row_[16] = {};  // the row in focus in each Mods section and Settings category (its help shows)
   std::string settings_row_id_;  // the id of that row on the page shown (the footer's hints)
+  // The folding groups' rows that are open, by their keys (page_settings.cpp's fold_group; a module's lists too).
+  std::map<std::string, bool> row_group_open_;
   ImGuiID settings_row_focus_ = 0;  // the Settings row in focus last (right from a category returns to it)
   // Launcher 3.22, the rows as an accordion: how open each row is (0 small, 1 the big row; by its ImGuiID), the rows'
   // rectangles last frame (the mouse's row is found before this frame's layout), whether the mouse is in use (its row
@@ -559,7 +502,6 @@ class App {
   // "Remove copies": the extracted copies of the folder's packages, deleted once the player confirms (its dialog).
   void DlcFreeDialog();
   std::shared_ptr<DialogResult> dlc_dialog_ = std::make_shared<DialogResult>();
-  std::shared_ptr<DialogResult> highway_dialog_ = std::make_shared<DialogResult>();  // the Highway section's folder
   std::future<DlcLibrary> dlc_scan_;
   std::optional<DlcLibrary> dlc_library_;
   bool dlc_rescan_ = false;  // a change while the folder was read: read it again
@@ -614,127 +556,6 @@ class App {
   std::string mod_packs_notice_;  // under the folder: what the last addition or preparation did
   bool mod_packs_notice_error_ = false;
   int mod_packs_focus_kind_ = 0;  // the footer's hints: 0 the card, 1 a pack, 2 the pack being prepared
-
-  // The Mods tab's Characters section (launcher next, character_import.h, page_characters.cpp; game::kCharacterImport):
-  // each source game's state (its files found through the profile store, its pack, the looks imported), read on a
-  // thread when the section is first shown and after each change; an import on a thread of its own, its progress in
-  // the source's card (Cancel stops it); a disc image or a game folder's default.xex chosen by the player. Each look
-  // switched on or off (Options::imported_off); a character's switch sets all its looks.
-  struct CharacterSource {
-    SourceGame game = SourceGame::kGh3;
-    std::filesystem::path found;      // its files (an installed recomp's), empty: not found
-    std::string found_name;           // that recomp's name in the profile store
-    bool imported = false;            // its pack is in the Mods folder
-    uint64_t bytes = 0;               // the pack's archive and definitions
-    std::vector<ImportedLook> looks;  // in the definitions' order
-    std::vector<ImportedInstrument> instruments;  // the pack's guitars and basses
-    std::vector<ImportedVenue> venues;            // the Mods folder's venues of this game
-    size_t own_venues = 0;                        // of them in its own pack (venue_import.h)
-    size_t own_highways = 0;                      // its pack's highways in the gallery's folder (highway_import.h)
-    size_t songs = 0;                             // its songs in the DLC folder (song_import.h)
-    std::vector<WtdeMod> mods;                    // GHWT:DE: the mods of its folder (Custom > Characters)
-    std::map<std::string, ImportResult::LeftOut> left_out;  // GHWT:DE: those its last import left out, by folder
-  };
-  struct CharacterImportJob {
-    SourceGame game = SourceGame::kGh3;
-    std::string source;  // UTF-8, for the card and the log
-    std::atomic<int> done{0}, total{0};
-    std::atomic<bool> cancel{false};
-    std::future<ImportResult> result;
-    std::chrono::steady_clock::time_point start;
-  };
-  void CharactersCategory(const ImRect& rect);
-  void PollCharacters();
-  void ReadCharacterSources();
-  void BrowseCharacterSource(SourceGame game);
-  void StartCharacterImport(SourceGame game, const std::filesystem::path& source, const ImportWhat& what = {});
-  void RemoveImportedCharacters(SourceGame game);
-  void SetLooksOn(const std::vector<std::string>& ids, bool on);
-  bool CharacterImportRunning() const { return character_import_ != nullptr; }
-  std::future<std::vector<CharacterSource>> character_scan_;
-  std::optional<std::vector<CharacterSource>> character_sources_;
-  bool character_rescan_ = false;  // a change while the sources were read: read them again
-  std::unique_ptr<CharacterImportJob> character_import_;
-  std::shared_ptr<DialogResult> character_dialog_ = std::make_shared<DialogResult>();
-  SourceGame character_dialog_game_ = SourceGame::kGh3;
-  std::string characters_notice_;  // under a source's name: what the last import or removal did
-  bool characters_notice_error_ = false;
-  int characters_looks_on_ = 0;  // the looks on in packs that are on, against game::kCharacterImportMaxLooks
-  SourceGame characters_notice_game_ = SourceGame::kGh3;  // the source game it is about
-  std::map<std::string, bool> character_group_open_;  // a character's looks shown, by "<game>/<group>"
-  int characters_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character, 2 a look, 3 a game, 4 a band
-  std::string character_pack_to_enable_;  // a pack just imported: switched on once the Mods folder is read again
-
-  // The Mods tab's Import section (page_import.cpp; game::kCharacterImport): a row per source game (not GH III, Gustavo
-  // 2026-12-02), its kinds ticked (all at first), Import or Import again for its ticked kinds, Choose…, Delete; Import
-  // all ticked queues every found game's. Characters and instruments are imported now; venues and highways come later.
-  void ImportCategory(const ImRect& rect);
-  bool ImportTicked(SourceGame game, const char* kind);
-  void StartImport(SourceGame game, const std::filesystem::path& source);
-  std::map<std::string, bool> import_unticked_;  // "<game>/<kind>" the player unticked
-  std::vector<SourceGame> import_queue_;         // Import all ticked: the games waiting for their turn
-  int import_focus_kind_ = 0;                    // the footer's hints: 0 a button, 1 a tick
-  // Custom > Characters (page_custom.cpp): GHWT:DE's folder, its mods and the preview of the one chosen.
-  void CustomCharactersCategory(const ImRect& rect);
-  void CustomSongsCategory(const ImRect& rect);
-  // Custom > Songs (page_custom_songs.cpp): Clone Hero's, read and converted by clonehero_import.h on a thread.
-  struct CloneHeroJob {
-    std::atomic<int> done{0}, total{0};
-    std::atomic<bool> cancel{false};
-    std::chrono::steady_clock::time_point start;
-    std::future<CloneHeroResult> result;
-  };
-  void ReadCloneHero();    // the library the last scan left
-  void BrowseCloneHero();  // a folder chosen: added to clonehero_folders and read (PollCloneHero)
-  void StartCloneHero();
-  void PollCloneHero();
-  void FilterCloneHero();  // songs_shown_: the rows of the search, the filter and the order
-  std::unique_ptr<CloneHeroJob> songs_job_;
-  std::shared_ptr<DialogResult> songs_dialog_ = std::make_shared<DialogResult>();
-  CloneHeroLibrary songs_library_;
-  int songs_charters_ = 0;
-  bool songs_read_ = false;
-  bool songs_rescan_ = false;
-  bool songs_dirty_ = true;
-  std::vector<int> songs_shown_;  // indices into the library's songs, or its songs left out
-  std::string songs_search_;
-  int songs_filter_ = 0;  // 0 all, 1 guitar, 2 bass, 3 drums, 4 the songs left out
-  int songs_sort_ = 0;    // the column: 0 title, 1 artist, 2 year, 3 charter, 4 length, 5 level
-  bool songs_descending_ = false;
-  int songs_index_ = 0;   // the row chosen
-  bool songs_scroll_top_ = false;
-  std::string songs_notice_;
-  bool songs_notice_error_ = false;
-  std::future<std::optional<Rgba>> songs_art_loading_;
-  std::string songs_art_wanted_, songs_art_shown_ = "-";  // the song whose album picture it is
-  ImTextureID songs_art_ = ImTextureID_Invalid;
-  int custom_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character in the game, 2 one not imported, 3 a list, 4 one not compatible
-  std::string custom_selected_;        // the look shown (its id), or a mod's folder when it is not imported
-  CharacterPreview preview_;
-  float preview_yaw_ = 0.0f;
-  bool preview_dragging_ = false;
-  double preview_touched_ = -10.0;     // when the player last turned it (it turns by itself 3 s after)
-  bool preview_shown_ = false;         // drawn this frame (Busy: it turns)
-  // Custom > Characters' lists (settings_.o.custom_lists): a small menu under a row (a character's: its list, a new
-  // one; a list's: rename, up, down, delete), as Mods > Highway's folder menu; the name typed in the text sheet.
-  struct CustomMenu {
-    bool open = false;
-    bool opened = false;
-    ImRect anchor;
-    std::vector<std::string> labels;
-    std::vector<ui::Icon> icons;
-    int checked = -1;
-    std::function<void(int)> pick;
-  };
-  CustomMenu custom_menu_;
-  std::string custom_reveal_;  // after a list change: the row to focus and scroll to (a group, or "list:" and a name)
-  void CustomMenuWindow();
-  void AskCustomListName(int list, std::string group);  // list -1: a new list, `group` put in it
-  void SetCustomList(const std::string& group, int list);  // -1: in none (GHWT:DE)
-  // After a GHWT:DE import: a list for each folder under the chosen one holding two or more of its characters, for
-  // the characters in no list yet (ImportResult::folders).
-  void SuggestCustomLists(const std::vector<std::pair<std::string, std::string>>& folders,
-                          const std::filesystem::path& root);
 
   // The profiles (page_profile.cpp, profile_store.h): the first profile's dialog when there is none, and this
   // installation's saves from before the profiles copied into the current one.
@@ -868,6 +689,9 @@ class App {
   std::shared_ptr<DialogResult> photo_dialog_ = std::make_shared<DialogResult>();
   std::string profile_notice_;          // the Play page's notice: the saves copied, or why not
   bool profile_notice_error_ = false;
+
+  // The pages a module adds (module.h: guitar_hero/, or none). The last member: gone before the rest.
+  std::unique_ptr<Module> module_;
 };
 
 }  // namespace launcher

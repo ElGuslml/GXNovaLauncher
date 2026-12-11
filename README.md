@@ -31,6 +31,13 @@ belongs to one game stays in its own repository.
 KameoRecomp's, PiratesAtWorldsEndRecomp's or GHMetalRecomp's files are examples; recomp-tools' `New-RecompProject.ps1`
 writes a new game's.
 
+## Modules
+
+What only some games have is a module, in a folder of its own: `guitar_hero/` (the note highway's preview and pictures,
+the imports from other Guitar Hero games, the Custom tab). A game takes it with `MODULES guitar_hero` in its
+`recomp_launcher_add`; without it none of its code is built. The common code knows a module through `module.h` alone:
+its pages, its options, what it does each frame. A game's own switches and rows need no module (`kToggles`, `kChoices`).
+
 ## Building
 
 From the game's `CMakeLists.txt`:

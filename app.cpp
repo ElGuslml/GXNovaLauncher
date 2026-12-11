@@ -68,7 +68,8 @@ App::App(Settings settings, uint32_t language)
     : settings_(std::move(settings)),
       t_(TextsFor(language)),
       language_(language),
-      exe_dir_(settings_.options_path.parent_path()) {
+      exe_dir_(settings_.options_path.parent_path()),
+      module_(MakeModule(*this)) {
   // The first run: the game's files are not there yet, or --launcher_first_run asks for it (to install again, or
   // to see it in a development build, whose game falls back to the repository's files).
   installing_ = !GameInstalled(exe_dir_) || std::wstring(GetCommandLineW()).find(L"--launcher_first_run") != std::wstring::npos;
@@ -109,8 +110,7 @@ bool App::Busy() const {
          dlc_install_.Get().state == DlcInstall::State::kRunning || mic_meter_.stream || preparing_ ||
          mod_packs_scan_.valid() || mod_pack_adding_.valid() ||
          mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning ||
-         character_scan_.valid() || character_import_ || songs_job_ || songs_art_loading_.valid() ||
-         (game::kHighwayPreview && page_ == Page::kModsHighway) || (preview_shown_ && page_ == Page::kCustomCharacters) ||
+         !module_->BusyWith().empty() ||
          launcher::GameInputStatus() == launcher::GameInputState::kInstalling ||
          (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning));
 }
@@ -132,7 +132,6 @@ std::string App::BusyReasons() const {
   add(achievements_loading_.valid(), "the achievements' reading");
   add(profile_games_loading_.valid(), "the profile's games");
   add(game_running_, "the game");
-  add(game::kHighwayPreview && page_ == Page::kModsHighway, "the highway's preview");
   add(update_check_.valid(), "the update check");
   add(update == Update::State::kDownloading || update == Update::State::kVerifying ||
           update == Update::State::kInstalling,
@@ -143,7 +142,7 @@ std::string App::BusyReasons() const {
   add(mod_packs_scan_.valid() || mod_pack_adding_.valid() ||
           mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning,
       "the mod packs");
-  add(character_scan_.valid() || character_import_, "the imported characters");
+  for (const char* name : module_->BusyWith()) add(true, name);
   add(mic_meter_.stream != nullptr, "the microphone's meter");
   add(preparing_, "compiling shaders");
   add(launcher::GameInputStatus() == launcher::GameInputState::kInstalling, "GameInput's installer");
@@ -218,9 +217,7 @@ void App::ReleaseTextures() {
   ReleaseAchievementIcons();
   ui::gfx::DestroyTexture(game_icon_);
   game_icon_ = ImTextureID_Invalid;
-  if (songs_art_ != ImTextureID_Invalid) ui::gfx::DestroyTexture(songs_art_);
-  songs_art_ = ImTextureID_Invalid;
-  songs_art_shown_ = "-";
+  module_->ReleaseTextures();
   for (ProfileGame& game : profile_games_) {
     ui::gfx::DestroyTexture(game.picture);
     game.picture = ImTextureID_Invalid;
@@ -374,40 +371,17 @@ const char* PageName(Page page) {
 }
 
 void App::WaitForTasks() {
-  auto wait = [](auto& future, const char* name) {
-    if (!future.valid() || future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-      return;
-    }
-    Log("closing: waiting for %s", name);
-    auto start = std::chrono::steady_clock::now();
-    future.wait();
-    Log("closing: %s done after %.1f s", name,
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
-  };
-  wait(achievements_loading_, "the achievements' reading");
-  wait(update_check_, "the update check");
-  wait(iso_check_, "the ISO check");
-  wait(dlc_scan_, "the DLC folder's reading");
-  wait(dlc_freeing_, "the DLC copies' removal");
-  wait(dlc_search_, "the DLC search");
-  wait(dlc_listing_, "the installed DLC's listing");
-  wait(profile_games_loading_, "the profile's games");
-  wait(mod_packs_scan_, "the Mods folder's reading");
-  wait(mod_pack_adding_, "a mod pack's addition");
-  wait(character_scan_, "the imported characters' reading");
-  // An import stops between two looks, nothing of it left in the Mods folder.
-  if (character_import_) {
-    Log("closing: the characters' import cancelled");
-    character_import_->cancel = true;
-    wait(character_import_->result, "the characters' import");
-  }
-  // So does a scan of Clone Hero's songs, the library left as it was.
-  if (songs_job_) {
-    Log("closing: the scan of Clone Hero's songs cancelled");
-    songs_job_->cancel = true;
-    wait(songs_job_->result, "the scan of Clone Hero's songs");
-  }
-  wait(songs_art_loading_, "an album picture's reading");
+  WaitLogged(achievements_loading_, "the achievements' reading");
+  WaitLogged(update_check_, "the update check");
+  WaitLogged(iso_check_, "the ISO check");
+  WaitLogged(dlc_scan_, "the DLC folder's reading");
+  WaitLogged(dlc_freeing_, "the DLC copies' removal");
+  WaitLogged(dlc_search_, "the DLC search");
+  WaitLogged(dlc_listing_, "the installed DLC's listing");
+  WaitLogged(profile_games_loading_, "the profile's games");
+  WaitLogged(mod_packs_scan_, "the Mods folder's reading");
+  WaitLogged(mod_pack_adding_, "a mod pack's addition");
+  module_->WaitForTasks();
   // A preparation stops between its reads and writes, its file left unwritten.
   if (mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning) {
     Log("closing: a mod pack's preparation cancelled");
@@ -487,8 +461,7 @@ void App::FrameContents(ImVec2 size) {
   PollUpdates();
   PollDlc();
   PollModPacks();
-  PollCharacters();
-  PollCloneHero();
+  module_->Poll();
   ImGuiViewport* viewport = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(viewport->Pos);
   ImGui::SetNextWindowSize(size);
@@ -696,7 +669,7 @@ void App::FrameContents(ImVec2 size) {
   // or mount a pack being replaced. Play waits for them (PollModPacks starts it), the Play page saying so.
   // An import of characters too: its pack is put in place at its end.
   if (game::kHasModPacks && result_ == Result::kPlay &&
-      (mod_packs_scan_.valid() || mod_pack_adding_.valid() || character_import_ || songs_job_)) {
+      (mod_packs_scan_.valid() || mod_pack_adding_.valid() || module_->HoldsPlay())) {
     result_ = Result::kNone;
     if (!play_after_mod_packs_) Log("Play: waiting for the mod packs (the folder's reading or a pack's addition)");
     play_after_mod_packs_ = true;

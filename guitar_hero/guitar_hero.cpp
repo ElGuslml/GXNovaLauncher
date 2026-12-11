@@ -1,0 +1,508 @@
+// The Guitar Hero module (guitar_hero.h): what the common launcher asks of it.
+
+#include "guitar_hero.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
+
+#include <imgui_internal.h>
+
+#include "game.h"
+#include "highway_import.h"
+#include "launcher_log.h"
+#include "ui/gfx.h"
+
+namespace launcher {
+
+using namespace ui;
+
+namespace {
+
+const char* SourceGameName(SourceGame game) {
+  for (const SourceGameInfo& info : SourceGames()) {
+    if (info.game == game) return info.name;
+  }
+  return "";
+}
+const char* SourceGameId(SourceGame game) {
+  for (const SourceGameInfo& info : SourceGames()) {
+    if (info.game == game) return info.id;
+  }
+  return "";
+}
+
+}  // namespace
+
+std::unique_ptr<Module> MakeModule(App& app) { return std::make_unique<GuitarHero>(app); }
+
+GuitarHero::GuitarHero(App& app)
+    : app_(app),
+      settings_(app.settings_),
+      t_(app.t_),
+      language_(app.language_),
+      exe_dir_(app.exe_dir_),
+      window_(app.window_),
+      page_(app.page_),
+      page_focus_(app.page_focus_),
+      back_focus_(app.back_focus_),
+      header_focus_(app.header_focus_),
+      category_focus_(app.category_focus_),
+      settings_row_focus_(app.settings_row_focus_),
+      gamepad_used_(app.gamepad_used_),
+      settings_row_id_(app.settings_row_id_),
+      row_group_open_(app.row_group_open_),
+      store_(app.store_),
+      mod_packs_scan_(app.mod_packs_scan_),
+      mod_packs_(app.mod_packs_),
+      mod_packs_read_(app.mod_packs_read_),
+      mod_pack_adding_(app.mod_pack_adding_) {}
+
+GuitarHero::~GuitarHero() = default;
+
+void GuitarHero::Poll() {
+  PollCharacters();
+  PollCloneHero();
+}
+
+std::vector<const char*> GuitarHero::BusyWith() const {
+  std::vector<const char*> busy;
+  if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
+  if (songs_job_ || songs_art_loading_.valid()) busy.push_back("Clone Hero's songs");
+  if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
+  if (preview_shown_ && page_ == Page::kCustomCharacters) busy.push_back("a character's preview");
+  return busy;
+}
+
+bool GuitarHero::HoldsPlay() const { return character_import_ || songs_job_; }
+
+void GuitarHero::WaitForTasks() {
+  WaitLogged(character_scan_, "the imported characters' reading");
+  // An import stops between two looks, nothing of it left in the Mods folder.
+  if (character_import_) {
+    Log("closing: the characters' import cancelled");
+    character_import_->cancel = true;
+    WaitLogged(character_import_->result, "the characters' import");
+  }
+  // So does a scan of Clone Hero's songs, the library left as it was.
+  if (songs_job_) {
+    Log("closing: the scan of Clone Hero's songs cancelled");
+    songs_job_->cancel = true;
+    WaitLogged(songs_job_->result, "the scan of Clone Hero's songs");
+  }
+  WaitLogged(songs_art_loading_, "an album picture's reading");
+}
+
+void GuitarHero::ReleaseTextures() {
+  if (songs_art_ != ImTextureID_Invalid) ui::gfx::DestroyTexture(songs_art_);
+  songs_art_ = ImTextureID_Invalid;
+  songs_art_shown_ = "-";
+}
+
+bool GuitarHero::HasPage(Page page) const {
+  constexpr bool kImports = game::kHasModPacks && game::kCharacterImport;
+  const auto any = [this](auto what) {
+    return character_sources_ && std::any_of(character_sources_->begin(), character_sources_->end(), what);
+  };
+  switch (page) {
+    case Page::kModsHighway:
+      return game::kHighwayPreview;
+    case Page::kModsStage:
+      return any([](const CharacterSource& s) { return !s.venues.empty(); });
+    case Page::kModsInstruments:
+      return kImports && any([](const CharacterSource& s) { return !s.instruments.empty(); });
+    case Page::kModsImport:
+    case Page::kModsCharacters:
+    case Page::kCustomCharacters:
+    case Page::kCustomSongs:
+      return kImports;
+    default:
+      return false;
+  }
+}
+
+void GuitarHero::Prepare(Page page) {
+  // The imported instruments and venues (Mods > Instruments, Mods > Stage), from the sources' reading.
+  if (game::kCharacterImport && game::kHasModPacks && IsModsPage(page) && !character_sources_ &&
+      !character_scan_.valid()) {
+    ReadCharacterSources();
+  }
+}
+
+void GuitarHero::Foot(const SectionLayout& at, const char* note, bool error) {
+  ImRect foot(ImVec2(at.rows_left, at.foot_top), ImVec2(at.rows_right, at.foot_top + Px(52.0f)));
+  FillRect(ImRect(foot.Min, ImVec2(foot.Max.x, foot.Min.y + Snap(Px(1.0f)))), col::kHairline);
+  constexpr Type kNote{Font::kRegular, 14};
+  const float note_x = foot.Min.x + Px(28.0f);
+  const float note_width = foot.Max.x - note_x;
+  const float note_y =
+      foot.GetCenter().y - DrawParagraph(kNote, ImVec2(0, 0), note_width, 1.4f, 0, note, false) * 0.5f;
+  DrawIcon(error ? Icon::kAlert : Icon::kInfo, ImVec2(foot.Min.x, note_y + (Px(14.0f) * 1.4f - Px(18.0f)) * 0.5f),
+           18.0f, error ? col::kError : col::kTextDim, 1.9f);
+  DrawParagraph(kNote, ImVec2(note_x, note_y), note_width, 1.4f, error ? col::kError : col::kTextMuted, note);
+}
+
+bool GuitarHero::DrawPage(Page page, const SectionLayout& at) {
+  const ImRect rows(ImVec2(at.rows_left, at.top), ImVec2(at.rows_right, at.foot_top - Px(8.0f)));
+  // The Custom tab's sections: to the page's right edge, the foot their own.
+  const ImRect whole(ImVec2(at.rows_left, at.top), ImVec2(at.page.Max.x - Px(56.0f), at.foot_top + Px(52.0f)));
+  switch (page) {
+    case Page::kModsImport:
+      // The source games and what to bring from each (page_import.cpp); at the foot what an import reads and writes.
+      ImportCategory(rows);
+      Foot(at, gt().characters_note);
+      return true;
+    case Page::kModsCharacters: {
+      // The other games' characters (page_characters.cpp). The looks on against the game's cap
+      // (game::kCharacterImportMaxLooks), at the intro line's right; past it the foot says how many the game leaves out
+      // instead of its note.
+      CharactersCategory(rows);
+      const int max_looks = game::kCharacterImportMaxLooks;
+      const bool over = max_looks > 0 && characters_looks_on_ > max_looks;
+      if (max_looks > 0 && characters_looks_on_ > 0) {
+        constexpr Type kCount{Font::kSemiBold, 15};
+        char count[128];
+        std::snprintf(count, sizeof(count), gt().characters_looks_count, characters_looks_on_, max_looks);
+        DrawLabel(kCount, ImVec2(at.rows_right - MeasureText(kCount, count).x, at.intro_y + Px(1.0f)),
+                  over ? col::kError : col::kTextDim, count);
+      }
+      char over_text[512] = {};
+      if (over) {
+        std::snprintf(over_text, sizeof(over_text), gt().characters_looks_over, max_looks,
+                      characters_looks_on_ - max_looks);
+      }
+      Foot(at, over ? over_text : gt().characters_note, over);
+      return true;
+    }
+    case Page::kCustomCharacters:
+      CustomCharactersCategory(whole);
+      return true;
+    case Page::kCustomSongs:
+      CustomSongsCategory(whole);
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool GuitarHero::PageRows(Page page, SettingsRows& rows) {
+  switch (page) {
+    case Page::kModsHighway:
+      HighwayRows(rows);
+      return true;
+    case Page::kModsStage:
+      StageRows(rows);
+      return true;
+    case Page::kModsInstruments:
+      InstrumentRows(rows);
+      return true;
+    default:
+      return false;
+  }
+}
+
+void GuitarHero::HighwayRows(SettingsRows& rows) {
+  // The Mods tab (launcher 3.30): the note highway's picture (the gallery, game::kHighwayGallery), its shape and its
+  // look (launcher 3.39: the pictures only where the game reads them, kHighwayPictures).
+  if (kHighwayPictures) {
+    if (!highway_pictures_) highway_pictures_ = std::make_unique<highway::Pictures>();
+    highway_pictures_->Refresh(own_.highway_folder);
+    rows.Group(gt().group_highway_background);
+    // The folder: A chooses another (its last name shown).
+    {
+      OptionRow row;
+      row.id = "highway_folder";
+      row.title = gt().highway_folder;
+      row.sub = gt().highway_folder_sub;
+      row.help = gt().highway_folder_help;
+      std::string shown = own_.highway_folder;
+      while (!shown.empty() && (shown.back() == '\\' || shown.back() == '/')) shown.pop_back();
+      const size_t last = shown.find_last_of("\\/");
+      if (last != std::string::npos && last > 0) shown = "\xE2\x80\xA6" + shown.substr(last);
+      row.values = {shown};
+      row.icon = Icon::kFolder;
+      // A list under it (launcher 3.30.1): open it in Explorer, or change it. Called right after the row's item.
+      row.activate = [this] {
+        folder_menu_ = HighwayFolderMenu{};
+        folder_menu_.open = true;
+        folder_menu_.anchor = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+      };
+      rows.Push(std::move(row));
+    }
+    // The picture: A opens the gallery; its line counts the folder's pictures and favorites.
+    {
+      OptionRow row;
+      row.id = "highway_image";
+      row.title = gt().highway_image;
+      const auto& list = highway_pictures_->List();
+      int favorites = 0;
+      for (const highway::Picture& picture : list) favorites += IsHighwayFavorite(own_, picture.name) ? 1 : 0;
+      char sub[192];
+      std::snprintf(sub, sizeof(sub), gt().highway_image_sub, int(list.size()), favorites);
+      row.sub = list.empty() ? std::string(gt().highway_image_sub_empty) : std::string(sub);
+      row.help = gt().highway_image_help;
+      row.values = {HighwayImageLabel()};
+      row.icon = Icon::kChevronRight;
+      row.activate = [this] { OpenHighwayGallery(); };
+      rows.Push(std::move(row));
+    }
+    // Where Random's picture comes from.
+    {
+      OptionRow row;
+      row.id = "highway_random_from";
+      row.title = gt().highway_random_from;
+      row.sub = gt().highway_random_from_sub;
+      row.help = gt().highway_random_from_help;
+      row.values = {gt().highway_all, gt().highway_favorites};
+      row.index = own_.highway_random_favorites ? 1 : 0;
+      row.apply = [this](int index) { own_.highway_random_favorites = index == 1; };
+      rows.Push(std::move(row));
+    }
+  }
+  rows.Group(t_.group_highway_shape);
+  rows.Toggles(game::ToggleGroup::kModsHighway);
+  rows.Group(t_.group_highway_look);
+  rows.Toggles(game::ToggleGroup::kModsHighwayLook);
+  // Every picture darkened (each one's own in the gallery, Y).
+  if (kHighwayPictures) {
+    OptionRow row;
+    row.id = "highway_dim";
+    row.title = gt().highway_dim;
+    row.sub = gt().highway_dim_sub;
+    row.help = gt().highway_dim_help;
+    for (const char* value : kHighwayDims) {
+      const std::string_view v(value);
+      row.values.push_back(v == "off" ? std::string(t_.off) : v == "auto" ? std::string(gt().highway_dim_auto)
+                                                                          : std::string(v) + " %");
+    }
+    row.index = 0;
+    for (size_t i = 0; i < std::size(kHighwayDims); ++i) {
+      if (own_.highway_dim == kHighwayDims[i]) row.index = int(i);
+    }
+    row.apply = [this](int index) { own_.highway_dim = kHighwayDims[size_t(index)]; };
+    rows.Push(std::move(row));
+  }
+  // Launcher 3.37: the flames and sparks on the strike line, where the game has switches for them.
+  if (rows.HasToggles(game::ToggleGroup::kModsNoteEffects)) {
+    rows.Group(t_.group_note_effects);
+    rows.Toggles(game::ToggleGroup::kModsNoteEffects);
+  }
+}
+
+void GuitarHero::StageRows(SettingsRows& rows) {
+  rows.Toggles(game::ToggleGroup::kModsStage);
+  // Launcher 3.37: the venues the game may pick at random, a switch each.
+  if (rows.HasToggles(game::ToggleGroup::kModsVenues)) {
+    rows.Group(t_.group_venues);
+    rows.Toggles(game::ToggleGroup::kModsVenues);
+  }
+  // The imported venues (GHWoRRecomp 2026-12-02): a game's row that folds, its venues under it, a switch each
+  // (imported_venues_off).
+  if (character_sources_) {
+    bool titled = false;
+    for (const CharacterSource& source : *character_sources_) {
+      if (source.venues.empty()) continue;
+      if (!titled) rows.Group(gt().venues_imported_title);
+      titled = true;
+      std::vector<FoldItem> items;
+      for (const ImportedVenue& venue : source.venues) items.push_back({venue.id, venue.name, gt().venues_imported_hint});
+      // The game's venues' brightness (the game's imported_venue_brightness_<game>), above its venues.
+      const char* brightness_cvar = nullptr;
+      for (const SourceGameInfo& info : SourceGames()) {
+        if (info.game == source.game) brightness_cvar = info.venue_brightness_cvar;
+      }
+      auto brightness_row = [this, &rows, brightness_cvar, game = source.game] {
+        if (!brightness_cvar) return;
+        OptionRow row;
+        row.id = std::string("venues_brightness:") + SourceGameId(game);
+        row.title = gt().venues_brightness;
+        row.sub = gt().venues_brightness_sub;
+        row.help = gt().venues_brightness_help;
+        const auto it = own_.venue_brightness.find(brightness_cvar);
+        const int current = it != own_.venue_brightness.end() ? it->second : 100;
+        row.index = 0;
+        for (size_t i = 0; i < std::size(kVenueBrightness); ++i) {
+          row.values.push_back(std::to_string(kVenueBrightness[i]) + " %");
+          if (kVenueBrightness[i] == current) row.index = int(i);
+        }
+        row.child = true;
+        const std::string cvar = brightness_cvar;
+        row.apply = [this, cvar](int index) { own_.venue_brightness[cvar] = kVenueBrightness[size_t(index)]; };
+        rows.Push(std::move(row));
+      };
+      rows.Fold(std::string("venues:") + SourceGameId(source.game), SourceGameName(source.game),
+                 gt().venues_imported_help, own_.venues_off, items, brightness_row);
+    }
+  }
+}
+
+void GuitarHero::InstrumentRows(SettingsRows& rows) {
+  // The imported guitars and basses (GHWoRRecomp 2026-12-02): a game's row that folds, its instruments under it, a
+  // switch each (imported_instruments_off).
+  if (character_sources_) {
+    for (const CharacterSource& source : *character_sources_) {
+      if (source.instruments.empty()) continue;
+      std::vector<FoldItem> items;
+      for (const ImportedInstrument& instrument : source.instruments) {
+        items.push_back({instrument.id, instrument.name, instrument.bass ? gt().instruments_bass : gt().instruments_guitar});
+      }
+      rows.Fold(std::string("instruments:") + SourceGameId(source.game), SourceGameName(source.game),
+                 gt().instruments_help, own_.instruments_off, items);
+    }
+  }
+}
+
+float GuitarHero::RowsWidth(Page page) const {
+  return game::kHighwayPreview && page == Page::kModsHighway ? 430.0f : 0.0f;
+}
+
+void GuitarHero::DrawPanel(Page, const ImRect& rect) { HighwayPanel(rect); }
+
+void GuitarHero::ResetPage(Page page) {
+  switch (page) {
+    case Page::kModsHighway:
+      ResetHighwayOptions(own_);
+      break;
+    case Page::kModsStage:
+      own_.venues_off.clear();
+      for (auto& [cvar, percent] : own_.venue_brightness) percent = 100;
+      break;
+    case Page::kModsInstruments:
+      own_.instruments_off.clear();
+      break;
+    default:
+      break;
+  }
+}
+
+std::optional<Hints> GuitarHero::WindowHints() const {
+  // Launcher 3.30.1: the Highway folder's list.
+  if (folder_menu_.open) {
+    return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kB, t_.cancel}};
+  }
+  // Launcher 3.30: the Highway gallery's (Mods > Highway): five, its own list on LB / RB.
+  if (gallery_.open) {
+    return Hints{{HintKey::kA, gt().hint_use}, {HintKey::kX, gt().hint_favorite}, {HintKey::kY, gt().hint_dim},
+            {HintKey::kBumpers, t_.hint_filter}, {HintKey::kB, t_.cancel}};
+  }
+  return {};
+}
+
+std::optional<Hints> GuitarHero::PageHints(Page page) const {
+  switch (page) {
+    case Page::kModsHighway:
+    case Page::kModsStage:
+    case Page::kModsInstruments:
+      if (AnyRowEditing()) return {};
+      // GHWoRRecomp 2026-12-02: a game's row that folds (Mods > Stage's venues, Mods > Instruments): A shows its items,
+      // X sets all of them.
+      if (settings_row_id_.rfind("fold:", 0) == 0) {
+        const bool venues = settings_row_id_.rfind("fold:venues:", 0) == 0;
+        return Hints{{HintKey::kA, venues ? gt().venues_hint_open : gt().instruments_hint_open},
+                {HintKey::kX, venues ? gt().venues_hint_all : gt().instruments_hint_all},
+                {HintKey::kY, t_.more_info},
+                {HintKey::kB, t_.hint_back}};
+      }
+      // Launcher 3.30: the Highway section's folder and image rows open something.
+      return Hints{{HintKey::kA, settings_row_id_ == "highway_image"    ? gt().hint_choose_image
+                            : settings_row_id_ == "highway_folder" ? gt().hint_choose_folder
+                                                                   : t_.hint_edit},
+              {HintKey::kX, t_.hint_reset},
+              {HintKey::kY, t_.more_info},
+              {HintKey::kB, t_.hint_back}};
+    case Page::kCustomCharacters:
+      // GHWoRRecomp 2026-12-10: a button, a character in the game (A switches it, X its list), one not imported, a
+      // list (A its menu).
+      if (custom_focus_kind_ == 1) {
+        return Hints{{HintKey::kA, t_.dlc_hint_toggle}, {HintKey::kX, gt().custom_list_move}, {HintKey::kY, t_.more_info},
+                {HintKey::kB, t_.hint_back}};
+      }
+      if (custom_focus_kind_ == 2) {
+        return Hints{{HintKey::kX, gt().custom_list_move}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      }
+      if (custom_focus_kind_ == 4) return Hints{{HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};  // not compatible
+      if (custom_focus_kind_ == 3) {
+        return Hints{{HintKey::kA, gt().custom_list_options}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      }
+      return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+    case Page::kCustomSongs:
+      return Hints{{HintKey::kX, gt().songs_hint_folder}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+    case Page::kModsImport:
+      // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).
+      return Hints{{HintKey::kA, import_focus_kind_ == 1 ? t_.dlc_hint_toggle : t_.hint_select}, {HintKey::kY, t_.more_info},
+              {HintKey::kB, t_.hint_back}};
+    case Page::kModsCharacters:
+      // A game's buttons, a game or a character (A opens it, X switches all of it), a look (A switches it), a game's
+      // songs' band (A changes it; then left and right step it, A ends).
+      if (AnyRowEditing()) return Hints{{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
+      switch (characters_focus_kind_) {
+        case 4:
+          return Hints{{HintKey::kA, t_.hint_edit}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+        case 1:
+          return Hints{{HintKey::kA, gt().characters_hint_open}, {HintKey::kX, gt().characters_hint_all},
+                  {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+        case 2:
+          return Hints{{HintKey::kA, t_.dlc_hint_toggle}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+        case 3:
+          return Hints{{HintKey::kA, gt().characters_hint_open_game}, {HintKey::kX, gt().characters_hint_all},
+                  {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+        default:
+          return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      }
+    default:
+      return {};
+  }
+}
+
+void GuitarHero::PlayOffer(const ImRect& rect) {
+  if (!game::kCharacterImport || !game::kHasModPacks || own_.import_offer_seen) return;
+  // GHWoRRecomp 2026-12-02: the player's other Guitar Hero recomps found with nothing imported from them yet: a
+  // button of its own at the strip's right, to Mods > Import, until that section is first opened.
+  if (!character_sources_ && !character_scan_.valid()) ReadCharacterSources();
+  std::vector<const char*> offered;
+  if (character_sources_) {
+    for (const CharacterSource& s : *character_sources_) {
+      if (s.game == SourceGame::kGh3 || s.game == SourceGame::kGhwtde || s.found.empty() || s.imported) continue;
+      for (const SourceGameInfo& info : SourceGames()) {
+        if (info.game == s.game) offered.push_back(info.name);
+      }
+    }
+  }
+  if (!offered.empty()) {
+    char text[160];
+    if (offered.size() == 1) {
+      std::snprintf(text, sizeof(text), gt().play_import_one, offered.front());
+    } else {
+      std::snprintf(text, sizeof(text), "%s", gt().play_import_many);
+    }
+    constexpr Type kOffer{Font::kSemiBold, 15};
+    const float width = Px(16.0f) + Px(18.0f) + Px(10.0f) + MeasureText(kOffer, text).x + Px(10.0f) + Px(16.0f) +
+                        Px(16.0f);
+    ImRect button(ImVec2(rect.Max.x - width, rect.Min.y),
+                  ImVec2(rect.Max.x, rect.Max.y));
+    ItemState state = Item("##import_offer", button);
+    FillRect(button, state.hovered ? Fade(col::kAccent, 0.16f) : Fade(col::kAccent, 0.08f), 12.0f);
+    StrokeRect(button, Fade(col::kAccent, state.hovered ? 0.9f : 0.6f), 12.0f);
+    DrawIcon(Icon::kGuitar, ImVec2(button.Min.x + Px(16.0f), button.GetCenter().y - Px(9.0f)), 18.0f, col::kAccent,
+             2.0f);
+    DrawLabel(kOffer, ImVec2(button.Min.x + Px(16.0f) + Px(18.0f) + Px(10.0f), button.Min.y), col::kText, text,
+              button.GetHeight());
+    DrawIcon(Icon::kArrowRight, ImVec2(button.Max.x - Px(16.0f) - Px(16.0f), button.GetCenter().y - Px(8.0f)), 16.0f,
+             col::kTextSoft, 2.0f);
+    if (state.focused) FocusRing(button, 12.0f);
+    if (state.pressed) Navigate(Page::kModsImport, true);
+  }
+}
+
+std::function<void()> GuitarHero::PackGoes(const std::filesystem::path& folder) {
+  // An imported game's highways (highway_import.h): its pictures out of the gallery once the pack is gone, but those
+  // another pack lists.
+  const std::vector<std::filesystem::path> pictures = ReadImportedHighways(folder);
+  if (pictures.empty()) return {};
+  return [this, folder, pictures] {
+    Log("mod pack %s: %d of its %d highways' pictures deleted", LogText(folder.filename().wstring()).c_str(),
+        RemoveHighwayPictures(pictures, ModsFolder(exe_dir_), folder), int(pictures.size()));
+  };
+}
+
+}  // namespace launcher
