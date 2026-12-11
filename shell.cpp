@@ -476,7 +476,7 @@ std::vector<App::Hint> App::PageHints() const {
     Extraction::State extraction = extraction_.Get().state;
     switch (install_step_) {
       case InstallStep::kWelcome:
-        return {{HintKey::kA, t_.continue_label}, {HintKey::kB, t_.quit}};
+        return {{HintKey::kA, t_.start}, {HintKey::kB, t_.quit}};
       case InstallStep::kChooseIso:
         // A presses the step's main button: Browse until the file is valid, then Extract (X browses again); after a
         // wrong file, "Choose another file".

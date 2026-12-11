@@ -78,6 +78,23 @@ void App::PageBar(const ImRect& window, float margin, float bottom, bool version
   }
 }
 
+float App::SupportButton(float right, float cy) {
+  constexpr Type kText{Font::kUiSemiBold, 17};
+  const float w = Px(18.0f + 20.0f + 10.0f) + MeasureText(kText, t_.support).x + Px(18.0f);
+  const ImRect r(ImVec2(right - w, cy - Px(24.0f)), ImVec2(right, cy + Px(24.0f)));
+  ItemState state = Item("##support", r);
+  header_items_.push_back(ImGui::GetItemID());
+  if (!header_focus_) header_focus_ = header_items_.back();
+  FillRect(r, col::kGlass, kPill);
+  if (state.hovered) FillRect(r, Hex(0xFFFFFF, 20), kPill);
+  StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 64 : 20), kPill);
+  DrawIcon(Icon::kHeartOpen, ImVec2(r.Min.x + Px(18.0f), cy - Px(10.0f)), 20.0f, ink::kRed, 2.0f);
+  LabelMid(kText, r.Min.x + Px(48.0f), cy, ink::kWhite, t_.support);
+  if (state.focused) FocusHalo(r, kPill, 3.0f, 3.0f);
+  if (state.pressed) Donate();
+  return r.Min.x;
+}
+
 void App::TopBar(const ImRect& window) {
   const float cy = window.Min.y + Px(76.0f);
 
@@ -162,21 +179,7 @@ void App::TopBar(const ImRect& window) {
     x = avatar.Min.x - Px(14.0f);
   }
   constexpr Type kText{Font::kUiSemiBold, 17};
-  {
-    const float w = Px(18.0f + 20.0f + 10.0f) + MeasureText(kText, t_.support).x + Px(18.0f);
-    ImRect r(ImVec2(x - w, cy - Px(24.0f)), ImVec2(x, cy + Px(24.0f)));
-    ItemState state = Item("##support", r);
-    header_items_.push_back(ImGui::GetItemID());
-    if (!header_focus_) header_focus_ = header_items_.back();
-    FillRect(r, col::kGlass, kPill);
-    if (state.hovered) FillRect(r, Hex(0xFFFFFF, 20), kPill);
-    StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 64 : 20), kPill);
-    DrawIcon(Icon::kHeartOpen, ImVec2(r.Min.x + Px(18.0f), cy - Px(10.0f)), 20.0f, ink::kRed, 2.0f);
-    LabelMid(kText, r.Min.x + Px(48.0f), cy, ink::kWhite, t_.support);
-    if (state.focused) FocusHalo(r, kPill, 3.0f, 3.0f);
-    if (state.pressed) Donate();
-    x = r.Min.x - Px(14.0f);
-  }
+  x = SupportButton(x, cy) - Px(14.0f);
   {
     const Device device = ConnectedDevice();
     const char* names[] = {t_.device_keyboard, t_.device_guitar, t_.device_drums, t_.device_gamepad};

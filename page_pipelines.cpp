@@ -1,23 +1,19 @@
 // RecompLauncher - "Compiling shaders": NativeXRenderer's pipelines compiled before Play (pipelines.h).
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
 #include "app.h"
 #include "game.h"
 #include "pages.h"
+#include "ui/board.h"
 
 namespace launcher {
 
 using namespace ui;
 
-namespace {
-
-constexpr Type kCount{Font::kSemiBold, 15};
-constexpr Type kHint{Font::kRegular, 14};
-
-}  // namespace
 
 bool App::PreparePipelinesFirst(const std::wstring& arguments) {
   if (preparing_) {
@@ -55,56 +51,66 @@ void App::PreparingScreen(ImVec2 size) {
   if (!preparing_) {
     return;
   }
-  PipelinePreparation::Progress progress = preparation_.Get();
-  ImVec2 origin = ImGui::GetMainViewport()->Pos;
-  // Launcher 3.18: as the first run's steps, a column over the art at its left (no card), centred in the window's
-  // height (the screen has no header nor footer).
+  // GXNova's redesign (WoR-Compilando-shaders): a column over the game's picture, in the window's middle; no bars.
+  const PipelinePreparation::Progress progress = preparation_.Get();
+  Board board(size);
+  const ImRect window = BoardWindow(size);
   Background(size, 0.0f);
-  constexpr Type kTitle{Font::kDisplaySemiBold, 60, 0.015f};
-  constexpr Type kLead{Font::kRegular, 17};
-  const float x = origin.x + Px(56.0f);
-  const float width = std::min(Px(500.0f), size.x - Px(112.0f));
-  const std::string title = Title(t_.compiling_title);
-  const float title_height = DrawParagraph(kTitle, ImVec2(0, 0), std::max(width, Px(520.0f)), 1.05f, 0, title, false);
-  const float lead_height = DrawParagraph(kLead, ImVec2(0, 0), width, 1.55f, 0, t_.compiling_text, false);
-  const float block = title_height + Px(16.0f) + lead_height + Px(30.0f) + Px(8.0f) + Px(10.0f) + LineHeight(kCount) +
-                      Px(40.0f) + Px(48.0f);
-  float y = Snap(origin.y + std::max(Px(40.0f), (size.y - block) * 0.5f));
+  constexpr Type kTitle{Font::kTitle, 90, -0.03f};
+  constexpr Type kLead{Font::kUiRegular, 22};
+  constexpr Type kCount{Font::kUiBold, 19};
+  constexpr Type kNote{Font::kUiRegular, 17};
+  const float x = window.Min.x + Px(120.0f);
+  const float width = Px(780.0f);
+  const float title_h = DrawParagraph(kTitle, ImVec2(0, 0), width, 1.02f, 0, t_.compiling_title, false);
+  const float lead_h = DrawParagraph(kLead, ImVec2(0, 0), width, 1.5f, 0, t_.compiling_text, false);
+  const float progress_h = progress.total ? Px(14.0f + 14.0f) + LineHeight(kCount) : Px(48.0f);
+  const float block = title_h + Px(26.0f) + lead_h + Px(40.0f) + progress_h + Px(46.0f + 68.0f);
+  float y = window.GetCenter().y - block * 0.5f;
+  y += DrawParagraph(kTitle, ImVec2(x, y), width, 1.02f, col::kText, t_.compiling_title) + Px(26.0f);
+  y += DrawParagraph(kLead, ImVec2(x, y), width, 1.5f, Hex(0xD8CEC8), t_.compiling_text) + Px(40.0f);
 
-  y += DrawParagraph(kTitle, ImVec2(x, y), std::max(width, Px(520.0f)), 1.05f, col::kText, title) + Px(16.0f);
-  y += DrawParagraph(kLead, ImVec2(x, y), width, 1.55f, col::kTextSoft, t_.compiling_text) + Px(30.0f);
-
-  // The bar (live progress: the accent) and the count under it; a turning arc until the game's tool has counted its
-  // work.
+  // The bar and the count; a turning ring until the game's tool has counted its work.
   if (progress.total) {
-    Progress(ImRect(ImVec2(x, y), ImVec2(x + width, y + Px(8.0f))),
-             float(double(progress.done) / double(progress.total)), col::kChip, col::kAccent);
+    const float fraction = float(double(progress.done) / double(progress.total));
+    const ImRect bar(ImVec2(x, y), ImVec2(x + width, y + Px(14.0f)));
+    FillRect(bar, Hex(0xFFFFFF, 31), 7.0f);
+    if (fraction > 0.0f) {
+      FillRect(ImRect(bar.Min, ImVec2(bar.Min.x + std::max(bar.GetHeight(), bar.GetWidth() * fraction), bar.Max.y)), col::kAccent, 7.0f);
+    }
+    y += Px(14.0f + 14.0f);
     char text[96];
     std::snprintf(text, sizeof(text), t_.compiling_count, int(progress.done), int(progress.total));
-    DrawLabel(kCount, ImVec2(x, y + Px(8.0f) + Px(10.0f)), col::kTextSoft, text);
+    DrawLabel(kCount, ImVec2(x, y), col::kText, text);
+    const std::string percent = std::to_string(int(fraction * 100.0f)) + " %";
+    DrawLabel(kCount, ImVec2(x + width - MeasureText(kCount, percent).x, y), ink::kWarmNote, percent);
+    y += LineHeight(kCount);
   } else {
+    constexpr float kPi = 3.14159265f;
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    float radius = Px(10.0f);
-    ImVec2 center(x + radius, y + radius);
-    float start = float(ImGui::GetTime()) * 5.0f;
-    draw->PathArcTo(center, radius, 0.0f, 6.2831853f, 32);
-    draw->PathStroke(col::kChip, ImDrawFlags_None, Px(2.5f));
-    draw->PathArcTo(center, radius, start, start + 1.9f, 16);
-    draw->PathStroke(col::kAccent, ImDrawFlags_None, Px(2.5f));
+    const ImVec2 center(x + Px(24.0f), y + Px(24.0f));
+    const float radius = Px(21.5f);
+    draw->AddCircle(center, radius, Hex(0xFFFFFF, 36), 64, Px(5.0f));
+    const float start = float(std::fmod(ImGui::GetTime() / 0.9, 1.0)) * kPi * 2.0f - kPi * 0.75f;
+    draw->PathArcTo(center, radius, start, start + kPi * 0.5f, 24);
+    draw->PathStroke(col::kAccent, ImDrawFlags_None, Px(5.0f));
+    LabelMid(kCount, x + Px(66.0f), center.y, ink::kWarm, t_.preparing);
+    y += Px(48.0f);
   }
-  y += Px(8.0f) + Px(10.0f) + LineHeight(kCount) + Px(40.0f);
+  y += Px(46.0f);
 
   // Skip (B, Escape or a click): the game starts now and compiles as it draws.
-  KeyButtonSpec skip{KeyLook::kGhost, 'B', Type{Font::kSemiBold, 16}, 48, 22, 12, 22, 10};
-  std::string skip_label = t_.compiling_skip;
-  bool pressed = KeyButton("##skip_compiling", ImVec2(x + Px(2.0f), y), skip, skip_label).pressed;
+  PillSpec skip;
+  skip.has_key = true;
+  skip.key = PadButton::kB;
+  const bool pressed = PillButton("##skip_compiling", ImVec2(x, y), skip, t_.compiling_skip).pressed;
   ImGui::SetItemDefaultFocus();
   if (pressed || ButtonPressed(PadButton::kB) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
     preparation_.Skip();
   }
-  float hint_x = x + Px(2.0f) + KeyButtonWidth(skip, skip_label) + Px(16.0f);
-  DrawParagraph(kHint, ImVec2(hint_x, y + Px(4.0f)), std::max(Px(200.0f), x + width + Px(120.0f) - hint_x), 1.4f,
-                col::kTextDim, t_.compiling_skip_hint);
+  const float hint_x = x + PillWidth(skip, t_.compiling_skip) + Px(22.0f);
+  const float hint_h = DrawParagraph(kNote, ImVec2(0, 0), Px(380.0f), 1.45f, 0, t_.compiling_skip_hint, false);
+  DrawParagraph(kNote, ImVec2(hint_x, y + Px(34.0f) - hint_h * 0.5f), Px(380.0f), 1.45f, ink::kWarmNote, t_.compiling_skip_hint);
 }
 
 }  // namespace launcher

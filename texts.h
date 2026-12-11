@@ -923,7 +923,15 @@ struct Texts {
   const char* delete_note;
   const char* migrate_installation_text;
   const char* migrate_profile_text;  // %s: the profile
-  const char* migrate_backups_note;  // names the folder backups\ itself
+  const char* migrate_backups_note;
+  // GXNova's first run and "Compiling shaders" (launcher 4).
+  const char* first_start;
+  const char* space_needed;  // %s GB
+  const char* space_free;    // %s GB
+  const char* extract_failed_hint;
+  const char* stopped;
+  const char* iso_ok;
+  const char* preparing;  // names the folder backups\ itself
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

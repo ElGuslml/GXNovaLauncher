@@ -18,6 +18,9 @@ GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_lau
   dialogs, over the background blurred (ui/backdrop.h). The avatars are the design's (64-unit art on a dark disc) and
   the profiles' six colors are its: a profile keeps its color's index, so an older launcher shows it in its old color.
   Dates with the month's name ("3 de diciembre").
+- The first run's four steps (WoR-Instalar-1 to -4) and "Compiling shaders" in the redesign: the game's name, the steps
+  and Support in the first run's bar; Enter (or the footer's A) presses the step's main button. "Review settings" leads
+  to Home until the settings are redrawn.
 - **A game that moves to it adds to its `res/launcher.rc`** the fonts IDR_FONT_UI_REGULAR .. IDR_FONT_TITLE and the
   picture, and to its `palette.h` kGlass, kGlassCard, kGlassDark, kVeil and kAvatar (GHWoRRecomp's are the example).
 

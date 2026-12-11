@@ -855,6 +855,13 @@ const Texts kEnglish = {
     .migrate_installation_text = "The saves this launcher kept here.",
     .migrate_profile_text = "The ones already in %s's profile.",
     .migrate_backups_note = "What is replaced is kept in backups\\.",
+    .first_start = "First start",
+    .space_needed = "%s GB on the launcher's drive.",
+    .space_free = "You have %s GB free",
+    .extract_failed_hint = "Something went wrong writing the files. Check the drive and try again.",
+    .stopped = "Stopped",
+    .iso_ok = "ISO verified",
+    .preparing = "Getting ready…",
 };
 
 const Texts kGerman = {
@@ -1703,6 +1710,13 @@ const Texts kGerman = {
     .migrate_installation_text = "Die Spielstände, die dieser Launcher hier hatte.",
     .migrate_profile_text = "Die, die schon im Profil von %s waren.",
     .migrate_backups_note = "Was ersetzt wird, bleibt in backups\\ erhalten.",
+    .first_start = "Erster Start",
+    .space_needed = "%s GB auf dem Laufwerk des Launchers.",
+    .space_free = "Du hast %s GB frei",
+    .extract_failed_hint = "Beim Schreiben der Dateien ist etwas schiefgegangen. Prüfe das Laufwerk und versuche es erneut.",
+    .stopped = "Angehalten",
+    .iso_ok = "ISO geprüft",
+    .preparing = "Wird vorbereitet…",
 };
 
 const Texts kFrench = {
@@ -2551,6 +2565,13 @@ const Texts kFrench = {
     .migrate_installation_text = "Les sauvegardes que ce launcher gardait ici.",
     .migrate_profile_text = "Celles qui étaient déjà dans le profil de %s.",
     .migrate_backups_note = "Ce qui est remplacé est gardé dans backups\\.",
+    .first_start = "Premier lancement",
+    .space_needed = "%s Go sur le disque du launcher.",
+    .space_free = "Vous avez %s Go libres",
+    .extract_failed_hint = "L'écriture des fichiers a échoué. Vérifiez le disque et réessayez.",
+    .stopped = "Arrêté",
+    .iso_ok = "ISO vérifié",
+    .preparing = "Préparation…",
 };
 
 const Texts kSpanish = {
@@ -2804,7 +2825,7 @@ const Texts kSpanish = {
     .own_copy = "El launcher no incluye archivos del juego. Usa una copia que te pertenezca.",
     .start = "Comenzar",
     .choose_title = "Elige tu ISO",
-    .choose_text = "Selecciona el archivo .iso de %s para Xbox 360. Comprobaremos que sea el juego correcto antes de extraerlo.",
+    .choose_text = "Elige el archivo .iso de %s. Antes de extraerlo, el launcher comprueba que sea el correcto.",
     .drop_here = "Arrastra el archivo .iso aquí",
     .checking_iso = "Verificando…",
     .iso_valid = "ISO válido",
@@ -3398,6 +3419,13 @@ const Texts kSpanish = {
     .migrate_installation_text = "Las partidas que este launcher tenía guardadas aquí.",
     .migrate_profile_text = "Las que ya estaban en el perfil de %s.",
     .migrate_backups_note = "Lo que se reemplaza se guarda en backups\\.",
+    .first_start = "Primer arranque",
+    .space_needed = "%s GB en el disco del launcher.",
+    .space_free = "Tienes %s GB libres",
+    .extract_failed_hint = "Algo falló al escribir los archivos. Revisa el disco y vuelve a intentarlo.",
+    .stopped = "Detenido",
+    .iso_ok = "ISO verificado",
+    .preparing = "Preparando…",
 };
 
 const Texts kItalian = {
@@ -4245,6 +4273,13 @@ const Texts kItalian = {
     .migrate_installation_text = "I salvataggi che questo launcher teneva qui.",
     .migrate_profile_text = "Quelli che erano già nel profilo di %s.",
     .migrate_backups_note = "Ciò che viene sostituito è conservato in backups\\.",
+    .first_start = "Primo avvio",
+    .space_needed = "%s GB sul disco del launcher.",
+    .space_free = "Hai %s GB liberi",
+    .extract_failed_hint = "Qualcosa è andato storto scrivendo i file. Controlla il disco e riprova.",
+    .stopped = "Interrotto",
+    .iso_ok = "ISO verificata",
+    .preparing = "Preparazione…",
 };
 
 }  // namespace

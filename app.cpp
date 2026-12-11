@@ -488,6 +488,14 @@ void App::FrameContents(ImVec2 size) {
                    ImGuiWindowFlags_NoScrollWithMouse);
   ImGui::PopStyleVar(3);
 
+  // A hint clicked in the last frame: A's presses what has the focus (the profile's form and the first run take it as
+  // their main button).
+  hint_now_ = hint_next_;
+  hint_next_ = false;
+  if (installing_) {
+    header_items_.clear();
+    header_focus_ = 0;
+  }
   // "Compiling shaders" first: it runs after Play, and its poll is what starts the game.
   // Both screens ask too (Quit, Donate's browser: AskConfirm), so the confirmation is drawn after them as after the
   // pages (launcher 3.35.1: until then the first run's Quit opened a dialog that was never drawn, and the launcher
@@ -535,9 +543,6 @@ void App::FrameContents(ImVec2 size) {
     header_items_.clear();
     header_focus_ = 0;
   }
-  // A hint clicked in the last frame: A's presses what has the focus (the profile's form takes it as its Save).
-  hint_now_ = hint_next_;
-  hint_next_ = false;
   if (HintClicked(HintKey::kA) && board && page_ != Page::kProfileEdit) {
     const ImGuiContext& g = *GImGui;
     ImGui::ActivateItemByID(g.NavId && g.NavCursorVisible ? g.NavId : last_page_focus_);

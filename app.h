@@ -198,6 +198,10 @@ class App {
     HintKey key = HintKey::kA;
   };
   void TopBar(const ImRect& window);
+  // Support (Donate) with its right edge at `right`, centred on `cy`; where it starts.
+  float SupportButton(float right, float cy);
+  // The first run's bar: the game's name, the steps, Support.
+  void InstallBar(const ImRect& window);
   // The page's own hints, a click on one its button's press in the next frame: Pressed, for a controller's button or
   // its hint; HintClicked, for the hint alone (A's: what has the focus is pressed, App::FrameContents).
   void PageBar(const ImRect& window, float margin, float bottom, bool version);
