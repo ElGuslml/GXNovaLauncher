@@ -41,7 +41,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 3;
+constexpr int kConverterVersion = 5;
 
 // --- text -------------------------------------------------------------------------------------------------------------
 
@@ -295,7 +295,13 @@ struct Source {
   std::vector<Signature> signatures;
   Part guitar, bass;
   bool drums = false, vocals = false;
+  std::vector<std::pair<int64_t, DrumPiece>> hits;  // the drums' hardest difficulty, in order
   std::vector<std::pair<int64_t, std::string>> sections;
+  struct Sung {
+    int64_t tick = 0, end = 0;  // end 0: not said
+    std::string text;
+  };
+  std::vector<Sung> lyrics;  // in order
   Ini song;  // a .chart's [Song]
 };
 
@@ -477,6 +483,32 @@ std::optional<std::string> SectionEvent(std::string_view value) {
   return std::string(Trim(name));
 }
 
+// E "<text>"'s text, or nothing.
+std::optional<std::string_view> TextEvent(std::string_view value) {
+  if (value.empty() || value[0] != 'E') return std::nullopt;
+  value = Trim(value.substr(1));
+  if (value.size() < 2 || value.front() != '"' || value.back() != '"') return std::nullopt;
+  return value.substr(1, value.size() - 2);
+}
+
+// The lyrics among the texts of a song's events: "lyric Hel-", and "phrase_end" the end of the one before. A "+"
+// is the one before held on.
+void AddLyric(std::vector<Source::Sung>& lyrics, int64_t tick, int64_t end, std::string_view text) {
+  if (Trim(text) == "+") {
+    if (!lyrics.empty()) lyrics.back().end = std::max(lyrics.back().end, end ? end : tick);
+    return;
+  }
+  lyrics.push_back({tick, end, std::string(Trim(text))});
+}
+void LyricEvent(std::vector<Source::Sung>& lyrics, int64_t tick, std::string_view text) {
+  constexpr std::string_view kLyric = "lyric ";
+  if (text.substr(0, kLyric.size()) == kLyric) {
+    AddLyric(lyrics, tick, 0, text.substr(kLyric.size()));
+  } else if (text == "phrase_end" && !lyrics.empty() && !lyrics.back().end && tick > lyrics.back().tick) {
+    lyrics.back().end = tick;
+  }
+}
+
 // The sources' numbers of song.ini: the natural HOPO's distance in ticks (else the file kind's own) and the longest
 // sustain Clone Hero drops.
 int HopoThreshold(const Ini& ini, int res, int otherwise) {
@@ -487,6 +519,61 @@ int HopoThreshold(const Ini& ini, int res, int otherwise) {
 int64_t SustainCutoff(const Ini& ini, int64_t otherwise) {
   const int n = Number(Get(ini, "sustain_cutoff_threshold"), -1);
   return n >= 0 ? n : otherwise;
+}
+
+// The drums' lanes as the kit's pieces. Lane 0 the kick, 1 the snare, 2 to 4 yellow, blue and green (five lanes: orange
+// and green 4 and 5), 32 the second kick. `cymbal` (a lane at a time) where the chart tells cymbals from toms; where it
+// does not, the yellow is the hi-hat, the green a crash when it comes with a kick (else the floor tom) and the blue the
+// ride when it keeps time (else a tom).
+struct DrumLane {
+  int64_t tick;
+  int lane;
+  bool cymbal;
+};
+std::vector<std::pair<int64_t, DrumPiece>> KitPieces(std::vector<DrumLane> lanes, bool told, bool five, int res) {
+  std::stable_sort(lanes.begin(), lanes.end(), [](const DrumLane& a, const DrumLane& b) { return a.tick < b.tick; });
+  std::set<int64_t> kicks;
+  std::vector<int64_t> blues, yellows;
+  for (const DrumLane& l : lanes) {
+    if (l.lane == 0 || l.lane == 32) kicks.insert(l.tick);
+    if (l.lane == 3) blues.push_back(l.tick);
+    if (l.lane == 2) yellows.push_back(l.tick);
+  }
+  auto around = [&](const std::vector<int64_t>& v, int64_t tick) {  // in the two beats before and after
+    return std::upper_bound(v.begin(), v.end(), tick + 2 * res) - std::lower_bound(v.begin(), v.end(), tick - 2 * res);
+  };
+  std::vector<std::pair<int64_t, DrumPiece>> out;
+  for (const DrumLane& l : lanes) {
+    DrumPiece p;
+    switch (l.lane) {
+      case 0: p = DrumPiece::kKick; break;
+      case 32: p = DrumPiece::kKickLeft; break;
+      case 1: p = DrumPiece::kSnare; break;
+      case 2: p = five || !told || l.cymbal ? DrumPiece::kHat : DrumPiece::kTom1; break;
+      case 3:
+        if (five) {
+          p = DrumPiece::kTom1;
+        } else if (told) {
+          p = l.cymbal ? DrumPiece::kRide : DrumPiece::kTom2;
+        } else {
+          p = around(blues, l.tick) >= 4 && around(yellows, l.tick) <= 1 ? DrumPiece::kRide : DrumPiece::kTom1;
+        }
+        break;
+      case 4:
+        if (five) {
+          p = DrumPiece::kCrash;
+        } else if (told) {
+          p = l.cymbal ? DrumPiece::kCrash : DrumPiece::kFloorTom;
+        } else {
+          p = kicks.count(l.tick) ? DrumPiece::kCrash : DrumPiece::kFloorTom;
+        }
+        break;
+      case 5: p = DrumPiece::kFloorTom; break;
+      default: continue;
+    }
+    out.emplace_back(l.tick, p);
+  }
+  return out;
 }
 
 // A notes.chart's.
@@ -534,14 +621,30 @@ Source ChartSource(const Chart& chart, const Ini& ini) {
   out.guitar = read("Single");
   out.bass = read("DoubleBass");
   if (!Any(out.bass)) out.bass = read("DoubleRhythm");
-  for (const char* d : kChartDiffs) {
-    for (const auto& [tick, value] : track(std::string(d) + "Drums")) {
-      if (!value.empty() && value[0] == 'N') out.drums = true;
+  for (int d = 3; d >= 0 && out.hits.empty(); --d) {
+    std::vector<DrumLane> lanes;
+    std::set<std::pair<int64_t, int>> cymbals;
+    bool five = false;
+    for (const auto& [tick, value] : track(std::string(kChartDiffs[d]) + "Drums")) {
+      const std::vector<std::string> p = Words(value);
+      if (p.size() < 2 || p[0] != "N") continue;
+      const int n = std::atoi(p[1].c_str());
+      if (n >= 66 && n <= 68) cymbals.emplace(tick, n - 64);
+      if (n == 5) five = true;
+      if ((n >= 0 && n <= 5) || n == 32) lanes.push_back({tick, n, false});
     }
+    for (DrumLane& l : lanes) l.cymbal = cymbals.count({l.tick, l.lane}) != 0;
+    // A stray note 5 in a four-lane chart does not make it five.
+    five = five && cymbals.empty() &&
+           std::count_if(lanes.begin(), lanes.end(), [](const DrumLane& l) { return l.lane == 5; }) > 8;
+    out.drums |= !lanes.empty();
+    out.hits = KitPieces(std::move(lanes), !cymbals.empty(), five, out.resolution);
   }
   for (const auto& [tick, value] : track("Events")) {
     if (std::optional<std::string> name = SectionEvent(value)) out.sections.emplace_back(tick, std::move(*name));
+    if (std::optional<std::string_view> text = TextEvent(value)) LyricEvent(out.lyrics, tick, *text);
   }
+  std::stable_sort(out.lyrics.begin(), out.lyrics.end(), [](const auto& a, const auto& b) { return a.tick < b.tick; });
   return out;
 }
 
@@ -811,11 +914,63 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
            });
   };
   out.drums = any_note("PART DRUMS", 95, 101);
+  if (const auto it = named.find("PART DRUMS"); out.drums && it != named.end()) {
+    // Expert's lanes from 96 (95 the second kick); 110 to 112 over a lane make it a tom.
+    std::vector<std::pair<int64_t, int64_t>> toms[3];
+    int64_t begun[3] = {-1, -1, -1};
+    std::vector<DrumLane> lanes;
+    bool five = false;
+    for (const MidiEvent& e : *it->second) {
+      if (e.note >= 110 && e.note <= 112 && (e.kind == 0x90 || e.kind == 0x80)) {
+        int64_t& b = begun[e.note - 110];
+        if (e.kind == 0x90) {
+          b = e.tick;
+        } else if (b >= 0) {
+          toms[e.note - 110].emplace_back(b, e.tick);
+          b = -1;
+        }
+      }
+      if (e.kind != 0x90 || e.note < 95 || e.note > 101) continue;
+      if (e.note == 101) five = true;
+      lanes.push_back({e.tick, e.note == 95 ? 32 : e.note - 96, true});
+    }
+    const bool told = !toms[0].empty() || !toms[1].empty() || !toms[2].empty() ||
+                      LowerAscii(Get(ini, "pro_drums")) == "true" || Get(ini, "pro_drums") == "1";
+    for (DrumLane& l : lanes) {
+      if (l.lane < 2 || l.lane > 4) continue;
+      for (const auto& [a, b] : toms[l.lane - 2]) l.cymbal &= !(l.tick >= a && l.tick < std::max(b, a + 1));
+    }
+    out.hits = KitPieces(std::move(lanes), told, five, out.resolution);
+  }
   out.vocals = any_note("PART VOCALS", 36, 84);
+  // The lyrics: PART VOCALS's, each as long as the note it starts with; else EVENTS's, as a .chart's.
+  if (const auto it = named.find("PART VOCALS"); it != named.end()) {
+    std::map<int64_t, int64_t> ends;  // a sung note's start: its end
+    int64_t begun[128];
+    std::fill(std::begin(begun), std::end(begun), -1);
+    for (const MidiEvent& e : *it->second) {
+      if (e.note < 36 || e.note > 84 || (e.kind != 0x90 && e.kind != 0x80)) continue;
+      if (e.kind == 0x90) {
+        begun[e.note] = e.tick;
+      } else if (begun[e.note] >= 0) {
+        ends[begun[e.note]] = e.tick;
+        begun[e.note] = -1;
+      }
+    }
+    for (const MidiEvent& e : *it->second) {
+      if (e.kind != 0x01 && e.kind != 0x05) continue;
+      const std::string t = MidiText(e);
+      if (t.empty() || t[0] == '[') continue;  // the band's: [play]
+      const auto end = ends.find(e.tick);
+      AddLyric(out.lyrics, e.tick, end == ends.end() ? 0 : end->second, t);
+    }
+  }
+  const bool vocals_lyrics = !out.lyrics.empty();
   if (const auto it = named.find("EVENTS"); it != named.end()) {
     for (const MidiEvent& e : *it->second) {
       if (e.kind < 0x01 || e.kind > 0x07 || e.kind == 0x03) continue;
       std::string t = MidiText(e);
+      if (!vocals_lyrics) LyricEvent(out.lyrics, e.tick, t);
       if (t.size() >= 2 && t.front() == '[' && t.back() == ']') t = t.substr(1, t.size() - 2);
       const bool practice = t.rfind("prc_", 0) == 0;  // Rock Band's: [prc_verse_1a]
       if (!practice && t.rfind("section ", 0) != 0 && t.rfind("section_", 0) != 0) continue;
@@ -875,16 +1030,17 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
 
   // The beats: to the audio's end, and three seconds past the last note.
   const double end_ms = std::max(double(length_ms), map.Ms(last_tick) + 3000.0);
+  std::vector<uint32_t> beats;
   Section fretbar;
   fretbar.s.type = "gh5_fretbar_note";
   fretbar.s.size = 4;
-  if (map.Ms(0) >= 1.0) out.song.beats.push_back(0);  // the audio starts before tick 0
-  for (int64_t tick = 0; out.song.beats.size() < 100000; tick += res) {
+  if (map.Ms(0) >= 1.0) beats.push_back(0);  // the audio starts before tick 0
+  for (int64_t tick = 0; beats.size() < 100000; tick += res) {
     const double ms = map.Ms(tick);
     if (ms > end_ms) break;
-    if (Round(ms) >= 0) out.song.beats.push_back(uint32_t(Round(ms)));
+    if (Round(ms) >= 0) beats.push_back(uint32_t(Round(ms)));
   }
-  for (uint32_t t : out.song.beats) fretbar.U32(t);
+  for (uint32_t t : beats) fretbar.U32(t);
   out.song.sections["fretbar"] = std::move(fretbar.s);
 
   Section timesig;
@@ -912,6 +1068,43 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
     markers.U32(CustomMarkerKey(text));
   }
   out.song.sections["guitarmarkers"] = std::move(markers.s);
+
+  // The singer's mouth. A phrase's end comes a while after its last syllable's.
+  std::vector<Lyric> lyrics;
+  for (const Source::Sung& l : source.lyrics) {
+    Lyric y;
+    y.start = map.Ms(l.tick);
+    if (l.end) y.end = std::min(map.Ms(l.end), source.vocals ? 1e9 : y.start + 1500.0);
+    y.text = l.text;
+    lyrics.push_back(std::move(y));
+  }
+  out.song.faces = MakeFaceClips(lyrics);
+
+  // The show.
+  ShowSong show;
+  show.id = id;
+  show.genre = Get(ini, "genre").empty() ? Get(source.song, "genre") : Get(ini, "genre");
+  show.beats = beats;
+  for (const auto& [tick, name] : source.sections) show.sections.emplace_back(map.Ms(tick), name);
+  std::stable_sort(show.sections.begin(), show.sections.end(),
+                   [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (size_t i = 0; i < lyrics.size(); ++i) {
+    const double next = i + 1 < lyrics.size() ? lyrics[i + 1].start : 1e18;
+    const double stop = lyrics[i].end > lyrics[i].start ? lyrics[i].end : lyrics[i].start + 800.0;
+    show.sung.emplace_back(lyrics[i].start, std::min(stop, next));
+  }
+  auto gems = [&](const Part& part) {
+    std::vector<ShowSong::Gem> list;
+    for (int d : {3, 2, 1, 0}) {
+      if (!part[size_t(d)] || !list.empty()) continue;
+      for (const Note& n : part[size_t(d)]->notes) list.push_back({map.Ms(n.tick), n.frets & 0x1F});
+    }
+    return list;
+  };
+  show.guitar = gems(guitar);
+  show.bass = gems(bass);
+  for (const auto& [tick, piece] : source.hits) show.drums.emplace_back(map.Ms(tick), piece);
+  out.song.show = MakeStageShow(show);
   return out;
 }
 

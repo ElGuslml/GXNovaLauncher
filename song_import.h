@@ -28,6 +28,9 @@
 #include <string>
 #include <vector>
 
+#include "lip_sync.h"
+#include "stage_show.h"
+
 #include "character_import.h"
 
 namespace launcher {
@@ -112,13 +115,13 @@ struct CustomSong {
   // are written empty.
   std::map<std::string, CustomSection> sections;
   std::vector<std::u16string> section_names;  // the guitar markers' texts (CustomMarkerKey)
-  std::vector<uint32_t> beats;                // the fretbars (ms): a camera shot every eight
+  StageShow show;                             // the lights, the cameras, the band (stage_show.h)
+  std::vector<FaceClip> faces;                // the singer's face, in order (lip_sync.h)
 };
 // The key a guitar marker names its section by: its text's, as the pak's .qs files write it.
 uint32_t CustomMarkerKey(const std::u16string& name);
 // The song's pak (<id>_song.pak.xen) as the imported songs' are laid out: the .note, the .mid.qb's empty arrays, the
-// section names in the five languages, and a .perf with generic camera shots and GH5's loop sets that WoR has (as
-// GHWoRRecomp's local_docs/evidence/132_clonehero/ch_chart.py writes it).
+// section names in the five languages, the song's show and its singer's face.
 std::vector<uint8_t> CustomSongPak(const CustomSong& song);
 
 }  // namespace launcher

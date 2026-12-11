@@ -17,6 +17,10 @@ Custom > Songs (GH Warriors of Rock, 2026-12-10; GHWoRRecomp's local_docs/132 se
   Left out, each with its reason: .sng, no guitar or bass, no audio or not .ogg, the same chart twice.
 - Checked note by note against scan-chart (MIT, used as a reference only): 217,477 notes in 250 tracks of 155 songs, no
   difference in times, frets, HOPOs, taps, lengths or star power. 1,070 damaged songs under the sanitizers: no error.
+- lip_sync.cpp: the singer's mouth from a song's synced lyrics (.chart's, or .mid's PART VOCALS): face animations in the
+  game's own format, the shapes of the mouth its own singers' (lip_poses.inc). Every song is converted again once.
+- stage_show.cpp: each song's show from its chart, by the game's own songs' rules: the light show and pyro, the camera cuts
+  and zooms, the hands on the necks, the drummer (a song with a drum chart), the crowd, the band's loops by genre.
 - Play waits for a scan as it waits for the mod packs.
 
 The Custom tab (GH Warriors of Rock, 2026-12-10, Gustavo's choice A of local_docs/launcher_design/

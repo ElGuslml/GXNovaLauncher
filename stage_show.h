@@ -1,0 +1,56 @@
+// The show of a song of the player's own (clonehero_import.h): the lights, the cameras, the hands on the necks, the
+// drummer, the crowd and the band's way of moving, made from its chart by the rules the game's own songs follow (how
+// each number was read: GHWoRRecomp's local_docs/136-stage-show.md). The same song gives the same show.
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace launcher {
+
+enum class DrumPiece { kKick, kKickLeft, kSnare, kHat, kRide, kCrash, kTom1, kTom2, kFloorTom };
+
+// What the show is made from. Times in milliseconds, each list in order.
+struct ShowSong {
+  std::string id, genre;
+  std::vector<uint32_t> beats;
+  std::vector<std::pair<double, std::string>> sections;
+  std::vector<std::pair<double, double>> sung;
+  struct Gem {
+    double t = 0;
+    uint32_t frets = 0;  // bits 0-4; none: the open note
+  };
+  std::vector<Gem> guitar, bass;
+  std::vector<std::pair<double, DrumPiece>> drums;
+};
+
+// A script the song runs at a time; its parameters are names or numbers.
+struct ShowEvent {
+  struct Param {
+    std::string key, name;  // `name` when it is one
+    float number = 0;
+  };
+  uint32_t t = 0;
+  std::string script;
+  std::vector<Param> params;
+};
+
+struct StageShow {
+  // The game's note tracks: a time and a word (velocity, note, length) in turn.
+  std::vector<uint32_t> lights, hands, drums, crowd;
+  struct Cut {
+    uint32_t t = 0, length = 0, shot = 0;
+  };
+  std::vector<Cut> cuts;
+  std::vector<ShowEvent> events;  // in order
+  // The band's loops (<name>_anims): the guitarist's, the bassist's, the singer's; a man's and a woman's.
+  std::array<std::array<std::string, 2>, 3> loops;
+};
+
+StageShow MakeStageShow(const ShowSong& song);
+
+}  // namespace launcher

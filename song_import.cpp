@@ -1105,8 +1105,8 @@ Bytes SongScripts(Span data, const std::string& key, const std::string& dlc) {
 }
 
 // ghm_song.perf_xml.
-Bytes PerfXml(const std::string& dlc) {
-  return MakeQb(K("songs\\" + dlc + ".perf.xml.qb"), {Item(K(dlc + "_scriptevents"), 0x0C, ArrayV(0x0A, {}))});
+Bytes PerfXml(const std::string& dlc, const std::vector<ValuePtr>& events = {}) {
+  return MakeQb(K("songs\\" + dlc + ".perf.xml.qb"), {Item(K(dlc + "_scriptevents"), 0x0C, ArrayV(0x0A, events))});
 }
 
 bool InSet(uint32_t n, std::initializer_list<uint32_t> s) { return std::find(s.begin(), s.end(), n) != s.end(); }
@@ -1166,7 +1166,7 @@ std::vector<Cam> Autocut(std::vector<Cam> notes) {
 const uint32_t kCamNote = K("gh5_camera_note"), kActorLoops = K("gh5_actor_loops");
 
 // ghm_song._actor_loops.
-Bytes ActorLoops(const std::string& sex) {
+Bytes ActorLoops(const std::string& sex, const std::array<std::array<std::string, 2>, 3>& loops = {}) {
   std::vector<uint32_t> w;
   auto member = [&](const char* pak, const char* st) {
     for (uint32_t x : {K(pak), K(st), K("guitarist_finger_anims_car_" + sex), K("fret_anims_rocker"),
@@ -1174,9 +1174,15 @@ Bytes ActorLoops(const std::string& sex) {
       w.push_back(x);
     }
   };
-  member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
-  member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
-  member("l_sing_jeffs_lowkey_anims", "L_SING_JeffS_Lowkey_anims_set");
+  for (size_t i = 0; i < 3; ++i) {  // a loop's set is named after it
+    const std::string& loop = loops[i][sex == "female" ? 1 : 0];
+    if (loop.empty()) {
+      member(i < 2 ? "l_guit_jeffs_lowkey_anims" : "l_sing_jeffs_lowkey_anims",
+             i < 2 ? "L_GUIT_JeffS_Lowkey_anims_set" : "L_SING_JeffS_Lowkey_anims_set");
+    } else {
+      member(loop.c_str(), (loop + "_set").c_str());
+    }
+  }
   member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
   for (uint32_t x : {K("L_DRUM_Loops_Standard_anims"), 0xFD6E3D97u, K("facial_anims_" + sex + "_rocker")}) w.push_back(x);
   Bytes out;
@@ -3010,23 +3016,40 @@ Bytes CustomSongPak(const CustomSong& song) {
   SortRows(rows);
 
   std::vector<OutItem> items;
-  for (const char* suf : kMidItems) items.push_back(Item(K(song.id + suf), 0x0C, ArrayV(0, {}, 0u)));
+  // The singer's face: each animation at its time, as the disc's songs play theirs.
+  auto face = [&](size_t i) { return K(song.id + "_face_" + std::to_string(i + 1)); };
+  std::vector<ValuePtr> faces;
+  for (size_t i = 0; i < song.faces.size(); ++i) {
+    faces.push_back(StructV({C(0x01, K("time"), WordV(song.faces[i].start_ms)),
+                             C(0x0D, K("scr"), WordV(K("band_playfacialanim"))),
+                             C(0x0A, K("params"), StructV({C(0x0D, K("name"), WordV(K("vocalist"))),
+                                                           C(0x0D, K("anim"), WordV(face(i)))}))}));
+  }
+  for (const char* suf : kMidItems) {
+    const std::string_view s = suf;
+    const std::vector<uint32_t>* track = s == "_anim_notes"        ? &song.show.hands
+                                         : s == "_drums_notes"     ? &song.show.drums
+                                         : s == "_crowd_notes"     ? &song.show.crowd
+                                         : s == "_lightshow_notes" ? &song.show.lights
+                                                                   : nullptr;
+    if (s == "_facial" && !faces.empty()) {
+      items.push_back(Item(K(song.id + suf), 0x0C, ArrayV(0x0A, faces)));
+    } else if (track && !track->empty()) {
+      items.push_back(Item(K(song.id + suf), 0x0C, WordsV(0x01, *track)));
+    } else {
+      items.push_back(Item(K(song.id + suf), 0x0C, ArrayV(0, {}, 0u)));
+    }
+  }
   std::vector<uint32_t> keys;
   for (const Row& r : rows) keys.push_back(r.key);
   items.push_back(Item(K(song.id + "_localized_strings"), 0x0C, WordsV(0x1C, keys)));
 
   Bytes perf;
   for (uint32_t x : {0x40A001A3u, K(song.id), 6u, K("perf"), 0x0930B9AEu, 0x6Cu, 0u}) A32(perf, x);
-  const size_t beats = song.beats.size();
-  const size_t cuts = beats > 1 ? (beats - 2) / 8 + 1 : 0;
   A32(perf, K("autocutcameras"));
-  A32(perf, uint32_t(cuts));
+  A32(perf, uint32_t(song.show.cuts.size()));
   A32(perf, kCamNote);
-  for (size_t i = 0; i < cuts; ++i) {
-    const uint32_t t = song.beats[i * 8];
-    const uint32_t end = song.beats[std::min(i * 8 + 8, beats - 1)];
-    AppendCam(perf, {t, std::min<uint32_t>(end - t, 0xFFFF), kStandIns[i % std::size(kStandIns)]});
-  }
+  for (const StageShow::Cut& c : song.show.cuts) AppendCam(perf, {c.t, c.length, c.shot});
   A32(perf, K("momentcameras"));
   A32(perf, 0);
   A32(perf, kCamNote);
@@ -3035,7 +3058,18 @@ Bytes CustomSongPak(const CustomSong& song) {
     A32(perf, K(std::string("car_") + sex + "_" + alt + "anim_struct_" + song.id));
     A32(perf, 1);
     A32(perf, kActorLoops);
-    Append(perf, ActorLoops(sex));
+    Append(perf, ActorLoops(sex, song.show.loops));
+  }
+  std::vector<ValuePtr> events;
+  for (const ShowEvent& e : song.show.events) {
+    std::vector<qb::Comp> params;
+    for (const ShowEvent::Param& p : e.params) {
+      uint32_t bits;
+      std::memcpy(&bits, &p.number, 4);
+      params.push_back(p.name.empty() ? C(0x02, K(p.key), WordV(bits)) : C(0x0D, K(p.key), WordV(K(p.name))));
+    }
+    events.push_back(StructV({C(0x01, K("time"), WordV(e.t)), C(0x0D, K("scr"), WordV(K(e.script))),
+                              C(0x0A, K("params"), StructV(std::move(params)))}));
   }
 
   const uint32_t name = K(song.id);
@@ -3048,8 +3082,9 @@ Bytes CustomSongPak(const CustomSong& song) {
     out.push_back(MakeEntry(K(std::string(".qs.") + kLangs[l][0]), K("songs/" + song.id + ".mid.qs"), name,
                             std::move(qs[size_t(l)])));
   }
-  out.push_back(MakeEntry(K(".qb"), K("songs\\" + song.id + ".perf.xml.qb"), name, PerfXml(song.id)));
+  out.push_back(MakeEntry(K(".qb"), K("songs\\" + song.id + ".perf.xml.qb"), name, PerfXml(song.id, events)));
   out.push_back(MakeEntry(K(".perf"), K("songs/" + song.id + ".perf"), name, std::move(perf)));
+  for (size_t i = 0; i < song.faces.size(); ++i) out.push_back(MakeEntry(kSka, face(i), face(i), song.faces[i].ska));
   return ghqb::WritePak(out);
 }
 
