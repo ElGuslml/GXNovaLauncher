@@ -41,8 +41,8 @@ struct CloneHeroSong {
   std::string search;    // its title, artist, album and charter in lower case, without accents
 };
 
-// Why a song is left out: "sng" (a .sng file), "chart" (its chart could not be read or has no
-// notes), "part" (no guitar, bass or drums), "audio" (no audio file), "format" (its audio is not Ogg Vorbis), "encrypted" (a
+// Why a song is left out: "sng" (a .sng file that could not be read), "chart" (its chart could not be read or has no
+// notes), "part" (no guitar, bass or drums), "audio" (no audio file), "format" (its audio is of another kind or could not be read), "encrypted" (a
 // Rock Band song's audio), "duplicate" (the same chart as another folder's). `detail`: the format, the other folder, or the error (English).
 struct CloneHeroLeftOut {
   std::string kind, detail;

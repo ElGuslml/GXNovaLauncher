@@ -25,14 +25,12 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "audio_file.h"
 #include "dlc.h"
 #include "gh_formats.h"
 #include "rockband_import.h"
+#include "sng_file.h"
 #include "song_import.h"
-#include "vorbis_file.h"
-
-#define STB_VORBIS_HEADER_ONLY
-#include "thirdparty/stb/stb_vorbis.c"
 
 #pragma clang fp contract(off)
 
@@ -149,9 +147,9 @@ int Number(const std::string& s, int fallback) {
 
 using Ini = std::unordered_map<std::string, std::string>;  // the keys in lower case
 
-Ini ReadIni(const fs::path& path) {
+Ini ReadIni(const FileSpan& file) {
   Ini out;
-  EachLine(TextOf(ReadBytes(path)), [&](std::string_view line) {
+  EachLine(TextOf(ReadSpan(file, size_t(1) << 20)), [&](std::string_view line) {
     if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') return;
     const size_t eq = line.find('=');
     if (eq == std::string_view::npos) return;
@@ -1247,21 +1245,9 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
 
 // --- the audio --------------------------------------------------------------------------------------------------------
 
-struct Vorbis {
-  stb_vorbis* v = nullptr;
-  Vorbis(const fs::path& path, const std::vector<FilePart>& parts) : v(OpenVorbis(path, parts)) {}
-  ~Vorbis() {
-    if (v) stb_vorbis_close(v);
-  }
-  Vorbis(const Vorbis&) = delete;
-  Vorbis& operator=(const Vorbis&) = delete;
-};
-
-// A file of a song's audio: in two channels as it is, or (Rock Band's) a package's parts, its channels played as
-// `mix` says.
-struct AudioFile {
-  fs::path path;
-  std::vector<FilePart> parts;
+// A file of a song's audio: in two channels as it is, or (Rock Band's) its channels played as `mix` says.
+struct SongFile {
+  FileSpan span;
   std::vector<RockBandChannel> mix;
 };
 
@@ -1273,55 +1259,42 @@ struct Audio {
 };
 
 // Frames from `first` on added to `out` (two channels).
-void AddAudio(stb_vorbis* v, const AudioFile& file, uint64_t first, std::vector<float>& out) {
-  if (!stb_vorbis_seek(v, unsigned(first))) return;
-  const uint32_t frames = uint32_t(out.size() / 2);
+void AddAudio(AudioFile& audio, const SongFile& file, uint64_t first, std::vector<float>& out) {
+  if (!audio.Seek(first)) return;
+  const size_t frames = out.size() / 2;
   if (file.mix.empty()) {
-    std::vector<int16_t> pcm(out.size());
-    uint32_t done = 0;
-    while (done < frames) {
-      const int got = stb_vorbis_get_samples_short_interleaved(v, 2, pcm.data() + 2 * done, int(2 * (frames - done)));
-      if (got <= 0) break;
-      done += uint32_t(got);
-    }
-    for (size_t i = 0; i < size_t(done) * 2; ++i) out[i] += float(pcm[i]) / 32768.0f;
+    std::vector<float> pcm(out.size());
+    const size_t got = audio.ReadStereo(pcm.data(), frames);
+    for (size_t i = 0; i < got * 2; ++i) out[i] += pcm[i];
     return;
   }
-  const int channels = stb_vorbis_get_info(v).channels;
-  constexpr int kChunk = 4096;
-  std::vector<float> data(size_t(channels) * kChunk);
-  std::vector<float*> planes;
-  for (int c = 0; c < channels; ++c) planes.push_back(data.data() + size_t(c) * kChunk);
-  for (uint32_t done = 0; done < frames;) {
-    const int got = stb_vorbis_get_samples_float(v, channels, planes.data(), int(std::min<uint32_t>(kChunk, frames - done)));
-    if (got <= 0) break;
-    for (const RockBandChannel& m : file.mix) {
-      if (m.channel >= channels) continue;
-      for (int i = 0; i < got; ++i) {
-        const float x = planes[size_t(m.channel)][i];
-        out[(size_t(done) + size_t(i)) * 2] += x * m.left;
-        out[(size_t(done) + size_t(i)) * 2 + 1] += x * m.right;
-      }
+  const size_t channels = size_t(audio.channels());
+  std::vector<float> data(frames * channels);
+  const size_t got = audio.Read(data.data(), frames);
+  for (const RockBandChannel& m : file.mix) {
+    if (size_t(m.channel) >= channels) continue;
+    for (size_t i = 0; i < got; ++i) {
+      const float x = data[i * channels + size_t(m.channel)];
+      out[i * 2] += x * m.left;
+      out[i * 2 + 1] += x * m.right;
     }
-    done += uint32_t(got);
   }
 }
 
 // The rate and length, and the gain that makes the song as loud as the game's own: as GHWoRRecomp's
 // src/clonehero_audio.cpp measures a song whose library gives no gain (Loudness, kTargetLoudnessDb): the files decoded
 // at 20 places, half a second each, summed; the median RMS of the half-seconds at least 0.3 of the loudest.
-Audio MeasureAudio(const std::vector<AudioFile>& song) {
+Audio MeasureAudio(const std::vector<SongFile>& song) {
   constexpr float kTargetDb = -18.0f;
   constexpr int kWindows = 20;
   Audio a;
-  std::vector<std::unique_ptr<Vorbis>> files;
-  for (const AudioFile& file : song) {
-    auto f = std::make_unique<Vorbis>(file.path, file.parts);
-    if (!f->v) throw std::runtime_error(Utf8Of(file.path.filename()) + " is not Ogg Vorbis");
-    const stb_vorbis_info info = stb_vorbis_get_info(f->v);
-    if (!a.rate) a.rate = info.sample_rate, a.channels = info.channels;
-    if (info.sample_rate != a.rate) throw std::runtime_error("its audio files have different sample rates");
-    a.frames = std::max<uint64_t>(a.frames, stb_vorbis_stream_length_in_samples(f->v));
+  std::vector<std::unique_ptr<AudioFile>> files;
+  for (const SongFile& file : song) {
+    std::unique_ptr<AudioFile> f = AudioFile::Open(file.span);
+    if (!f) throw std::runtime_error(Utf8Of(file.span.path.filename()) + " could not be read");
+    if (!a.rate) a.rate = f->rate(), a.channels = f->channels();
+    if (f->rate() != a.rate) throw std::runtime_error("its audio files have different sample rates");
+    a.frames = std::max<uint64_t>(a.frames, f->Frames());
     files.push_back(std::move(f));
   }
   if (!a.rate || !a.frames) throw std::runtime_error("its audio is empty");
@@ -1332,7 +1305,7 @@ Audio MeasureAudio(const std::vector<AudioFile>& song) {
   for (int w = 0; w < kWindows; ++w) {
     std::fill(mix.begin(), mix.end(), 0.0f);
     const uint64_t first = (a.frames - window) * uint64_t(w + 1) / (kWindows + 1);
-    for (size_t i = 0; i < files.size(); ++i) AddAudio(files[i]->v, song[i], first, mix);
+    for (size_t i = 0; i < files.size(); ++i) AddAudio(*files[i], song[i], first, mix);
     double sum = 0;
     for (float s : mix) sum += double(s) * s;
     rms.push_back(std::sqrt(sum / double(mix.size())));
@@ -1427,10 +1400,10 @@ int Rating(int diff, double rate) {
 
 struct Cancelled {};
 
-// A folder of one song, or a song of a Rock Band package or songs.dta (its folder: that file, and the song's name in it).
+// A folder of one song, a .sng file, or a song of a Rock Band package or songs.dta (its folder: that file, and the song's name in it).
 struct Work {
   fs::path folder;
-  std::unordered_map<std::string, fs::path> files;  // by name in lower case
+  std::unordered_map<std::string, FileSpan> files;  // by name in lower case
   std::string playlist;
   const Block* old = nullptr;
   bool reuse = false;
@@ -1438,7 +1411,7 @@ struct Work {
   std::string id, hash, stamp;
   Bytes chart;
   Ini ini;
-  std::vector<std::pair<std::string, fs::path>> stems;
+  std::vector<std::pair<std::string, FileSpan>> stems;
   std::optional<RockBandSong> rock_band;
   RockBandAudio audio;  // Rock Band's
   std::optional<Block> made;
@@ -1456,21 +1429,26 @@ struct Work {
   }
 };
 
-const fs::path* FileOf(const Work& w, const char* name) {
+const FileSpan* FileOf(const Work& w, const char* name) {
   const auto it = w.files.find(name);
   return it == w.files.end() ? nullptr : &it->second;
 }
 
 // The song's audio: every stem the game has a place for; a lone guitar.ogg is the whole song. Empty with `bad` the
-// format of those that are not Ogg Vorbis.
-std::vector<std::pair<std::string, fs::path>> Stems(const Work& w, std::string& bad) {
+// format of those that cannot be read.
+std::vector<std::pair<std::string, FileSpan>> Stems(const Work& w, std::string& bad) {
   static constexpr const char* kStems[] = {"song",    "guitar",  "bass",    "rhythm",  "drums", "drums_1", "drums_2",
                                            "drums_3", "drums_4", "vocals",  "vocals_1", "crowd"};
-  static constexpr const char* kOther[] = {"opus", "mp3", "wav", "flac", "m4a"};
-  std::vector<std::pair<std::string, fs::path>> out;
+  static constexpr const char* kKinds[] = {"ogg", "opus", "mp3", "wav"};
+  static constexpr const char* kOther[] = {"flac", "m4a", "wma", "aac"};
+  std::vector<std::pair<std::string, FileSpan>> out;
   for (const char* stem : kStems) {
-    if (const fs::path* p = FileOf(w, (std::string(stem) + ".ogg").c_str())) {
-      out.emplace_back(stem, *p);
+    const FileSpan* found = nullptr;
+    for (const char* ext : kKinds) {
+      if (!found) found = FileOf(w, (std::string(stem) + "." + ext).c_str());
+    }
+    if (found) {
+      out.emplace_back(stem, *found);
       continue;
     }
     for (const char* ext : kOther) {
@@ -1541,13 +1519,13 @@ void Look(Work& w, const fs::path& charts) {
     LookRockBand(w, charts);
     return;
   }
-  if (const fs::path* p = FileOf(w, "song.ini")) {
+  if (const FileSpan* p = FileOf(w, "song.ini")) {
     try {
       w.ini = ReadIni(*p);
     } catch (const std::exception&) {
     }
   }
-  const fs::path* chart = FileOf(w, "notes.chart");
+  const FileSpan* chart = FileOf(w, "notes.chart");
   if (!chart) chart = FileOf(w, "notes.mid"), w.midi = true;
   std::string bad;
   w.stems = Stems(w, bad);
@@ -1557,17 +1535,24 @@ void Look(Work& w, const fs::path& charts) {
   }
   uint64_t h = kFnvStart;
   h = Fnv(h, &kConverterVersion, sizeof kConverterVersion);
-  StampFile(h, *chart);
-  if (const fs::path* p = FileOf(w, "song.ini")) StampFile(h, *p);
-  for (const auto& [name, p] : w.stems) StampFile(h, p);
+  StampFile(h, chart->path);
+  if (const FileSpan* p = FileOf(w, "song.ini")) StampFile(h, p->path);
+  for (const auto& [name, p] : w.stems) StampFile(h, p.path);
   if (Unchanged(w, h, charts)) return;
   try {
-    w.chart = ReadBytes(*chart);
+    w.chart = ReadSpan(*chart, size_t(256) << 20);
   } catch (const std::exception& e) {
     w.LeaveOut("chart", e.what());
     return;
   }
   w.hash = Hex16(Fnv(kFnvStart, w.chart.data(), w.chart.size()));
+}
+
+// Parts of a file as the library writes them.
+std::string Extents(const std::vector<FilePart>& parts) {
+  std::string s;
+  for (const FilePart& p : parts) s += (s.empty() ? "" : ",") + std::to_string(p.offset) + "+" + std::to_string(p.size);
+  return s;
 }
 
 // A Rock Band song's own lines: its audio, in the package.
@@ -1578,9 +1563,7 @@ void AddRockBand(Block& b, const Work& w, int channels) {
   if (!song.singer.empty()) b.Add("singer", song.singer);
   b.Add("package", Utf8Of(w.audio.file));
   b.Add("package_size", std::to_string(fs::file_size(w.audio.file, ec)));
-  std::string extents;
-  for (const FilePart& p : w.audio.parts) extents += (extents.empty() ? "" : ",") + std::to_string(p.offset) + "+" + std::to_string(p.size);
-  b.Add("extents", extents);
+  b.Add("extents", Extents(w.audio.parts));
   for (const auto& [stem, list] : song.mixes) {
     std::string mix;
     for (const RockBandChannel& m : list) {
@@ -1613,15 +1596,15 @@ void Make(Work& w, const fs::path& charts) {
     return s.empty() ? Plain(Get(source.song, chart_key)) : s;
   };
   std::string title = named("name", "name");
-  if (title.empty()) title = Utf8Of(w.folder.filename());
+  if (title.empty()) title = Utf8Of(w.folder.extension() == ".sng" ? w.folder.stem() : w.folder.filename());
   Audio audio;
   try {
-    std::vector<AudioFile> files;
-    for (const auto& [name, path] : w.stems) files.push_back({path, {}, {}});
+    std::vector<SongFile> files;
+    for (const auto& [name, span] : w.stems) files.push_back({span, {}});
     if (w.rock_band) {
       const auto all = w.rock_band->mixes.find("preview");  // everything but the crowd
       if (all == w.rock_band->mixes.end()) throw std::runtime_error("its package does not say where its audio plays");
-      files.push_back({w.audio.file, w.audio.parts, all->second});
+      files.push_back({{w.audio.file, w.audio.parts, {}}, all->second});
     }
     audio = MeasureAudio(files);
   } catch (const std::exception& e) {
@@ -1691,7 +1674,14 @@ void Make(Work& w, const fs::path& charts) {
   b.Add("chart", w.hash);
   b.Add("stamp", w.stamp);
   b.Add("file", "data\\songs\\" + file + "|charts\\" + file);  // its place beside library.txt
-  for (const auto& [name, path] : w.stems) b.Add("stem", name + "|" + Utf8Of(path));
+  for (const auto& [name, span] : w.stems) {
+    b.Add("stem", name + "|" + Utf8Of(span.path));
+    if (!span.parts.empty()) {  // inside a .sng
+      std::string mask;
+      for (const uint8_t m : span.mask) mask += "0123456789abcdef"[m >> 4], mask += "0123456789abcdef"[m & 15];
+      b.Add("stem_part", name + "|" + Extents(span.parts) + "|" + mask);
+    }
+  }
   if (w.rock_band) AddRockBand(b, w, audio.channels);
   w.made = std::move(b);
 }
@@ -1763,8 +1753,15 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
       if (name.size() > 4 && name.substr(name.size() - 4) == ".sng") {
         Work sng;
         sng.folder = it->path();
-        sng.LeaveOut("sng");
-        sng.out->title = Utf8Of(it->path().stem());
+        if (std::optional<SngFile> file = ReadSng(it->path()); file && (file->files.count("notes.chart") || file->files.count("notes.mid"))) {
+          const fs::path relative = dir.lexically_relative(root);
+          if (!relative.empty() && relative != ".") sng.playlist = Utf8Of(*relative.begin());
+          sng.ini.insert(file->metadata.begin(), file->metadata.end());
+          for (auto& [inside, span] : file->files) sng.files.emplace(inside, std::move(span));
+        } else {
+          sng.LeaveOut("sng");
+          sng.out->title = Utf8Of(it->path().stem());
+        }
         works.push_back(std::move(sng));
         continue;
       }
@@ -1778,7 +1775,7 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
           works.push_back(std::move(r));
         }
       }
-      w.files.emplace(name, it->path());
+      w.files.emplace(name, FileSpan{it->path(), {}, {}});
     }
     if (w.files.count("notes.chart") || w.files.count("notes.mid")) {
       // The pack it is in: the folder of the root above it.

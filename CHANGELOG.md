@@ -14,7 +14,7 @@ Custom > Songs (GH Warriors of Rock, 2026-12-10; GHWoRRecomp's local_docs/132 se
   `left_out.txt`, `charts\`. Several threads (155 songs in 0.8 s; 2,980 in 26 s, again 0.8 s: only what changed). A song
   keeps its id, and its scores, in its folder or moved with the same chart. Difficulties a chart lacks (or has empty)
   play its Expert; the chart's Offset and song.ini's delay are applied; a song without a song.ini takes the chart's names.
-  Left out, each with its reason: .sng, no guitar or bass, no audio or not .ogg, the same chart twice.
+  Left out, each with its reason: no part it can play, no audio or of another format, the same chart twice.
 - Checked note by note against scan-chart (MIT, used as a reference only): 217,477 notes in 250 tracks of 155 songs, no
   difference in times, frets, HOPOs, taps, lengths or star power. 1,070 damaged songs under the sanitizers: no error.
 - lip_sync.cpp: the singer's mouth from a song's synced lyrics (.chart's, or .mid's PART VOCALS): face animations in the
@@ -23,11 +23,14 @@ Custom > Songs (GH Warriors of Rock, 2026-12-10; GHWoRRecomp's local_docs/132 se
   and zooms, the hands on the necks, the drummer (a song with a drum chart), the crowd, the band's loops by genre.
 - Play waits for a scan as it waits for the mod packs.
 - rockband_import.cpp: Rock Band's songs too, from the Xbox 360 packages in those folders (songs.dta, the .mid, where the
-  Ogg Vorbis is in the package and what each of its channels plays); the audio stays in the package (vorbis_file.h reads a
+  Ogg Vorbis is in the package and what each of its channels plays); the audio stays in the package (span_file.h reads a
   file's parts as one). Loose files too (a songs.dta, and each song's .mid and .mogg or .ogg by its paths). A song whose
   audio is encrypted is left out with that reason. GHWoRRecomp's local_docs/137.
 - The drums too (.chart and .mid, four and five lanes, the second kick): 777,909 notes against scan-chart, one different.
   A song with drums only is in. Every song is converted again once. GHWoRRecomp's local_docs/138.
+- The other formats: audio in Opus, MP3 and WAV as well as Ogg Vorbis (audio_file.h, told by the file's contents), and
+  Clone Hero's .sng files (sng_file.cpp), read where they are. The decoders are a library of their own,
+  `recomp_launcher_audio()` in RecompLauncher.cmake, that the game links too. GHWoRRecomp's local_docs/140.
 
 The Custom tab (GH Warriors of Rock, 2026-12-10, Gustavo's choice A of local_docs/launcher_design/
 recomplauncher-custom.html; GHWoRRecomp's local_docs/124 "The Custom tab"):

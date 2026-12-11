@@ -18,6 +18,26 @@
 
 set(RECOMP_LAUNCHER_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
+# audio_file.h (Ogg Vorbis, Opus, MP3, WAV), for the launcher and for a game that plays the player's own songs: the target
+# recomp_launcher_audio.
+function(recomp_launcher_audio)
+  if(TARGET recomp_launcher_audio)
+    return()
+  endif()
+  set(dir "${RECOMP_LAUNCHER_DIR}")
+  file(GLOB opus CONFIGURE_DEPENDS "${dir}/thirdparty/opus/src/*.c" "${dir}/thirdparty/opus/celt/*.c"
+      "${dir}/thirdparty/opus/silk/*.c")
+  add_library(recomp_launcher_opus STATIC ${opus})
+  target_compile_definitions(recomp_launcher_opus PRIVATE OPUS_BUILD USE_ALLOCA HAVE_LRINTF HAVE_LRINT)
+  target_include_directories(recomp_launcher_opus PUBLIC "${dir}/thirdparty/opus/include")
+  target_include_directories(recomp_launcher_opus PRIVATE "${dir}/thirdparty/opus/celt" "${dir}/thirdparty/opus/silk")
+  target_compile_options(recomp_launcher_opus PRIVATE -w)
+  add_library(recomp_launcher_audio STATIC "${dir}/audio_file.cpp" "${dir}/vorbis.cpp")
+  target_compile_definitions(recomp_launcher_audio PRIVATE UNICODE _UNICODE NOMINMAX)
+  target_include_directories(recomp_launcher_audio PUBLIC "${dir}")
+  target_link_libraries(recomp_launcher_audio PRIVATE recomp_launcher_opus)
+endfunction()
+
 function(recomp_launcher_add target)
   cmake_parse_arguments(ARG "" "OUTPUT_NAME;GAME_DIR;RC;SDK_DIR;DEFAULT_GAME_ROOT" "INCLUDE_DIRS" ${ARGN})
   foreach(required OUTPUT_NAME GAME_DIR RC SDK_DIR)
@@ -55,7 +75,7 @@ function(recomp_launcher_add target)
       "${dir}/page_custom_songs.cpp"
       "${dir}/clonehero_import.cpp"
       "${dir}/rockband_import.cpp"
-      "${dir}/vorbis.cpp"
+      "${dir}/sng_file.cpp"
       "${dir}/character_preview.cpp"
       "${dir}/page_import.cpp"
       "${dir}/character_import.cpp"
@@ -116,6 +136,8 @@ function(recomp_launcher_add target)
         "${ARG_SDK_DIR}/thirdparty/imgui/imgui_widgets.cpp")
     target_include_directories(${target} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui")
   endif()
+  recomp_launcher_audio()
+  target_link_libraries(${target} PRIVATE recomp_launcher_audio)
   # SDL3: static before SDK 0.13, its DLL with 0.13 (SDL3.dll, beside the game's executable already).
   target_link_libraries(${target} PRIVATE SDL3::SDL3 d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
       bcrypt shell32 secur32 iphlpapi ws2_32 normaliz)

@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "picture.h"
-#include "vorbis_file.h"
+#include "span_file.h"
 
 namespace launcher {
 

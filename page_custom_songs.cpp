@@ -23,6 +23,7 @@
 #include "game.h"
 #include "launcher_log.h"
 #include "rockband_import.h"
+#include "sng_file.h"
 #include "ui/gfx.h"
 
 namespace launcher {
@@ -573,6 +574,19 @@ void App::CustomSongsCategory(const ImRect& rect) {
       songs_art_wanted_ = key;
       songs_art_loading_ = std::async(std::launch::async, [folder, package]() -> std::optional<Rgba> {
         if (!package.empty()) return LoadRockBandPicture(package, Utf8Of(folder.filename()));
+        if (folder.extension() == L".sng") {
+          const std::optional<SngFile> sng = ReadSng(folder);
+          for (const char* name : {"album.png", "album.jpg", "album.jpeg"}) {
+            if (!sng) break;
+            const auto it = sng->files.find(name);
+            if (it == sng->files.end()) continue;
+            try {
+              return DecodePicture(ReadSpan(it->second, size_t(32) << 20));
+            } catch (const std::exception&) {
+            }
+          }
+          return std::nullopt;
+        }
         std::error_code ec;
         for (const wchar_t* name : {L"album.png", L"album.jpg", L"album.jpeg"}) {
           if (std::filesystem::is_regular_file(folder / name, ec)) return LoadSquarePicture(folder / name, 384);

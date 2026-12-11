@@ -15,7 +15,14 @@ Files in this repository from other projects:
   Sean Barrett, MIT license or public domain (the file's end). Only its deflate compressor is used: the archives of
   characters imported from other games (`character_import.cpp`).
 - **stb_vorbis** (`thirdparty/stb/stb_vorbis.c`, v1.25): https://github.com/nothings/stb, Copyright (c) 2017 Sean
-  Barrett, public domain or MIT (the license at the file's end). It measures the loudness of Clone Hero songs.
+  Barrett, public domain or MIT (the license at the file's end). It decodes the player's
+  own songs (`vorbis.cpp`).
+- **dr_libs** (`thirdparty/dr_libs/`: dr_mp3 and dr_wav): https://github.com/mackron/dr_libs, David Reid, public domain
+  or MIT No Attribution (the license at each file's end). They decode the player's own songs (`audio_file.cpp`).
+- **libopus** 1.5.2's decoder (`thirdparty/opus/`): https://opus-codec.org, Copyright 2001-2023 Xiph.Org, Skype Limited,
+  Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla,
+  Amazon, BSD 3-Clause (`thirdparty/opus/COPYING`). It decodes the player's own songs. A game that ships the launcher
+  includes its notice.
 - **meshoptimizer** (`thirdparty/meshoptimizer/`, version 1.3's simplifier): https://github.com/zeux/meshoptimizer,
   Copyright (c) 2016-2026 Arseny Kapoulkine, MIT license (`thirdparty/meshoptimizer/LICENSE.md`). It simplifies
   imported custom characters (`wtde_skin.cpp`). A game that ships the launcher includes its notice.
