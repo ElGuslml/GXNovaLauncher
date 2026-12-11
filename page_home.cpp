@@ -11,6 +11,7 @@
 #include "app.h"
 #include "game.h"
 #include "pages.h"
+#include "ui/backdrop.h"
 #include "ui/board.h"
 
 namespace launcher {
@@ -108,13 +109,13 @@ void App::HomePage(ImVec2 size) {
   Board board(size);
   const ImRect window = BoardWindow(size);
   const ImGuiContext& g = *GImGui;
-  const ImGuiID focused_before = g.NavCursorVisible ? g.NavId : 0;
   const Options& o = settings_.o;
   const float left = window.Min.x + Px(kMargin);
   // A dialog or "Starting the game…" over it: they have the footer.
-  const bool covered = confirm_.open || game_running_;
+  const bool covered = confirm_.open || game_running_ || profile_dialog_ != ProfileDialog::kNone;
   bool ask_quit = false;
   Background(size, 0.0f);
+  PrepareBlurredBackdrop(window);  // what the next screen is over
 
   // The name, from the top: the series in the accent, the title on two lines at most.
   float y = window.Min.y + Px(232.0f);
@@ -167,14 +168,12 @@ void App::HomePage(ImVec2 size) {
   }
 
   // Play, the page's first focus, and Quit beside it.
-  ImGuiID play_id = 0;
   {
     constexpr Type kPlay{Font::kUiExtraBold, 34};
     const float width = Px(16.0f + 64.0f + 22.0f) + MeasureText(kPlay, t_.nav_play).x + Px(52.0f);
     ImRect r(ImVec2(left, y), ImVec2(left + width, y + Px(96.0f)));
     ItemState state = Item("##play", r);
-    play_id = ImGui::GetItemID();
-    page_focus_ = play_id;
+    page_focus_ = ImGui::GetItemID();
     ImGui::SetItemDefaultFocus();
     DrawShadow(r, kPill, 18.0f, 60.0f, Fade(col::kAccent, 0.45f));
     // Its ring: with the focus, and while nothing shows it (Enter plays).
@@ -199,14 +198,11 @@ void App::HomePage(ImVec2 size) {
 
   // The cards, from the bottom.
   int cards = 0;
-  // The achievements (their page and the settings' are not redrawn yet: the cards open nothing until then).
+  // The achievements.
   {
     const ImRect r = CardRect(window, cards++);
-    ItemState state;
-    if (old_pages_) {
-      state = Item("##achievements", r);
-      if (state.pressed) Navigate(Page::kAchievements, PressedByNav());
-    }
+    ItemState state = Item("##achievements", r);
+    if (state.pressed) Navigate(Page::kAchievements, PressedByNav());
     char text[96] = "\xE2\x80\xA6";
     float fraction = 0.0f;
     if (achievements_ && !achievements_->items.empty()) {
@@ -217,7 +213,8 @@ void App::HomePage(ImVec2 size) {
     CardWithBar(DrawCard(r, Icon::kCup, col::kAccent, 0.14f, state), Upper(t_.nav_achievements), kValue, text, fraction,
                 col::kAccent);
   }
-  // The screen: its size and frame rate; what enlarges or smooths the image, and V-Sync.
+  // The screen: its size and frame rate; what enlarges or smooths the image, and V-Sync. (The settings are not redrawn
+  // yet: the card opens nothing until then.)
   {
     const ImRect r = CardRect(window, cards++);
     ItemState state;
@@ -308,38 +305,14 @@ void App::HomePage(ImVec2 size) {
       }
     }
     const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
-    start_update = !updating && (state.pressed || (!popup && !covered && ButtonPressed(PadButton::kY)));
+    start_update = !updating && (state.pressed || (!popup && !covered && Pressed(PadButton::kY)));
   }
 
   TopBar(window);
   HomeNotice(window);
 
   if (!covered) {
-    std::vector<Hint> hints = {{HintKey::kA, t_.hint_select}, {HintKey::kBumpers, t_.hint_sections}};
-    if (newer) hints.push_back({HintKey::kY, t_.update_button});
-    hints.push_back({HintKey::kB, t_.quit});
-    const BarPress press = BottomBar(window, hints, kMargin, 36.0f, true);
-    if (press.pressed) {
-      switch (press.key) {
-        case HintKey::kA:  // what has the focus, as the button would
-          ImGui::ActivateItemByID(focused_before ? focused_before : play_id);
-          break;
-        case HintKey::kLB:
-          NextTab(-1);
-          break;
-        case HintKey::kRB:
-          NextTab(1);
-          break;
-        case HintKey::kY:
-          start_update = newer && !updating;
-          break;
-        case HintKey::kB:
-          ask_quit = true;
-          break;
-        default:
-          break;
-      }
-    }
+    PageBar(window, kMargin, 36.0f, true);
   }
   if (start_update) {
     update_.Start(*newer, exe_dir_);

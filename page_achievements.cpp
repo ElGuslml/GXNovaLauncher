@@ -1,7 +1,7 @@
-// The Achievements tab (launcher 3.18, Gustavo's 2026-11-11 mockup "Camerino", board 5), from the list the game writes
-// for launchers (achievements.h): the totals beside the title, the filters as text tabs (X steps them), a grid of four
-// columns of every achievement with the game's own icon, and under it a strip with the one in focus: its description
-// and when it was unlocked. A secret one still locked is revealed (or hidden again) with A.
+// Achievements (GXNova's redesign, WoR-Logros), a screen of Home's, from the list the game writes for launchers
+// (achievements.h): the filters under the title (X steps them) and the totals at the right, a grid of every achievement
+// with the game's own icon, and under it a panel with the one chosen: its description and when it was unlocked. A
+// secret one still locked is revealed (or hidden again) with A.
 
 #include <algorithm>
 #include <cmath>
@@ -11,139 +11,109 @@
 
 #include "app.h"
 #include "pages.h"
+#include "ui/backdrop.h"
+#include "ui/board.h"
 
 namespace launcher {
 
 using namespace ui;
 
-namespace {
-
-// "Unlocked (%d)" without its count: the tab's word (every language's text ends in " (%d)").
-std::string FilterWord(const char* format) {
-  std::string word = format;
-  size_t at = word.find("(%d)");
-  if (at != std::string::npos) word.erase(at, 4);
-  while (!word.empty() && word.back() == ' ') word.pop_back();
-  return word;
-}
-
-}  // namespace
-
-// An achievement's icon in `box`: the game's own, faint while locked; a question mark for a secret one still locked.
-void DrawAchievementIcon(ImTextureID texture, const ImRect& box, bool unlocked, bool secret) {
+void DrawAchievementIcon(ImTextureID texture, const ImRect& box, bool unlocked, bool secret, float rounding) {
   ImDrawList* draw = ImGui::GetWindowDrawList();
   if (secret || texture == ImTextureID_Invalid) {
-    FillRect(box, col::kChip, 12.0f);
-    constexpr Type kMark{Font::kDisplaySemiBold, 26};
+    FillRect(box, Hex(0xFFFFFF, 14), rounding);
+    const Type mark_type{Font::kTitle, box.GetHeight() / Scale() * 0.46f};
     const char* mark = secret ? "?" : "G";
-    DrawLabel(kMark, ImVec2(box.GetCenter().x - MeasureText(kMark, mark).x * 0.5f, box.Min.y), col::kTextDim, mark,
-              box.GetHeight());
+    LabelCenter(mark_type, box.GetCenter().x, box.GetCenter().y - LineHeight(mark_type) * 0.5f, Fade(col::kText, 0.45f), mark);
   } else {
-    // Launcher 3.18: a locked one at 45 % (the mockup's opacity), the lock beside its points.
     draw->AddImageRounded(texture, box.Min, box.Max, ImVec2(0, 0), ImVec2(1, 1),
-                          unlocked ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 115), Radius(12.0f));
+                          unlocked ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 115), Radius(rounding));
   }
 }
 
-void App::AchievementsPage(const ImRect& rect) {
-  const float page_left = rect.Min.x;
-  const float page_top = rect.Min.y;
-  const float left = page_left + Px(56.0f);
-  const float right = rect.Max.x - Px(56.0f);
-  constexpr Type kTitle{Font::kDisplaySemiBold, 44, 0.015f};
-  const std::string title = Title(t_.achievements_title);
-  const float title_box = Px(44.0f * 1.1f);
-  DrawLabel(kTitle, ImVec2(left, page_top + Px(20.0f)), col::kText, title, title_box);
-  const float title_center = page_top + Px(20.0f) + title_box * 0.5f;
+void App::AchievementsPage(const ImRect& window) {
+  const float left = window.Min.x + Px(120.0f);
+  const float right = window.Max.x - Px(120.0f);
+  constexpr Type kTitle{Font::kTitle, 52, -0.02f};
+  float y = window.Min.y + Px(140.0f);
+  DrawLabel(kTitle, ImVec2(left, y), col::kText, t_.achievements_title, Px(52.0f * 1.1f));
+  y += Px(52.0f * 1.1f + 18.0f);
   achievement_focus_secret_ = 0;
 
   if (!achievements_ || achievements_->items.empty()) {
-    // Nothing to list before the game has written the list (it is being asked to, or could not): a trophy and two lines
-    // in the page's middle.
-    constexpr Type kEmptyTitle{Font::kSemiBold, 18};
-    constexpr Type kText{Font::kRegular, 15};
-    float text_width = Px(520.0f);
-    float text_height = DrawParagraph(kText, ImVec2(0, 0), text_width, 1.5f, 0, t_.achievements_empty, false);
-    float cx = (left + right) * 0.5f;
-    float top = rect.GetCenter().y - (Px(40.0f) + Px(18.0f) + LineHeight(kEmptyTitle) + Px(8.0f) + text_height) * 0.5f;
-    DrawIcon(Icon::kTrophy, ImVec2(cx - Px(20.0f), top), 40.0f, col::kTextDim, 1.6f);
-    top += Px(40.0f) + Px(18.0f);
-    DrawLabel(kEmptyTitle, ImVec2(cx - MeasureText(kEmptyTitle, t_.achievements_empty_title).x * 0.5f, top), col::kText,
-              t_.achievements_empty_title);
-    top += LineHeight(kEmptyTitle) + Px(8.0f);
-    DrawParagraph(kText, ImVec2(cx - text_width * 0.5f, top), text_width, 1.5f, col::kTextMuted, t_.achievements_empty,
-                  true, 0.5f);
+    // Nothing to list before the game has written the list (it is being asked to, or could not).
+    constexpr Type kEmpty{Font::kTitle, 30};
+    constexpr Type kText{Font::kUiRegular, 19};
+    const float width = Px(640.0f);
+    const float text_h = DrawParagraph(kText, ImVec2(0, 0), width, 1.5f, 0, t_.achievements_empty, false);
+    const float cx = window.GetCenter().x;
+    float cy = window.GetCenter().y - (Px(64.0f + 32.0f) + LineHeight(kEmpty) + text_h) * 0.5f;
+    DrawIcon(Icon::kCup, ImVec2(cx - Px(32.0f), cy), 64.0f, col::kAccent, 1.6f);
+    cy += Px(80.0f);
+    LabelCenter(kEmpty, cx, cy, col::kText, t_.achievements_empty_title);
+    cy += LineHeight(kEmpty) + Px(16.0f);
+    DrawParagraph(kText, ImVec2(cx - width * 0.5f, cy), width, 1.5f, ink::kWarm, t_.achievements_empty, true, 0.5f);
     return;
   }
   const Achievements& list = *achievements_;
-  int total = int(list.items.size());
+  const int total = int(list.items.size());
 
-  // The totals right of the title: "34 / 50", "735 / 1000 G", the gamerscore's bar and its percentage, 20 dp apart.
+  // The filters.
+  const float tabs_h = TextTabsHeight(20.0f);
   {
-    constexpr Type kStrong{Font::kSemiBold, 16};
-    constexpr Type kSoft{Font::kRegular, 16};
-    float x = left + MeasureText(kTitle, title).x + Px(48.0f);
-    float y = title_center - LineHeight(kSoft) * 0.5f;
-    auto pair = [&](const std::string& strong, const std::string& soft) {
-      DrawLabel(kStrong, ImVec2(x, y), col::kText, strong);
-      x += MeasureText(kStrong, strong).x;
-      DrawLabel(kSoft, ImVec2(x, y), col::kTextMuted, soft);
-      x += MeasureText(kSoft, soft).x + Px(20.0f);
-    };
-    pair(std::to_string(list.unlocked), " / " + std::to_string(total));
-    pair(std::to_string(list.gamerscore), " / " + std::to_string(list.total_gamerscore) + " G");
-    float fraction = list.total_gamerscore ? float(list.gamerscore) / float(list.total_gamerscore) : 0.0f;
-    Progress(ImRect(ImVec2(x, title_center - Px(3.0f)), ImVec2(x + Px(200.0f), title_center + Px(3.0f))), fraction,
-             col::kChip, col::kAccent);
-    x += Px(200.0f) + Px(20.0f);
-    DrawLabel(kSoft, ImVec2(x, y), col::kTextMuted, std::to_string(int(std::lround(fraction * 100.0f))) + " %");
-  }
-
-  // The filters at the right: All, Unlocked n, Locked n as text tabs (the current one with the accent under it); X
-  // steps them, a click picks one.
-  {
-    constexpr Type kWord{Font::kSemiBold, 16};
-    constexpr Type kCount{Font::kRegular, 16};
-    std::string words[3] = {t_.filter_all_short, FilterWord(t_.filter_unlocked), FilterWord(t_.filter_locked)};
-    std::string counts[3] = {"", std::to_string(list.unlocked), std::to_string(total - list.unlocked)};
-    float widths[3];
-    float x = right;
-    for (int i = 2; i >= 0; --i) {
-      widths[i] = MeasureText(kWord, words[i]).x + (counts[i].empty() ? 0.0f : Px(6.0f) + MeasureText(kCount, counts[i]).x);
-      x -= widths[i] + (i < 2 ? Px(28.0f) : 0.0f);
-    }
-    for (int i = 0; i < 3; ++i) {
-      ImRect tab(ImVec2(x, title_center - Px(18.0f)), ImVec2(x + widths[i], title_center + Px(18.0f)));
-      ImGui::PushID(i);
-      ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-      ItemState state = Item("##filter", tab);
-      ImGui::PopItemFlag();
-      ImGui::PopID();
-      bool on = achievement_filter_ == i;
-      DrawLabel(kWord, ImVec2(tab.Min.x, tab.GetCenter().y - LineHeight(kWord) * 0.5f),
-                on ? col::kText : state.hovered ? col::kTextSoft : col::kTextMuted, words[i]);
-      if (!counts[i].empty()) {
-        DrawLabel(kCount, ImVec2(tab.Min.x + MeasureText(kWord, words[i]).x + Px(6.0f), tab.GetCenter().y - LineHeight(kCount) * 0.5f),
-                  col::kTextDim, counts[i]);
-      }
-      if (on) {
-        FillRect(ImRect(ImVec2(tab.Min.x, tab.Max.y - Px(3.0f)), tab.Max), col::kAccent, 3.0f, ImDrawFlags_RoundCornersTop);
-      }
-      if (state.pressed) achievement_filter_ = i;
-      x += widths[i] + Px(28.0f);
-    }
-    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ButtonPressed(PadButton::kX)) {
+    const Tab tabs[] = {{t_.filter_all_short, ""},
+                        {FilterWord(t_.filter_unlocked), std::to_string(list.unlocked)},
+                        {FilterWord(t_.filter_locked), std::to_string(total - list.unlocked)}};
+    float end = left;
+    const int picked = TextTabs("##filters", ImVec2(left, y), 20.0f, tabs, achievement_filter_, &end);
+    if (picked >= 0) achievement_filter_ = picked;
+    constexpr Type kHint{Font::kUiRegular, 15};
+    const float cy = y + tabs_h * 0.5f;
+    const float key = KeyWidth(PadButton::kX, KeyStyle::kHint);
+    DrawKey(PadButton::kX, end + Px(36.0f), cy, KeyStyle::kHint);
+    LabelMid(kHint, end + Px(36.0f) + key + Px(8.0f), cy, ink::kWarmNote, t_.hint_filter);
+    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && Pressed(PadButton::kX)) {
       achievement_filter_ = (achievement_filter_ + 1) % 3;
     }
   }
+  y += tabs_h;
 
-  // The grid (four columns of cards 100 dp high, 16 apart, scrolling) and the strip under it.
-  const float strip_height = Px(56.0f);
-  const float strip_y = rect.Max.y - Px(12.0f) - strip_height;
-  ImRect area(ImVec2(left, page_top + Px(96.0f)), ImVec2(right + Px(16.0f), strip_y - Px(24.0f)));
+  // The totals: how many, the gamerscore and its bar.
+  {
+    constexpr Type kCount{Font::kTitle, 34};
+    constexpr Type kWord{Font::kUiRegular, 14};
+    constexpr Type kScore{Font::kUiBold, 17};
+    const std::string count = std::to_string(list.unlocked) + " / " + std::to_string(total);
+    const float count_w = std::max(MeasureText(kCount, count).x, MeasureText(kWord, t_.achievements_unlocked_word).x);
+    const float inner_h = Px(36.0f) + LineHeight(kWord);
+    const float width = Px(27.0f) + count_w + Px(26.0f + 1.0f + 26.0f + 260.0f + 27.0f);
+    const ImRect panel(ImVec2(right - width, y - inner_h - Px(38.0f)), ImVec2(right, y));
+    DrawPanel(panel);
+    const float cy = panel.GetCenter().y;
+    float x = panel.Min.x + Px(27.0f);
+    DrawLabel(kCount, ImVec2(x, cy - inner_h * 0.5f), col::kText, count, Px(34.0f));
+    DrawLabel(kWord, ImVec2(x, cy - inner_h * 0.5f + Px(36.0f)), ink::kWarmNote, t_.achievements_unlocked_word);
+    x += count_w + Px(26.0f);
+    FillRect(ImRect(ImVec2(x, cy - Px(26.0f)), ImVec2(x + Snap(Px(1.0f)), cy + Px(26.0f))), Hex(0xFFFFFF, 26));
+    x += Px(27.0f);
+    const float col_h = LineHeight(kScore) + Px(20.0f);
+    const float ty = cy - col_h * 0.5f;
+    const float fraction = float(list.unlocked) / float(total);
+    const std::string percent = std::to_string(int(std::lround(fraction * 100.0f))) + " %";
+    DrawLabel(kScore, ImVec2(x, ty), col::kText, std::to_string(list.gamerscore) + " / " + std::to_string(list.total_gamerscore) + " G");
+    DrawLabel(kScore, ImVec2(x + Px(260.0f) - MeasureText(kScore, percent).x, ty), col::kAccent, percent);
+    const float by = ty + LineHeight(kScore) + Px(10.0f);
+    const ImRect bar(ImVec2(x, by), ImVec2(x + Px(260.0f), by + Px(10.0f)));
+    FillRect(bar, Hex(0xFFFFFF, 31), 5.0f);
+    if (fraction > 0.0f) {
+      FillRect(ImRect(bar.Min, ImVec2(bar.Min.x + std::max(bar.GetHeight(), bar.GetWidth() * fraction), bar.Max.y)), col::kAccent, 5.0f);
+    }
+  }
+
+  // Those of the filter, and the one chosen.
   std::vector<size_t> shown;
   for (size_t i = 0; i < list.items.size(); ++i) {
-    bool unlocked = list.items[i].unlocked != 0;
+    const bool unlocked = list.items[i].unlocked != 0;
     if (achievement_filter_ == 0 || (achievement_filter_ == 1) == unlocked) {
       shown.push_back(i);
     }
@@ -151,47 +121,57 @@ void App::AchievementsPage(const ImRect& rect) {
   // All: the unlocked ones first, each part in the game's order.
   std::stable_partition(shown.begin(), shown.end(), [&](size_t i) { return list.items[i].unlocked != 0; });
   if (std::find(shown.begin(), shown.end(), achievement_selected_) == shown.end()) {
-    achievement_selected_ = shown.empty() ? 0 : shown.front();
+    achievement_selected_ = shown.empty() ? list.items.size() : shown.front();
   }
+
+  constexpr Type kPanelName{Font::kUiExtraBold, 22};
+  constexpr Type kPanelText{Font::kUiRegular, 17};
+  const float panel_h = Px(46.0f) + LineHeight(kPanelName) + Px(6.0f) + Px(17.0f * 1.45f);
+  const ImRect panel(ImVec2(left, window.Max.y - Px(80.0f) - panel_h), ImVec2(right, window.Max.y - Px(80.0f)));
+  const ImRect area(ImVec2(left, y + Px(24.0f)), ImVec2(right, panel.Min.y - Px(16.0f)));
   if (shown.empty()) {
-    constexpr Type kText{Font::kRegular, 15};
-    DrawLabel(kText, ImVec2((left + right) * 0.5f - MeasureText(kText, t_.achievements_filter_empty).x * 0.5f,
-                            area.Min.y + Px(40.0f)),
-              col::kTextMuted, t_.achievements_filter_empty);
-  } else {
+    LabelCenter(Type{Font::kUiRegular, 20}, area.GetCenter().x, area.GetCenter().y - Px(14.0f), ink::kWarm, t_.achievements_filter_empty);
+    return;
+  }
+
+  // The grid.
+  {
     ImGuiContext& g = *GImGui;
-    BeginScroll("##achievements", area);
-    ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float width = right - left;
-    constexpr int kColumns = 4;
+    const bool mouse_moved = ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f;
+    BeginScroll("##achievement_grid", area);
+    const ImVec2 origin(ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y + Px(2.0f));
+    const float width = area.GetWidth() - Px(14.0f);  // the scroll bar's place
     const float gap = Px(16.0f);
-    const float card_width = std::floor((width - gap * float(kColumns - 1)) / float(kColumns));
-    const float card_height = Px(100.0f);
-    constexpr Type kName{Font::kSemiBold, 17};
-    constexpr Type kMeta{Font::kRegular, 14};
+    const int columns = std::max(1, int((width + gap) / (Px(390.0f) + gap)));
+    const float card_w = std::floor((width - gap * float(columns - 1)) / float(columns));
+    const float card_h = Px(150.0f);
+    constexpr Type kName{Font::kUiExtraBold, 18};
+    constexpr Type kMeta{Font::kUiBold, 15};
+    constexpr Type kTag{Font::kMono, 11, 0.08f};
     for (size_t n = 0; n < shown.size(); ++n) {
-      size_t index = shown[n];
+      const size_t index = shown[n];
       const Achievement& a = list.items[index];
-      bool unlocked = a.unlocked != 0;
-      bool secret_locked = !unlocked && a.secret();
+      const bool unlocked = a.unlocked != 0;
+      const bool secret_locked = !unlocked && a.secret();
       bool hidden = secret_locked && !revealed_achievements_.count(a.id);
-      float x = origin.x + float(n % kColumns) * (card_width + gap);
-      float y = origin.y + float(n / kColumns) * (card_height + gap);
-      ImRect card(ImVec2(x, y), ImVec2(x + card_width, y + card_height));
+      const float x = origin.x + float(n % size_t(columns)) * (card_w + gap);
+      const float cy = origin.y + float(n / size_t(columns)) * (card_h + gap) + card_h * 0.5f;
+      const ImRect card(ImVec2(x, cy - card_h * 0.5f), ImVec2(x + card_w, cy + card_h * 0.5f));
       ImGui::PushID(int(a.id));
       ItemState state = Item("##card", card);
+      const ImGuiID id = ImGui::GetItemID();
       ImGui::PopID();
-      bool was_selected = achievement_selected_ == index;
-      if (g.NavId == ImGui::GetItemID() || state.pressed) {
+      const bool was_selected = achievement_selected_ == index;
+      if ((g.NavId == id && g.NavCursorVisible) || (state.hovered && mouse_moved) || state.pressed) {
         achievement_selected_ = index;
       }
-      bool on = achievement_selected_ == index;
+      const bool on = achievement_selected_ == index;
       if (on) {
-        page_focus_ = ImGui::GetItemID();  // the controller starts on the chosen card
-        if (state.focused && secret_locked) achievement_focus_secret_ = hidden ? 1 : 2;
+        page_focus_ = id;  // the controller starts on the chosen card
+        if (secret_locked) achievement_focus_secret_ = hidden ? 1 : 2;
       }
       // A (or a click on the chosen card) reveals a secret one still locked, or hides it again.
-      if (state.pressed && secret_locked && (PressedByNav() || was_selected)) {
+      if (state.pressed && secret_locked && (PressedByNav() || was_selected || HintClicked(HintKey::kA))) {
         if (hidden) {
           revealed_achievements_.insert(a.id);
         } else {
@@ -199,67 +179,71 @@ void App::AchievementsPage(const ImRect& rect) {
         }
         hidden = !hidden;
       }
-      // The card (the mockup's ".ach"): the card's color, raised when chosen, with the focus's outline when focused.
-      FillRect(card, on ? col::kCardRaised : state.hovered ? Brighten(col::kCard) : col::kCard, 14.0f);
-      if (state.focused) FocusRow(card, 14.0f);
-      ImRect icon(ImVec2(card.Min.x + Px(20.0f), card.GetCenter().y - Px(28.0f)),
-                  ImVec2(card.Min.x + Px(76.0f), card.GetCenter().y + Px(28.0f)));
-      DrawAchievementIcon(AchievementIcon(index), icon, unlocked, hidden);
-      float text_x = icon.Max.x + Px(16.0f);
-      float text_width = card.Max.x - Px(16.0f) - text_x;
+      FillRect(card, col::kGlassPanel, 20.0f);
+      if (on) FillRect(card, Hex(0xFFFFFF, 31), 20.0f);
+      StrokeRect(card, on ? col::kAccent : Hex(0xFFFFFF, 18), 20.0f, 2.0f);
+      const ImRect icon(ImVec2(card.Min.x + Px(20.0f), cy - Px(48.0f)), ImVec2(card.Min.x + Px(116.0f), cy + Px(48.0f)));
+      DrawAchievementIcon(AchievementIcon(index), icon, unlocked, hidden, 18.0f);
+      // The name on two lines at most; under it the points, a lock, and whether it is a secret.
+      const float tx = icon.Max.x + Px(18.0f);
+      const float tw = card.Max.x - Px(22.0f) - tx;
       const std::string name = hidden ? std::string(t_.achievement_secret) : a.label;
-      // The name on two lines at most, the points under it.
-      float name_height = std::min(DrawParagraph(kName, ImVec2(0, 0), text_width, 1.25f, 0, name, false),
-                                   Px(17.0f) * 1.25f * 2.0f);
-      float block = name_height + Px(5.0f) + LineHeight(kMeta);
-      float ty = card.GetCenter().y - block * 0.5f;
-      ImGui::PushClipRect(ImVec2(text_x, ty), ImVec2(text_x + text_width, ty + name_height), true);
-      DrawParagraph(kName, ImVec2(text_x, ty), text_width, 1.25f, unlocked ? col::kText : col::kTextDim, name);
+      const float name_h = std::min(DrawParagraph(kName, ImVec2(0, 0), tw, 1.25f, 0, name, false), Px(18.0f * 1.25f * 2.0f));
+      const float meta_h = LineHeight(kMeta);
+      const float ty = cy - (name_h + Px(8.0f) + meta_h) * 0.5f;
+      ImGui::PushClipRect(ImVec2(tx, ty), ImVec2(tx + tw, ty + name_h), true);
+      DrawParagraph(kName, ImVec2(tx, ty), tw, 1.25f, unlocked ? col::kText : ink::kWarm, name);
       ImGui::PopClipRect();
-      float my = ty + name_height + Px(5.0f);
-      std::string points = std::to_string(a.gamerscore) + " G";
-      DrawLabel(kMeta, ImVec2(text_x, my), unlocked ? col::kTextMuted : col::kTextDim, points);
-      float mx = text_x + MeasureText(kMeta, points).x + Px(8.0f);
-      if (a.secret()) {
-        const char* tag = revealed_achievements_.count(a.id) && !unlocked ? t_.secret_revealed_tag : t_.secret_tag;
-        DrawChip(ImVec2(mx, my + LineHeight(kMeta) * 0.5f), tag);
-      } else if (!unlocked) {
-        DrawIcon(Icon::kLock, ImVec2(mx, my + (LineHeight(kMeta) - Px(14.0f)) * 0.5f), 14.0f, col::kTextDim, 2.0f);
+      const float my = ty + name_h + Px(8.0f) + meta_h * 0.5f;
+      const std::string points = std::to_string(a.gamerscore) + " G";
+      LabelMid(kMeta, tx, my, ink::kWarm, points);
+      float mx = tx + MeasureText(kMeta, points).x + Px(10.0f);
+      if (!unlocked) {
+        DrawIcon(Icon::kLock, ImVec2(mx, my - Px(7.5f)), 15.0f, ink::kWarmOff, 2.0f);
+        mx += Px(25.0f);
+      }
+      if (secret_locked) {
+        const char* tag = hidden ? t_.secret_tag : t_.secret_revealed_tag;
+        const float tag_w = MeasureText(kTag, tag).x + Px(16.0f);
+        if (mx + tag_w <= card.Max.x - Px(14.0f)) {
+          const float half = LineHeight(kTag) * 0.5f + Px(3.0f);
+          StrokeRect(ImRect(ImVec2(mx, my - half), ImVec2(mx + tag_w, my + half)), Hex(0xFFFFFF, 56), 6.0f);
+          LabelMid(kTag, mx + Px(8.0f), my, Hex(0xE2D8D2), tag);
+        }
       }
     }
-    size_t rows = (shown.size() + kColumns - 1) / kColumns;
-    ImGui::SetCursorScreenPos(origin);
-    ImGui::Dummy(ImVec2(width, float(rows) * (card_height + gap) - gap));
+    const size_t rows = (shown.size() + size_t(columns) - 1) / size_t(columns);
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y - Px(2.0f)));
+    ImGui::Dummy(ImVec2(width, float(rows) * (card_h + gap) + Px(30.0f)));
+    FadeScrollEnd(window, area);
     EndScroll();
   }
 
-  // The strip: the chosen one's name and description, and at the right when it was unlocked and its points.
-  FillRect(ImRect(ImVec2(left, strip_y), ImVec2(right, strip_y + Snap(Px(1.0f)))), col::kHairline);
+  // The chosen one: its name and description; its points and when it was unlocked.
+  DrawPanel(panel);
   if (achievement_selected_ < list.items.size()) {
     const Achievement& a = list.items[achievement_selected_];
-    bool unlocked = a.unlocked != 0;
-    bool hidden = !unlocked && a.secret() && !revealed_achievements_.count(a.id);
-    constexpr Type kName{Font::kSemiBold, 17};
-    constexpr Type kText{Font::kRegular, 15};
-    constexpr Type kWhen{Font::kRegular, 14};
-    constexpr Type kPoints{Font::kDisplayMedium, 20, 0.01f};
-    float cy = strip_y + strip_height * 0.5f;
-    std::string points = std::to_string(a.gamerscore) + " G";
-    float x_points = right - MeasureText(kPoints, points).x;
-    DrawLabel(kPoints, ImVec2(x_points, cy - LineHeight(kPoints) * 0.5f), col::kTextSoft, points);
+    const bool unlocked = a.unlocked != 0;
+    const bool hidden = !unlocked && a.secret() && !revealed_achievements_.count(a.id);
+    constexpr Type kPoints{Font::kTitle, 26};
+    constexpr Type kWhen{Font::kUiRegular, 15};
+    const float cy = panel.GetCenter().y;
+    const float x_right = panel.Max.x - Px(29.0f);
+    const std::string points = std::to_string(a.gamerscore) + " G";
     std::string when = t_.still_locked;
     if (unlocked) {
-      std::string date = FormatDate(a.unlocked, language_);
+      const std::string date = UnlockDate(a.unlocked);
       char text[128];
       std::snprintf(text, sizeof(text), t_.unlocked_on, date.c_str());
       when = date.empty() ? std::string(t_.unlocked) : std::string(text);
     }
-    float x_when = x_points - Px(18.0f) - MeasureText(kWhen, when).x;
-    DrawLabel(kWhen, ImVec2(x_when, cy - LineHeight(kWhen) * 0.5f), col::kTextDim, when);
-    const std::string name = hidden ? std::string(t_.achievement_secret) : a.label;
-    std::string shown_name = Ellipsize(kName, name, (x_when - left) * 0.45f);
-    DrawLabel(kName, ImVec2(left, cy - LineHeight(kName) * 0.5f), col::kText, shown_name);
-    float desc_x = left + MeasureText(kName, shown_name).x + Px(16.0f);
+    const float block = LineHeight(kPoints) + Px(6.0f) + LineHeight(kWhen);
+    const float when_w = MeasureText(kWhen, when).x;
+    const float points_w = MeasureText(kPoints, points).x;
+    DrawLabel(kPoints, ImVec2(x_right - points_w, cy - block * 0.5f), col::kAccent, points);
+    DrawLabel(kWhen, ImVec2(x_right - when_w, cy - block * 0.5f + LineHeight(kPoints) + Px(6.0f)), ink::kWarm, when);
+    const float x = panel.Min.x + Px(29.0f);
+    const float w = x_right - std::max(when_w, points_w) - Px(28.0f) - x;
     // A locked one's text for players who have not got it, where the game has one; a secret one's only once revealed.
     std::string description;
     if (hidden) {
@@ -270,8 +254,9 @@ void App::AchievementsPage(const ImRect& rect) {
       description = a.unachieved_description;
     }
     if (description.empty()) description = a.description;
-    DrawLabel(kText, ImVec2(desc_x, cy - LineHeight(kText) * 0.5f), col::kTextMuted,
-              Ellipsize(kText, description, x_when - Px(24.0f) - desc_x));
+    const float ty = panel.Min.y + Px(23.0f);
+    DrawLabel(kPanelName, ImVec2(x, ty), col::kText, Ellipsize(kPanelName, hidden ? std::string(t_.achievement_secret) : a.label, w));
+    DrawLabel(kPanelText, ImVec2(x, ty + LineHeight(kPanelName) + Px(6.0f)), Hex(0xD8CEC8), Ellipsize(kPanelText, description, w));
   }
 }
 

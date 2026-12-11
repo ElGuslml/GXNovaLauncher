@@ -908,6 +908,22 @@ struct Texts {
   const char* vsync_off;
   const char* start_failed;
   const char* error_code;  // %s
+  // GXNova's profiles and achievements (launcher 4).
+  const char* your_profile;
+  const char* achievements_unlocked_word;  // under "34 / 50"
+  const char* stat_hours_short;
+  const char* stat_progress;
+  const char* games_opened;  // over the profile's games
+  const char* showcase_free;
+  const char* showcase_full;
+  const char* profile_preview;
+  const char* avatar_names;  // fox, owl, robot, cat, skull, between commas
+  const char* photo_formats;
+  const char* delete_again;
+  const char* delete_note;
+  const char* migrate_installation_text;
+  const char* migrate_profile_text;  // %s: the profile
+  const char* migrate_backups_note;  // names the folder backups\ itself
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

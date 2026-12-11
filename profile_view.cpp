@@ -112,6 +112,31 @@ App::ProfileActivity ActivityOf(const std::vector<App::ProfileGame>& games) {
   return activity;
 }
 
+// A date with its month's name, in the language's order ("12 de octubre de 2026"; without its year when `year` is false).
+std::string LongDate(int64_t unix_time, uint32_t language, bool year) {
+  struct Form {
+    const wchar_t* locale;
+    const wchar_t* with_year;
+    const wchar_t* without;
+  };
+  const Form form = language == 3   ? Form{L"de-DE", L"d'. 'MMMM yyyy", L"d'. 'MMMM"}
+                    : language == 4 ? Form{L"fr-FR", L"d MMMM yyyy", L"d MMMM"}
+                    : language == 5 ? Form{L"es-ES", L"d' de 'MMMM' de 'yyyy", L"d' de 'MMMM"}
+                    : language == 6 ? Form{L"it-IT", L"d MMMM yyyy", L"d MMMM"}
+                                    : Form{L"en-US", L"MMMM d', 'yyyy", L"MMMM d"};
+  std::tm local = {};
+  std::time_t time = std::time_t(unix_time);
+  if (localtime_s(&local, &time) != 0) return {};
+  SYSTEMTIME date = {};
+  date.wYear = WORD(local.tm_year + 1900);
+  date.wMonth = WORD(local.tm_mon + 1);
+  date.wDay = WORD(local.tm_mday);
+  wchar_t wide[96];
+  if (!GetDateFormatEx(form.locale, 0, &date, year ? form.with_year : form.without, wide, int(std::size(wide)), nullptr)) return {};
+  char text[256];
+  return WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, int(sizeof(text)), nullptr, nullptr) ? std::string(text) : std::string();
+}
+
 // `a` over `b` at `t` (0 = b, 1 = a).
 ImU32 Mix(ImU32 a, ImU32 b, float t) {
   auto channel = [&](int shift) {
@@ -410,8 +435,31 @@ std::string App::WhenText(int64_t unix_time) const {
   if (days == 1) {
     return t_.yesterday;
   }
+  std::time_t now = std::time(nullptr);
+  std::tm today = {}, then = {};
+  std::time_t time = std::time_t(unix_time);
+  localtime_s(&today, &now);
+  localtime_s(&then, &time);
+  return LongDate(unix_time, language_, today.tm_year != then.tm_year);
+}
+
+std::string App::UnlockDate(uint64_t filetime) const {
   constexpr uint64_t kUnixEpoch = 116'444'736'000'000'000ULL;
-  return FormatDate(uint64_t(unix_time) * 10'000'000ULL + kUnixEpoch, language_);
+  return filetime < kUnixEpoch ? std::string() : LongDate(int64_t((filetime - kUnixEpoch) / 10'000'000ULL), language_, true);
+}
+
+std::string App::DurationText(int64_t seconds) const {
+  const int hours = int(seconds / 3600);
+  const int minutes = int(seconds % 3600 / 60);
+  char text[48];
+  if (!hours) {
+    std::snprintf(text, sizeof(text), "%d min", minutes);
+  } else if (!minutes) {
+    std::snprintf(text, sizeof(text), "%d h", hours);
+  } else {
+    std::snprintf(text, sizeof(text), "%d h %d min", hours, minutes);
+  }
+  return text;
 }
 
 std::string App::UsedText(int64_t unix_time) const {

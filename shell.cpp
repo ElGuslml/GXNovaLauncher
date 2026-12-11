@@ -38,8 +38,10 @@ bool HasPage(const Module& module, Page page) {
   return true;
 }
 
+}  // namespace
+
 // The tab a page is under: the settings' categories are one tab; the profile's pages none.
-Page TabOf(Page page) {
+Page App::TabOf(Page page) {
   switch (page) {
     case Page::kGraphics:
     case Page::kEffects:
@@ -68,8 +70,6 @@ Page TabOf(Page page) {
       return page;
   }
 }
-
-}  // namespace
 
 App::Device App::ConnectedDevice() {
   Device device;
@@ -470,7 +470,7 @@ std::vector<App::Hint> App::PageHints() const {
     return {{HintKey::kA, t_.profile_create}, {HintKey::kArrows, t_.hint_choose}, {HintKey::kB, t_.cancel}};
   }
   if (profile_dialog_ == ProfileDialog::kConflict) {
-    return {{HintKey::kA, t_.hint_select}};
+    return {{HintKey::kA, t_.hint_choose}};
   }
   if (installing_) {
     Extraction::State extraction = extraction_.Get().state;
@@ -504,10 +504,10 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kPlay:
       // Launcher 3.30: Y to the new version's page while there is one.
       if (!update_url_.empty() && NewerRelease()) {
-        return {{HintKey::kA, t_.hint_play}, {HintKey::kView, t_.hint_profile}, {HintKey::kY, t_.hint_update},
+        return {{HintKey::kA, t_.hint_select}, {HintKey::kBumpers, t_.hint_sections}, {HintKey::kY, t_.update_button},
                 {HintKey::kB, t_.quit}};
       }
-      return {{HintKey::kA, t_.hint_play}, {HintKey::kView, t_.hint_profile}, {HintKey::kB, t_.quit}};
+      return {{HintKey::kA, t_.hint_select}, {HintKey::kBumpers, t_.hint_sections}, {HintKey::kB, t_.quit}};
     case Page::kModsHighway:
     case Page::kModsGameplay:
     case Page::kModsStage:
@@ -539,8 +539,11 @@ std::vector<App::Hint> App::PageHints() const {
       return {{HintKey::kA, t_.hint_use_profile}, {HintKey::kX, t_.edit}, {HintKey::kY, t_.create_profile},
               {HintKey::kB, t_.hint_back}};
     case Page::kProfile:
-      if (profile_tab_ == 0) return {{HintKey::kX, t_.edit_profile}, {HintKey::kB, t_.hint_back}};
-      return {{HintKey::kA, t_.hint_select}, {HintKey::kX, t_.edit_profile}, {HintKey::kB, t_.hint_back}};
+      if (profile_tab_ == 0) {
+        return {{HintKey::kBumpers, t_.hint_sections}, {HintKey::kX, t_.edit_profile}, {HintKey::kB, t_.hint_back}};
+      }
+      return {{HintKey::kBumpers, t_.hint_sections}, {HintKey::kA, t_.hint_choose}, {HintKey::kX, t_.edit_profile},
+              {HintKey::kB, t_.hint_back}};
     case Page::kProfileGame:
       return {{HintKey::kA, t_.hint_pin}, {HintKey::kX, t_.hint_filter}, {HintKey::kB, t_.my_games}};
     case Page::kProfileEdit:

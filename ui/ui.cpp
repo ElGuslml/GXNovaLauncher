@@ -171,6 +171,13 @@ constexpr const char* kIconBodies[int(Icon::kCount)] = {
     /* kTimer */ "<circle cx='12' cy='12' r='9'/><path d='M12 7v5l3.5 2'/>",
     /* kGlobe */
     "<circle cx='12' cy='12' r='9'/><path d='M3 12h18'/><path d='M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z'/>",
+    /* kStar */
+    "<path d='M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z'/>",
+    /* kGamerscore */ "<circle cx='12' cy='12' r='10'/><path d='M15 9.5a3.5 3.5 0 1 0 0 5V12h-2.5'/>",
+    /* kCheckCircle */ "<path d='M21.801 10A10 10 0 1 1 17 3.335'/><path d='M9 11l3 3L22 4'/>",
+    /* kFire */
+    "<path d='M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 "
+    "5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z'/>",
 };
 
 struct Picture {
@@ -672,19 +679,22 @@ int LimitField(ImGuiInputTextCallbackData* data) {
 
 }  // namespace
 
-bool TextField(const char* id, const ImRect& rect, std::string* value, size_t max_chars, std::string_view hint) {
-  constexpr Type kType{Font::kMedium, 16};
+bool TextField(const char* id, const ImRect& rect, std::string* value, size_t max_chars, std::string_view hint,
+               const FieldLook* look) {
+  static const FieldLook kPlain;
+  const FieldLook& style = look ? *look : kPlain;
+  const Type& kType = style.type;
   ImGuiID item = ImGui::GetID(id);
   bool active = ImGui::GetActiveID() == item;
   bool hovered = ImGui::IsMouseHoveringRect(rect.Min, rect.Max);
   // Launcher 3.18: 12 dp corners; being typed in (or focused) it shows the focus's outline, not the accent.
-  FillRect(rect, col::kField, 12.0f);
-  StrokeRect(rect, hovered && !active ? col::kTextDim : col::kFieldBorder, 12.0f);
+  FillRect(rect, style.fill, style.radius);
+  StrokeRect(rect, hovered && !active ? style.hovered : style.line, style.radius, style.border);
 
   // Dear ImGui's own field, without its frame, over the text's line.
   ImFont* font = FontOf(kType);
   float pixels = FontPixels(kType);
-  float padding_x = Px(14.0f);
+  float padding_x = Px(style.padding);
   ImGui::PushFont(font, pixels);
   float frame_height = ImGui::GetFrameHeight();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
@@ -692,7 +702,7 @@ bool TextField(const char* id, const ImRect& rect, std::string* value, size_t ma
   ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_Text, col::kText);
-  ImGui::PushStyleColor(ImGuiCol_TextDisabled, col::kTextDim);
+  ImGui::PushStyleColor(ImGuiCol_TextDisabled, style.hint);
   ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, Fade(col::kAccent, 0.35f));
   ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
   ImGui::SetCursorScreenPos(Snap(ImVec2(rect.Min.x + padding_x, rect.Min.y + (rect.GetHeight() - frame_height) * 0.5f)));
@@ -708,7 +718,11 @@ bool TextField(const char* id, const ImRect& rect, std::string* value, size_t ma
   ImGui::PopStyleVar();
   ImGui::PopFont();
   if (focused || active) {
-    FocusRow(rect, 12.0f);
+    if (style.focused) {
+      StrokeRect(rect, style.focused, style.radius, style.border);
+    } else {
+      FocusRow(rect, style.radius);
+    }
   }
   if (changed) {
     *value = buffer;
@@ -1035,7 +1049,7 @@ void StrokeRect(const ImRect& rect, ImU32 color, float rounding_dp, float thickn
                   std::max(0.0f, Radius(rounding_dp) - h), 0, t);
 }
 
-void DashedRect(const ImRect& rect, ImU32 color, float rounding_dp, float dash_dp, float gap_dp) {
+void DashedRect(const ImRect& rect, ImU32 color, float rounding_dp, float dash_dp, float gap_dp, float thickness_dp) {
   ImDrawList* list = List();
   ImVec2 a = Snap(rect.Min);
   ImVec2 b = Snap(rect.Max);
@@ -1054,7 +1068,7 @@ void DashedRect(const ImRect& rect, ImU32 color, float rounding_dp, float dash_d
   float gap = Px(gap_dp);
   float period = dash + gap;
   float travelled = 0.0f;
-  float thickness = std::max(1.0f, Snap(Px(1.0f)));
+  float thickness = std::max(1.0f, Snap(Px(thickness_dp)));
   for (size_t i = 0; i + 1 < points.size(); ++i) {
     ImVec2 p = points[i];
     ImVec2 q = points[i + 1];

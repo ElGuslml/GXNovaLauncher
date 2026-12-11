@@ -78,10 +78,20 @@ struct KeyLooks {
   float box_pad_x, box_pad_y, box_radius;
 };
 
-KeyLooks LooksOf(KeyStyle style) {
-  if (style == KeyStyle::kHint) return {36, 14, 2, 12, 7, 4, 7};
-  if (style == KeyStyle::kBumper) return {36, 14, 2, 13, 9, 5, 8};
-  return {44, 16, 2, 14, 11, 8, 9};
+KeyLooks LooksOf(KeyStyle style, float disc) {
+  KeyLooks looks = style == KeyStyle::kHint     ? KeyLooks{36, 14, 2, 12, 7, 4, 7}
+                   : style == KeyStyle::kBumper ? KeyLooks{36, 14, 2, 13, 9, 5, 8}
+                                                : KeyLooks{44, 16, 2, 14, 11, 8, 9};
+  if (disc > 0.0f && disc != looks.disc) {
+    looks.disc = disc;
+    looks.letter = disc >= 40.0f ? 15.0f : 14.0f;
+    if (style != KeyStyle::kHint) {
+      looks.box_font = 13.0f;
+      looks.box_pad_x = 9.0f;
+      looks.box_pad_y = 6.0f;
+    }
+  }
+  return looks;
 }
 
 bool IsDisc(PadButton button) {
@@ -111,6 +121,14 @@ Board::~Board() { SetScale(before_); }
 ImRect BoardWindow(ImVec2 size) {
   const ImVec2 origin = ImGui::GetMainViewport()->Pos;
   return ImRect(origin, ImVec2(origin.x + size.x, origin.y + size.y));
+}
+
+void LabelMid(const Type& type, float x, float center_y, ImU32 color, std::string_view text) {
+  DrawLabel(type, ImVec2(x, center_y - LineHeight(type) * 0.5f), color, text);
+}
+
+void LabelCenter(const Type& type, float center_x, float y, ImU32 color, std::string_view text) {
+  DrawLabel(type, ImVec2(center_x - MeasureText(type, text).x * 0.5f, y), color, text);
 }
 
 void DrawShadow(const ImRect& rect, float rounding_dp, float dy_dp, float blur_dp, ImU32 color) {
@@ -148,26 +166,26 @@ void FillGradient(const ImRect& rect, ImU32 from, ImU32 to, bool vertical) {
   }
 }
 
-float KeyWidth(PadButton button, KeyStyle style) {
-  const KeyLooks looks = LooksOf(style);
+float KeyWidth(PadButton button, KeyStyle style, float disc) {
+  const KeyLooks looks = LooksOf(style, disc);
   if (IsDisc(button)) return Px(looks.disc);
   const float box = MeasureText(Type{Font::kMonoBold, looks.box_font}, GlyphLabel(button)).x + Px(looks.box_pad_x * 2.0f + 3.0f);
   return std::max(box, style == KeyStyle::kHint || style == KeyStyle::kBumper ? Px(30.0f) : Px(looks.disc));
 }
 
-void DrawKey(PadButton button, float x, float center_y, KeyStyle style) {
-  const KeyLooks looks = LooksOf(style);
+void DrawKey(PadButton button, float x, float center_y, KeyStyle style, float disc) {
+  const KeyLooks looks = LooksOf(style, disc);
   const bool on_accent = style == KeyStyle::kOnAccent;
-  const ImU32 outline = Hex(0xF2EEE6, 128);
+  const bool off = style == KeyStyle::kOff;
   if (IsDisc(button)) {
     const float r = Px(looks.disc) * 0.5f;
     const ImVec2 center(x + r, center_y);
-    if (on_accent) {
-      List()->AddCircleFilled(center, r, col::kOnAccent, 48);
+    if (on_accent || off) {
+      List()->AddCircleFilled(center, r, on_accent ? col::kOnAccent : Hex(0xFFFFFF, 15), 48);
     } else {
-      List()->AddCircle(center, r - Px(looks.border) * 0.5f, outline, 48, Px(looks.border));
+      List()->AddCircle(center, r - Px(looks.border) * 0.5f, Hex(0xF2EEE6, 128), 48, Px(looks.border));
     }
-    const ImU32 color = KeyColor(button);
+    const ImU32 color = off ? ink::kWarmOff : KeyColor(button);
     if (CurrentGlyphStyle() == GlyphStyle::kPlayStation) {
       constexpr Icon kIcons[] = {Icon::kPsCross, Icon::kPsCircle, Icon::kPsSquare, Icon::kPsTriangle};
       const float icon = looks.disc * 0.5f;
@@ -181,61 +199,198 @@ void DrawKey(PadButton button, float x, float center_y, KeyStyle style) {
   }
   const Type type{Font::kMonoBold, looks.box_font};
   const ImVec2 text = MeasureText(type, GlyphLabel(button));
-  const float width = KeyWidth(button, style);
+  const float width = KeyWidth(button, style, disc);
   const float half = text.y * 0.5f + Px(looks.box_pad_y + 1.5f);
   ImRect box(ImVec2(x, center_y - half), ImVec2(x + width, center_y + half));
-  if (on_accent) {
-    FillRect(box, col::kOnAccent, looks.box_radius);
+  if (on_accent || off) {
+    FillRect(box, on_accent ? col::kOnAccent : Hex(0xFFFFFF, 15), looks.box_radius);
   } else {
     StrokeRect(box, Hex(0xF2EEE6, 102), looks.box_radius, 1.5f);
   }
-  DrawLabel(type, ImVec2(x + (width - text.x) * 0.5f, center_y - text.y * 0.5f), on_accent ? col::kAccent : ink::kSoft,
-            GlyphLabel(button));
+  DrawLabel(type, ImVec2(x + (width - text.x) * 0.5f, center_y - text.y * 0.5f),
+            on_accent ? col::kAccent : off ? ink::kWarmOff : ink::kSoft, GlyphLabel(button));
 }
 
+float ArrowsWidth() { return Px(36.0f); }
+
+void DrawArrows(float x, float center_y) {
+  ImRect box(ImVec2(x, center_y - Px(16.0f)), ImVec2(x + ArrowsWidth(), center_y + Px(16.0f)));
+  StrokeRect(box, Hex(0xF2EEE6, 128), 8.0f, 2.0f);
+  DrawIcon(Icon::kChevronLeft, ImVec2(box.GetCenter().x - Px(13.0f), center_y - Px(7.0f)), 14.0f, ink::kSoft, 2.6f);
+  DrawIcon(Icon::kChevronRight, ImVec2(box.GetCenter().x - Px(1.0f), center_y - Px(7.0f)), 14.0f, ink::kSoft, 2.6f);
+}
+
+void DrawPanel(const ImRect& rect, float rounding_dp) {
+  FillRect(rect, col::kGlassPanel, rounding_dp);
+  StrokeRect(rect, Hex(0xFFFFFF, 23), rounding_dp);
+}
+
+void DrawChoice(const ImRect& rect, float rounding_dp, float border_dp, bool on, bool hovered) {
+  if (on) {
+    FillRect(rect, col::kGlassDark, rounding_dp);
+    FillRect(rect, Fade(col::kAccent, 0.12f), rounding_dp);
+    StrokeRect(rect, col::kAccent, rounding_dp, border_dp);
+    return;
+  }
+  FillRect(rect, col::kGlassPanel, rounding_dp);
+  if (hovered) FillRect(rect, Hex(0xFFFFFF, 10), rounding_dp);
+  StrokeRect(rect, Hex(0xFFFFFF, hovered ? 51 : 18), rounding_dp, border_dp);
+}
+
+PillSpec SoftPill(PadButton key) {
+  PillSpec spec;
+  spec.look = PillLook::kSoft;
+  spec.height = 52.0f;
+  spec.font = 17.0f;
+  spec.disc = 36.0f;
+  spec.gap = 10.0f;
+  spec.pad = 22.0f;
+  spec.has_key = true;
+  spec.key = key;
+  return spec;
+}
+
+PillSpec MainPill(PadButton key, float height, float font) {
+  PillSpec spec = SoftPill(key);
+  spec.look = PillLook::kPrimary;
+  spec.height = height;
+  spec.font = font;
+  spec.disc = height >= 58.0f ? 40.0f : height >= 56.0f ? 38.0f : 36.0f;
+  spec.pad = height >= 58.0f ? 26.0f : height >= 56.0f ? 24.0f : 22.0f;
+  return spec;
+}
+
+namespace {
+
+Type PillType(const PillSpec& spec) {
+  return Type{spec.look == PillLook::kOutline || spec.look == PillLook::kSoft ? Font::kUiBold : Font::kUiExtraBold, spec.font};
+}
+
+// The label's left edge from the pill's.
+float PillTextLeft(const PillSpec& spec) {
+  if (spec.has_key) {
+    return Px((spec.height - spec.disc) * 0.5f) + KeyWidth(spec.key, KeyStyle::kButton, spec.disc) + Px(spec.gap);
+  }
+  if (spec.icon != Icon::kNone) return Px(std::min(spec.pad, 26.0f)) + Px(spec.font + 2.0f) + Px(std::min(spec.gap, 12.0f));
+  return Px(spec.pad);
+}
+
+}  // namespace
+
 float PillWidth(const PillSpec& spec, std::string_view label) {
-  const Type type{spec.primary ? Font::kUiExtraBold : Font::kUiBold, spec.font};
-  const KeyStyle style = spec.primary ? KeyStyle::kOnAccent : KeyStyle::kButton;
-  const float text = MeasureText(type, label).x;
-  if (spec.has_key) return Px(12.0f) + KeyWidth(spec.key, style) + Px(14.0f) + text + Px(spec.primary ? 32.0f : 30.0f);
-  if (spec.icon != Icon::kNone) return Px(26.0f) + Px(spec.font + 3.0f) + Px(12.0f) + text + Px(30.0f);
-  return Px(30.0f) + text + Px(30.0f);
+  return PillTextLeft(spec) + MeasureText(PillType(spec), label).x + Px(spec.pad);
 }
 
 ItemState PillButton(const char* id, ImVec2 pos, const PillSpec& spec, std::string_view label, bool enabled) {
+  if (spec.look == PillLook::kDashed) enabled = false;
   const ImRect r(pos, ImVec2(pos.x + PillWidth(spec, label), pos.y + Px(spec.height)));
   ItemState state = Item(id, r, enabled);
-  const Type type{spec.primary ? Font::kUiExtraBold : Font::kUiBold, spec.font};
-  const KeyStyle style = spec.primary ? KeyStyle::kOnAccent : KeyStyle::kButton;
-  const float alpha = enabled ? 1.0f : 0.45f;
-  if (spec.primary) {
-    DrawShadow(r, kPill, 14.0f, 40.0f, Fade(col::kAccent, 0.4f * alpha));
-    FillRect(r, Fade(state.hovered ? Brighten(col::kAccent) : col::kAccent, alpha), kPill);
-  } else {
-    FillRect(r, state.hovered ? Hex(0xFFFFFF, 26) : col::kGlassDark, kPill);
-    StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 115 : 64), kPill, 2.0f);
+  ImU32 text = col::kText;
+  KeyStyle key = KeyStyle::kButton;
+  switch (spec.look) {
+    case PillLook::kPrimary:
+      if (enabled) {
+        if (spec.glow) DrawShadow(r, kPill, 14.0f, 40.0f, Fade(col::kAccent, 0.4f));
+        FillRect(r, state.hovered ? Brighten(col::kAccent) : col::kAccent, kPill);
+        text = col::kOnAccent;
+        key = KeyStyle::kOnAccent;
+      } else {
+        FillRect(r, Hex(0xFFFFFF, 20), kPill);
+        text = ink::kWarmOff;
+        key = KeyStyle::kOff;
+      }
+      break;
+    case PillLook::kOutline:
+      FillRect(r, state.hovered ? Hex(0xFFFFFF, 26) : col::kGlassDark, kPill);
+      StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 115 : 64), kPill, 2.0f);
+      break;
+    case PillLook::kSoft:
+      FillRect(r, Hex(0xFFFFFF, state.hovered ? 31 : 10), kPill);
+      StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 102 : 51), kPill);
+      break;
+    case PillLook::kDanger:
+      if (state.hovered) FillRect(r, Fade(ink::kRed, 0.12f), kPill);
+      StrokeRect(r, Fade(ink::kRed, 0.6f), kPill, 2.0f);
+      text = ink::kRed;
+      break;
+    case PillLook::kDangerSolid:
+      FillRect(r, state.hovered ? Brighten(Hex(0xD9473F)) : Hex(0xD9473F), kPill);
+      text = Hex(0xFFFFFF);
+      break;
+    case PillLook::kDashed:
+      DashedRect(r, Hex(0xFFFFFF, 46), spec.height * 0.5f, 6.0f, 4.0f);
+      text = ink::kWarmOff;
+      break;
   }
-  const ImU32 text = spec.primary ? col::kOnAccent : Fade(col::kText, alpha);
-  float x = r.Min.x;
+  if (!enabled && spec.look != PillLook::kPrimary && spec.look != PillLook::kDashed) {
+    text = ink::kWarmOff;
+    key = KeyStyle::kOff;
+  }
+  const float cy = r.GetCenter().y;
   if (spec.has_key) {
-    x += Px(12.0f);
-    DrawKey(spec.key, x, r.GetCenter().y, style);
-    x += KeyWidth(spec.key, style) + Px(14.0f);
+    DrawKey(spec.key, r.Min.x + Px((spec.height - spec.disc) * 0.5f), cy, key, spec.disc);
   } else if (spec.icon != Icon::kNone) {
-    x += Px(26.0f);
-    const float icon = spec.font + 3.0f;
-    DrawIcon(spec.icon, ImVec2(x, r.GetCenter().y - Px(icon) * 0.5f), icon, text, 2.0f);
-    x += Px(icon) + Px(12.0f);
-  } else {
-    x += Px(30.0f);
+    const float icon = spec.font + 2.0f;
+    DrawIcon(spec.icon, ImVec2(r.Min.x + Px(std::min(spec.pad, 26.0f)), cy - Px(icon) * 0.5f), icon, text, 2.0f);
   }
-  DrawLabel(type, ImVec2(x, r.Min.y), text, label, r.GetHeight());
+  DrawLabel(PillType(spec), ImVec2(r.Min.x + PillTextLeft(spec), r.Min.y), text, label, r.GetHeight());
+  const float ring = spec.height >= 60.0f ? 4.0f : 3.0f;
   if (state.focused) {
-    FocusHalo(r, kPill, 4.0f, 3.0f);
-  } else if (spec.halo) {
-    DrawHalo(r, kPill, 4.0f, 3.0f);
+    FocusHalo(r, kPill, ring, 3.0f);
+  } else if (spec.halo && enabled) {
+    DrawHalo(r, kPill, ring, 3.0f);
   }
   return state;
+}
+
+float TextTabsHeight(float size) { return Px(18.0f) + LineHeight(Type{Font::kUiBold, size}); }
+
+int TextTabs(const char* id, ImVec2 pos, float size, std::span<const Tab> tabs, int selected, float* end) {
+  const Type on_type{Font::kUiExtraBold, size};
+  const Type off_type{Font::kUiSemiBold, size};
+  const Type count_type{Font::kUiSemiBold, 16};
+  const float height = TextTabsHeight(size);
+  const float text_h = LineHeight(on_type);
+  int pressed = -1;
+  float x = pos.x;
+  ImGui::PushID(id);
+  for (size_t i = 0; i < tabs.size(); ++i) {
+    const bool on = int(i) == selected;
+    const Type& type = on ? on_type : off_type;
+    float width = MeasureText(type, tabs[i].label).x;
+    const float label_width = width;
+    if (!tabs[i].count.empty()) width += Px(8.0f) + MeasureText(count_type, tabs[i].count).x;
+    ImRect r(ImVec2(x, pos.y), ImVec2(x + width, pos.y + height));
+    ImGui::PushID(int(i));
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    ItemState state = Item("##tab", r);
+    ImGui::PopItemFlag();
+    ImGui::PopID();
+    DrawLabel(type, ImVec2(x, pos.y + Px(6.0f)), on ? col::kText : state.hovered ? ink::kWarm : ink::kWarmNote, tabs[i].label);
+    if (!tabs[i].count.empty()) {
+      DrawLabel(count_type, ImVec2(x + label_width + Px(8.0f), pos.y + Px(7.0f)), ink::kWarmNote, tabs[i].count, text_h);
+    }
+    if (on) FillRect(ImRect(ImVec2(r.Min.x, r.Max.y - Px(4.0f)), r.Max), col::kAccent, 2.0f);
+    if (state.pressed) pressed = int(i);
+    x += width + Px(30.0f);
+  }
+  ImGui::PopID();
+  if (end) *end = x - Px(30.0f);
+  return pressed;
+}
+
+bool BoardField(const char* id, const ImRect& rect, std::string* value, size_t max_chars, std::string_view hint) {
+  FieldLook look;
+  look.type = Type{Font::kUiSemiBold, 20};
+  look.radius = 14.0f;
+  look.padding = 20.0f;
+  look.border = 2.0f;
+  look.fill = Hex(0xFFFFFF, 13);
+  look.line = Hex(0xFFFFFF, 36);
+  look.hovered = Hex(0xFFFFFF, 64);
+  look.focused = col::kAccent;
+  look.hint = ink::kWarmOff;
+  return TextField(id, rect, value, max_chars, hint, &look);
 }
 
 }  // namespace ui

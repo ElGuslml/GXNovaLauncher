@@ -1,4 +1,4 @@
-// The profiles' built-in avatars and colors (the profiles mockup's): each avatar an SVG body in a 100x100 box, drawn
+// The profiles' built-in avatars and colors (the profiles mockup's): each avatar an SVG body in a 64x64 box, drawn
 // in a circle; the key is what profile.toml keeps.
 
 #pragma once
@@ -11,59 +11,42 @@ namespace launcher::profiles {
 
 struct Avatar {
   const char* key;
-  const char* body;  // SVG elements in a viewBox of 0 0 100 100
+  const char* body;  // SVG elements in a viewBox of 0 0 64 64
 };
 
 inline constexpr std::array<Avatar, 5> kAvatars{{
     {"fox",
-     "<rect width='100' height='100' fill='#2E3B4E'/>"
-     "<polygon points='20,40 32,10 46,32' fill='#F08A3C'/><polygon points='54,32 68,10 80,40' fill='#F08A3C'/>"
-     "<polygon points='27,34 32,20 39,31' fill='#5A2A12'/><polygon points='61,31 68,20 73,34' fill='#5A2A12'/>"
-     "<path d='M18 40 Q50 22 82 40 L66 74 Q50 86 34 74 Z' fill='#F08A3C'/>"
-     "<path d='M34 58 Q50 50 66 58 L57 76 Q50 82 43 76 Z' fill='#F4EDE4'/>"
-     "<circle cx='38' cy='49' r='4.5' fill='#1A1A1A'/><circle cx='62' cy='49' r='4.5' fill='#1A1A1A'/>"
-     "<circle cx='50' cy='70' r='4' fill='#1A1A1A'/>"},
+     "<path d='M12 14l12 10h16l12-10-4 22-16 16-16-16z' fill='#F2883A'/><path d='M20 38l12 14 12-14-12 2z' fill='#FFF4E6'/>"
+     "<circle cx='25' cy='33' r='3' fill='#1A1210'/><circle cx='39' cy='33' r='3' fill='#1A1210'/>"
+     "<path d='M30 46h4l-2 3z' fill='#1A1210'/>"},
     {"owl",
-     "<rect width='100' height='100' fill='#3B2F5C'/>"
-     "<polygon points='22,34 28,12 42,28' fill='#8E7BD6'/><polygon points='58,28 72,12 78,34' fill='#8E7BD6'/>"
-     "<ellipse cx='50' cy='60' rx='31' ry='33' fill='#8E7BD6'/><ellipse cx='50' cy='74' rx='17' ry='15' fill='#B8AAEB'/>"
-     "<circle cx='37' cy='50' r='13' fill='#F4EDE4'/><circle cx='63' cy='50' r='13' fill='#F4EDE4'/>"
-     "<circle cx='38' cy='51' r='6' fill='#1A1A1A'/><circle cx='62' cy='51' r='6' fill='#1A1A1A'/>"
-     "<polygon points='45,60 55,60 50,70' fill='#F2C14E'/>"},
+     "<path d='M18 14l8 10M46 14l-8 10' fill='none' stroke='#8C5A3C' stroke-width='6' stroke-linecap='round'/>"
+     "<ellipse cx='32' cy='37' rx='18' ry='19' fill='#8C5A3C'/><circle cx='25' cy='33' r='7' fill='#FFF4E6'/>"
+     "<circle cx='39' cy='33' r='7' fill='#FFF4E6'/><circle cx='25' cy='33' r='3' fill='#1A1210'/>"
+     "<circle cx='39' cy='33' r='3' fill='#1A1210'/><path d='M30 40h4l-2 4z' fill='#F2C230'/>"},
     {"robot",
-     "<rect width='100' height='100' fill='#1F4A47'/>"
-     "<rect x='48' y='14' width='4' height='16' fill='#9FE3D6'/><circle cx='50' cy='13' r='6' fill='#F2894B'/>"
-     "<rect x='16' y='46' width='8' height='18' rx='3' fill='#6FBFB2'/>"
-     "<rect x='76' y='46' width='8' height='18' rx='3' fill='#6FBFB2'/>"
-     "<rect x='22' y='30' width='56' height='48' rx='10' fill='#9FE3D6'/>"
-     "<rect x='32' y='44' width='13' height='12' rx='3' fill='#13302E'/>"
-     "<rect x='55' y='44' width='13' height='12' rx='3' fill='#13302E'/>"
-     "<rect x='36' y='64' width='28' height='6' rx='3' fill='#13302E'/>"},
+     "<line x1='32' y1='11' x2='32' y2='20' stroke='#9AA6B2' stroke-width='3'/><circle cx='32' cy='10' r='3' fill='#F26B3A'/>"
+     "<rect x='14' y='20' width='36' height='30' rx='8' fill='#9AA6B2'/><circle cx='25' cy='34' r='5' fill='#3FE0F0'/>"
+     "<circle cx='39' cy='34' r='5' fill='#3FE0F0'/><rect x='24' y='42' width='16' height='3' rx='1.5' fill='#1A1210'/>"},
     {"cat",
-     "<rect width='100' height='100' fill='#4A2A3A'/>"
-     "<polygon points='24,44 28,14 46,32' fill='#F28AB2'/><polygon points='54,32 72,14 76,44' fill='#F28AB2'/>"
-     "<polygon points='29,36 31,22 40,31' fill='#B8507A'/><polygon points='60,31 69,22 71,36' fill='#B8507A'/>"
-     "<circle cx='50' cy='58' r='29' fill='#F28AB2'/>"
-     "<ellipse cx='40' cy='55' rx='4.5' ry='7' fill='#1A1A1A'/><ellipse cx='60' cy='55' rx='4.5' ry='7' fill='#1A1A1A'/>"
-     "<polygon points='46,65 54,65 50,70' fill='#7A2B4A'/>"
-     "<g stroke='#F4EDE4' stroke-width='2' stroke-linecap='round'><path d='M30 66 L16 63'/><path d='M30 71 L17 73'/>"
-     "<path d='M70 66 L84 63'/><path d='M70 71 L83 73'/></g>"},
+     "<path d='M14 14l10 11h16l10-11v26c0 9-8 14-18 14S14 49 14 40z' fill='#5A5A64'/>"
+     "<ellipse cx='25' cy='35' rx='3' ry='4' fill='#7BD88F'/><ellipse cx='39' cy='35' rx='3' ry='4' fill='#7BD88F'/>"
+     "<path d='M30 42h4l-2 3z' fill='#E66BA8'/>"},
     {"skull",
-     "<rect width='100' height='100' fill='#2A2A2E'/>"
-     "<circle cx='50' cy='46' r='27' fill='#EDE6D6'/><rect x='37' y='60' width='26' height='20' rx='5' fill='#EDE6D6'/>"
-     "<circle cx='39' cy='47' r='8' fill='#2A2A2E'/><circle cx='61' cy='47' r='8' fill='#2A2A2E'/>"
-     "<polygon points='46,58 54,58 50,64' fill='#2A2A2E'/>"
-     "<g stroke='#2A2A2E' stroke-width='2.5'><path d='M44 70 V80'/><path d='M50 70 V80'/><path d='M56 70 V80'/></g>"},
+     "<path d='M32 10c-11 0-19 8-19 18 0 6 3 10 6 12v6c0 2 1 3 3 3h3v-4h3v4h8v-4h3v4h3c2 0 3-1 3-3v-6c3-2 6-6 6-12 0-10-8-"
+     "18-19-18z' fill='#EDE6DA'/><circle cx='25' cy='29' r='5' fill='#1A1210'/><circle cx='39' cy='29' r='5' fill='#1A1210'/>"
+     "<path d='M32 34l-3 6h6z' fill='#1A1210'/>"},
 }};
+// The disc behind an avatar.
+inline constexpr uint32_t kAvatarDisc = 0x1E1614;
 
-// A photo's place before one is chosen, or when its file is missing.
+// A photo's place when its file is missing.
 inline constexpr const char* kPhotoPlaceholder =
-    "<rect width='100' height='100' fill='#3A4150'/><circle cx='50' cy='40' r='17' fill='#9AA3B2'/>"
-    "<path d='M16 100 Q18 64 50 64 Q82 64 84 100 Z' fill='#9AA3B2'/>";
+    "<circle cx='32' cy='26' r='11' fill='#9AA3B2'/><path d='M12 60 Q13 41 32 41 Q51 41 52 60 Z' fill='#9AA3B2'/>";
 inline constexpr std::string_view kPhoto = "photo";
 
-// The avatar's ring and the profile's banner: turquoise, coral, violet, gold, sky, pink.
-inline constexpr std::array<uint32_t, 6> kColors{0x4FC1B5, 0xF07B6B, 0xA48BF0, 0xE8C547, 0x5BB8F2, 0xF28AB2};
+// The avatar's ring: orange, gold, green, sky, violet, pink (a profile keeps the index).
+inline constexpr std::array<uint32_t, 6> kColors{0xF26B3A, 0xF2C230, 0x5BD69B, 0x5AA0F2, 0x9A7CF2, 0xE66BA8};
 
 inline const Avatar* FindAvatar(std::string_view key) {
   for (const Avatar& avatar : kAvatars) {

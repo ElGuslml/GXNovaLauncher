@@ -1,6 +1,7 @@
 // The profiles in the launcher (app.h, profile_store.h): the first profile's dialog when the store has none, and this
 // installation's saves from before the profiles copied into the current profile, with a dialog when the profile
-// already has saves of the game. The profiles mockup's "Crear perfil" (a card over the page).
+// already has saves of the game (GXNova's redesign: WoR-Perfil-PrimerPerfil and WoR-Perfil-Migracion); what the profile
+// pages draw with (the avatars, their pickers).
 
 #include "app.h"
 
@@ -14,6 +15,7 @@
 #include <SDL3/SDL_dialog.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 
@@ -21,6 +23,7 @@
 #include "launcher_version.h"
 #include "pages.h"
 #include "profile_art.h"
+#include "ui/board.h"
 #include "ui/gfx.h"
 
 namespace launcher {
@@ -31,11 +34,6 @@ namespace {
 
 // A photo's side in pixels, in the profile's folder (avatar.png).
 constexpr int kPhotoSize = 256;
-
-ImU32 ProfileColor(int index) {
-  uint32_t rgb = profiles::kColors[size_t(std::clamp(index, 0, int(profiles::kColors.size()) - 1))];
-  return IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 0xFF);
-}
 
 std::string ToUtf8(std::wstring_view text) {
   if (text.empty()) {
@@ -66,86 +64,132 @@ std::string WindowsUserName() {
   return {};
 }
 
-// A centered card over the page (launcher 3.18: the card's color, a hairline, 18 dp corners); returns its rectangle.
-// Centred in the space over the footer, which the dialog keeps.
-ImRect DialogCard(ImVec2 size, float width_dp, float height) {
-  ImVec2 origin = ImGui::GetMainViewport()->Pos;
-  float width = Px(width_dp);
-  float space = size.y - Snap(Px(52.0f));
-  ImRect card(Snap(ImVec2(origin.x + (size.x - width) * 0.5f, origin.y + (space - height) * 0.5f)),
-              Snap(ImVec2(origin.x + (size.x + width) * 0.5f, origin.y + (space + height) * 0.5f)));
-  FillRect(card, col::kCard, 18.0f);
-  StrokeRect(card, col::kHairline, 18.0f);
+// A dialog's card, `height` pixels high, 150 dp from the window's top (or centred, when it is too tall for that).
+ImRect DialogCard(const ImRect& window, float width_dp, float height, float top_dp) {
+  const float half = Px(width_dp) * 0.5f;
+  const float top = std::min(Px(top_dp), std::max(0.0f, (window.GetHeight() - height) * 0.5f));
+  ImRect card(Snap(ImVec2(window.GetCenter().x - half, window.Min.y + top)),
+              Snap(ImVec2(window.GetCenter().x + half, window.Min.y + top + height)));
+  DrawShadow(card, 28.0f, 40.0f, 120.0f, Hex(0x000000, 179));
+  FillRect(card, Hex(0x0F0C0D, 247), 28.0f);
+  StrokeRect(card, Hex(0xFFFFFF, 31), 28.0f);
   return card;
 }
 
+// An avatar tile's measures (dp), by its disc.
+struct TileLook {
+  float pad, gap, font, radius, between;
+};
+TileLook LookOf(float disc) { return disc >= 90.0f ? TileLook{10, 8, 14, 20, 14} : TileLook{8, 6, 13, 18, 12}; }
+
 }  // namespace
 
+ImU32 ProfileColor(int index) {
+  uint32_t rgb = profiles::kColors[size_t(std::clamp(index, 0, int(profiles::kColors.size()) - 1))];
+  return IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 0xFF);
+}
+
+std::vector<std::string> SplitNames(const char* list, size_t count) {
+  std::vector<std::string> names;
+  std::string text = list;
+  size_t at = 0;
+  while (names.size() < count) {
+    size_t comma = text.find(',', at);
+    names.push_back(text.substr(at, comma == std::string::npos ? std::string::npos : comma - at));
+    if (comma == std::string::npos) break;
+    at = comma + 1;
+  }
+  names.resize(count);
+  return names;
+}
+
+std::string Capitalized(std::string text) {
+  if (!text.empty()) text[0] = char(std::toupper(static_cast<unsigned char>(text[0])));
+  return text;
+}
+
+void DrawAvatarDisc(const ImRect& disc, std::string_view avatar, ImTextureID photo, ImU32 ring, float ring_dp) {
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  const ImVec2 center = disc.GetCenter();
+  const float radius = disc.GetWidth() * 0.5f;
+  const uint32_t back = profiles::kAvatarDisc;
+  draw->AddCircleFilled(center, radius, IM_COL32((back >> 16) & 0xFF, (back >> 8) & 0xFF, back & 0xFF, 0xFF), 96);
+  const float inset = Px(ring_dp);
+  if (avatar == profiles::kPhoto && photo != ImTextureID_Invalid) {
+    DrawTexture(photo, ImRect(ImVec2(disc.Min.x + inset, disc.Min.y + inset), ImVec2(disc.Max.x - inset, disc.Max.y - inset)), true);
+  } else {
+    const profiles::Avatar* known = profiles::FindAvatar(avatar);
+    if (!known && avatar != profiles::kPhoto) known = &profiles::kAvatars[0];
+    const float side = disc.GetWidth() * 0.78f;
+    const ImRect art(ImVec2(center.x - side * 0.5f, center.y - side * 0.5f), ImVec2(center.x + side * 0.5f, center.y + side * 0.5f));
+    DrawSvg(known ? known->key : "photo", known ? known->body : profiles::kPhotoPlaceholder, 64.0f, art, false);
+  }
+  draw->AddCircle(center, radius - inset * 0.5f, ring, 96, inset);
+}
+
 void FieldLabel(ImVec2 pos, float width, std::string_view title, std::string_view count) {
-  constexpr Type kTitle{Font::kSemiBold, 15};
-  constexpr Type kCount{Font::kRegular, 13};
-  DrawLabel(kTitle, pos, col::kTextSoft, title);
+  constexpr Type kTitle{Font::kUiBold, 16};
+  constexpr Type kOptional{Font::kUiMedium, 16};
+  constexpr Type kCount{Font::kMono, 14};
+  // What is in parentheses ("(optional)") is written faint.
+  const size_t paren = title.find(" (");
+  const std::string_view word = title.substr(0, paren);
+  DrawLabel(kTitle, pos, col::kText, word);
+  if (paren != std::string_view::npos) {
+    DrawLabel(kOptional, ImVec2(pos.x + MeasureText(kTitle, word).x, pos.y), ink::kWarmNote, title.substr(paren));
+  }
   if (!count.empty()) {
-    DrawLabel(kCount, ImVec2(pos.x + width - MeasureText(kCount, count).x, pos.y), col::kTextDim, count, LineHeight(kTitle));
+    DrawLabel(kCount, ImVec2(pos.x + width - MeasureText(kCount, count).x, pos.y), ink::kWarmNote, count, LineHeight(kTitle));
   }
 }
 
-int AvatarPicker(const char* id, ImVec2 pos, float size, float gap, int selected, ImTextureID photo,
-                 std::string_view photo_label) {
+float AvatarPickerHeight(float disc) {
+  const TileLook look = LookOf(disc);
+  return Px(6.0f + look.pad * 2.0f + disc + look.gap) + LineHeight(Type{Font::kUiBold, look.font});
+}
+
+int AvatarPicker(const char* id, ImVec2 pos, float disc, int selected, ImTextureID photo, const Texts& t) {
   int pressed = -1;
   ImDrawList* draw = ImGui::GetWindowDrawList();
-  const float side = Px(size);
+  const TileLook look = LookOf(disc);
+  const Type name_type{Font::kUiBold, look.font};
+  const float width = Px(disc + look.pad * 2.0f + 6.0f);
+  const float height = AvatarPickerHeight(disc);
+  const std::vector<std::string> names = SplitNames(t.avatar_names, profiles::kAvatars.size());
   ImGui::PushID(id);
   for (size_t i = 0; i <= profiles::kAvatars.size(); ++i) {
-    bool is_photo = i == profiles::kAvatars.size();
-    float x = pos.x + float(i) * (side + Px(gap));
-    ImRect r(ImVec2(x, pos.y), ImVec2(x + side, pos.y + side));
+    const bool is_photo = i == profiles::kAvatars.size();
+    const float x = pos.x + float(i) * (width + Px(look.between));
+    const ImRect tile(ImVec2(x, pos.y), ImVec2(x + width, pos.y + height));
     ImGui::PushID(int(i));
-    ItemState state = Item("##avatar", r);
+    ItemState state = Item("##avatar", tile);
     ImGui::PopID();
-    bool on = is_photo ? selected < 0 : selected == int(i);
-    ImVec2 center = r.GetCenter();
+    const bool on = is_photo ? selected < 0 : selected == int(i);
+    FillRect(tile, on ? Fade(col::kAccent, 0.12f) : Hex(0xFFFFFF, state.hovered ? 23 : 10), look.radius);
+    if (on) StrokeRect(tile, col::kAccent, look.radius, 3.0f);
+    const float cx = tile.GetCenter().x;
+    const ImRect circle(ImVec2(cx - Px(disc * 0.5f), tile.Min.y + Px(3.0f + look.pad)),
+                        ImVec2(cx + Px(disc * 0.5f), tile.Min.y + Px(3.0f + look.pad + disc)));
     if (!is_photo) {
-      DrawSvg(profiles::kAvatars[i].key, profiles::kAvatars[i].body, 100.0f, r, true);
+      DrawAvatarDisc(circle, profiles::kAvatars[i].key, ImTextureID_Invalid, Hex(0x383130), 3.0f);
     } else if (photo != ImTextureID_Invalid) {
-      DrawTexture(photo, r, true);
+      DrawAvatarDisc(circle, profiles::kPhoto, photo, Hex(0x383130), 3.0f);
     } else {
-      // The photo's place: a dashed circle, a camera and its words (on two lines where they need it: German's
-      // "Foto hochladen").
-      DashedRect(r, state.hovered ? col::kTextDim : col::kOutline, size * 0.5f / col::kRoundness);
-      Type caption_type{Font::kSemiBold, size >= 70.0f ? 12.0f : 11.0f};
-      float text_width = side - Px(14.0f);
-      float text_height = DrawParagraph(caption_type, ImVec2(0, 0), text_width, 1.15f, 0, photo_label, false);
-      bool two_lines = text_height > Px(caption_type.size) * 1.15f * 1.5f;
-      if (text_height > Px(caption_type.size) * 1.15f * 2.5f) text_height = Px(caption_type.size) * 1.15f * 2.0f;
-      float block = Px(18.0f) + Px(2.0f) + text_height;
-      float top = center.y - block * 0.5f;
-      DrawIcon(Icon::kCamera, ImVec2(center.x - Px(9.0f), top), 18.0f, col::kTextMuted, 1.8f);
-      if (two_lines) {
-        ImGui::PushClipRect(ImVec2(r.Min.x, top + Px(20.0f)), ImVec2(r.Max.x, top + Px(20.0f) + text_height), true);
-        DrawParagraph(caption_type, ImVec2(center.x - text_width * 0.5f, top + Px(20.0f)), text_width, 1.15f,
-                      col::kTextMuted, photo_label, true, 0.5f);
-        ImGui::PopClipRect();
-      } else {
-        float x = center.x - MeasureText(caption_type, photo_label).x * 0.5f;
-        DrawLabel(caption_type, ImVec2(x, top + Px(20.0f)), col::kTextMuted, photo_label);
-      }
+      DashedRect(circle, Hex(0xFFFFFF, state.hovered ? 128 : 77), disc * 0.5f, 5.0f, 4.0f, 2.0f);
+      const float icon = disc >= 90.0f ? 34.0f : 28.0f;
+      DrawIcon(Icon::kCamera, ImVec2(cx - Px(icon * 0.5f), circle.GetCenter().y - Px(icon * 0.5f)), icon, ink::kWarm, 1.8f);
     }
-    if (state.hovered && !on && !state.focused) {
-      draw->AddCircle(center, side * 0.5f + Px(3.0f), Fade(col::kText, 0.25f), 48, Px(2.0f));
-    }
-    if (on) {
-      // The chosen one: a check on an accent badge at its lower right, ringed in the window's color.
-      float badge = Px(22.0f);
-      ImVec2 c(r.Max.x + Px(4.0f) - badge * 0.5f, r.Max.y + Px(2.0f) - badge * 0.5f);
-      draw->AddCircleFilled(c, badge * 0.5f + Px(2.0f), col::kBackground, 24);
-      draw->AddCircleFilled(c, badge * 0.5f, col::kAccent, 24);
-      DrawIcon(Icon::kCheck, ImVec2(c.x - Px(7.0f), c.y - Px(7.0f)), 14.0f, col::kOnAccent, 2.6f);
-    }
-    if (state.focused) FocusRing(r, size * 0.5f / col::kRoundness);
+    // The name, smaller where it does not fit (another language's "Upload a photo").
+    const std::string name = is_photo ? std::string(t.profile_photo) : names[i];
+    Type type = name_type;
+    while (type.size > 10.0f && MeasureText(type, name).x > width - Px(8.0f)) type.size -= 1.0f;
+    const std::string shown = Ellipsize(type, name, width - Px(8.0f));
+    DrawLabel(type, ImVec2(cx - MeasureText(type, shown).x * 0.5f, circle.Max.y + Px(look.gap)), col::kText, shown, LineHeight(name_type));
+    if (state.focused) FocusHalo(tile, look.radius, 3.0f, 3.0f);
     if (state.pressed) pressed = int(i);
   }
   ImGui::PopID();
+  (void)draw;
   return pressed;
 }
 
@@ -155,42 +199,21 @@ int ColorPicker(const char* id, ImVec2 pos, float size, float gap, int selected)
   const float side = Px(size);
   ImGui::PushID(id);
   for (size_t i = 0; i < profiles::kColors.size(); ++i) {
-    float x = pos.x + float(i) * (side + Px(gap));
-    ImRect r(ImVec2(x, pos.y), ImVec2(x + side, pos.y + side));
+    const float x = pos.x + float(i) * (side + Px(gap));
+    const ImRect r(ImVec2(x, pos.y), ImVec2(x + side, pos.y + side));
     ImGui::PushID(int(i));
     ItemState state = Item("##color", r);
     ImGui::PopID();
-    ImU32 color = ProfileColor(int(i));
-    draw->AddCircleFilled(r.GetCenter(), side * 0.5f, state.hovered ? Brighten(color) : color, 40);
-    if (selected == int(i)) {
-      DrawIcon(Icon::kCheck, ImVec2(r.GetCenter().x - Px(9.0f), r.GetCenter().y - Px(9.0f)), 18.0f, col::kBackground, 2.6f);
-    }
-    if (state.focused) FocusRing(r, size * 0.5f / col::kRoundness);
+    const ImU32 color = state.hovered ? Brighten(ProfileColor(int(i))) : ProfileColor(int(i));
+    // A disc in a ring of its color, the chosen one's ring light.
+    draw->AddCircleFilled(r.GetCenter(), side * 0.5f, selected == int(i) ? col::kText : color, 64);
+    draw->AddCircleFilled(r.GetCenter(), side * 0.5f - Px(4.0f), Hex(0x0A0504), 64);
+    draw->AddCircleFilled(r.GetCenter(), side * 0.5f - Px(7.0f), color, 64);
+    if (state.focused) FocusHalo(r, kPill, 3.0f, 3.0f);
     if (state.pressed) pressed = int(i);
   }
   ImGui::PopID();
   return pressed;
-}
-
-void DrawStrip(ImVec2 pos, std::span<const StripPart> parts) {
-  // As Play's: 44 dp high, the panel over the art with a hairline, each part 16 dp in, hairlines between.
-  constexpr Type kPart{Font::kMedium, 15};
-  float width = Px(8.0f);
-  for (const StripPart& part : parts) width += Px(16.0f) * 2.0f + Px(18.0f) + Px(8.0f) + MeasureText(kPart, part.text).x;
-  ImRect strip(pos, ImVec2(pos.x + width, pos.y + Px(44.0f)));
-  FillRect(strip, col::kPanel, 12.0f);
-  StrokeRect(strip, col::kHairline, 12.0f);
-  float x = strip.Min.x + Px(4.0f);
-  for (size_t i = 0; i < parts.size(); ++i) {
-    float part_width = Px(16.0f) * 2.0f + Px(18.0f) + Px(8.0f) + MeasureText(kPart, parts[i].text).x;
-    if (i > 0) {
-      FillRect(ImRect(ImVec2(x, strip.Min.y + Px(13.0f)), ImVec2(x + Snap(Px(1.0f)), strip.Max.y - Px(13.0f))), col::kHairline);
-    }
-    DrawIcon(parts[i].icon, ImVec2(x + Px(16.0f), strip.GetCenter().y - Px(9.0f)), 18.0f, parts[i].icon_color, 1.75f);
-    DrawLabel(kPart, ImVec2(x + Px(16.0f) + Px(18.0f) + Px(8.0f), strip.Min.y), col::kTextSoft, parts[i].text,
-              strip.GetHeight());
-    x += part_width;
-  }
 }
 
 void App::LoadProfiles() {
@@ -314,23 +337,8 @@ void App::SetPhoto(std::optional<Rgba> photo) {
 }
 
 void App::DrawAvatar(ImVec2 pos, float size, std::string_view avatar, ImTextureID photo, int color) {
-  float ring = size >= 96.0f ? 4.0f : size >= 48.0f ? 3.0f : 2.0f;
-  float side = Px(size);
-  ImVec2 center(pos.x + side * 0.5f, pos.y + side * 0.5f);
-  ImGui::GetWindowDrawList()->AddCircleFilled(Snap(center), side * 0.5f, ProfileColor(color), 64);
-  float inset = Px(ring);
-  ImRect inner(ImVec2(pos.x + inset, pos.y + inset), ImVec2(pos.x + side - inset, pos.y + side - inset));
-  if (avatar == profiles::kPhoto) {
-    if (photo != ImTextureID_Invalid) {
-      DrawTexture(photo, inner, true);
-    } else {
-      DrawSvg("photo", profiles::kPhotoPlaceholder, 100.0f, inner, true);
-    }
-  } else if (const profiles::Avatar* known = profiles::FindAvatar(avatar)) {
-    DrawSvg(known->key, known->body, 100.0f, inner, true);
-  } else {
-    DrawSvg(profiles::kAvatars[0].key, profiles::kAvatars[0].body, 100.0f, inner, true);
-  }
+  DrawAvatarDisc(ImRect(pos, ImVec2(pos.x + Px(size), pos.y + Px(size))), avatar, photo, ProfileColor(color),
+                 size >= 120.0f ? 6.0f : size >= 80.0f ? 4.0f : 3.0f);
 }
 
 void App::ProfileDialogs(ImVec2 size) {
@@ -342,8 +350,7 @@ void App::ProfileDialogs(ImVec2 size) {
   if (!profile_dialog_opened_) {
     ImGui::OpenPopup(kPopup);
   }
-  ImVec2 origin = ImGui::GetMainViewport()->Pos;
-  ImGui::SetNextWindowPos(origin);
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->Pos);
   ImGui::SetNextWindowSize(size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -352,17 +359,17 @@ void App::ProfileDialogs(ImVec2 size) {
   if (ImGui::BeginPopupModal(kPopup, nullptr,
                              ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                  ImGuiWindowFlags_NoBackground)) {
-    // Launcher 3.18: a flat veil over the header and the page; the footer stays, with the dialog's own hints.
-    float footer_height = Snap(Px(52.0f));
-    ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y - footer_height),
-                                              Hex(0x000000, 158));
+    Board board(size);
+    const ImRect window = BoardWindow(size);
+    FillRect(window, col::kVeil);
+    const std::vector<Hint> hints = PageHints();
+    const BarPress press = BottomBar(window, hints, 72.0f, 30.0f, false);
+    const bool accept = press.pressed && press.key == HintKey::kA;
     if (profile_dialog_ == ProfileDialog::kCreate) {
-      CreateProfileCard(size);
+      CreateProfileCard(window, accept);
     } else if (profile_dialog_ == ProfileDialog::kConflict) {
-      ConflictCard(size);
+      ConflictCard(window, accept);
     }
-    std::vector<Hint> hints = PageHints();
-    Footer(ImRect(ImVec2(origin.x, origin.y + size.y - footer_height), ImVec2(origin.x + size.x, origin.y + size.y)), hints);
     profile_dialog_opened_ = true;
     if (profile_dialog_ == ProfileDialog::kNone) {
       profile_dialog_opened_ = false;
@@ -374,70 +381,50 @@ void App::ProfileDialogs(ImVec2 size) {
   ImGui::PopStyleVar(3);
 }
 
-void App::CreateProfileCard(ImVec2 size) {
-  // Launcher 3.18 (the mockup's board 21): the chosen avatar beside the title and what a profile keeps; the name; the
-  // avatars and the photo; the colors; Create (the main action) at the lower right, Cancel beside it after the first.
-  constexpr Type kTitle{Font::kDisplayMedium, 30, 0.015f};
-  constexpr Type kSubtitle{Font::kRegular, 15};
-  constexpr Type kLabel{Font::kSemiBold, 15};
-  constexpr Type kError{Font::kMedium, 13};
-  constexpr float kWidth = 600.0f;
-  constexpr float kPadding = 32.0f;
-  constexpr float kAvatar = 64.0f;
-  constexpr float kSwatch = 36.0f;
-  const char* title = profile_first_ ? t_.profile_create_title : t_.profile_new_title;
-  const float inner_width = Px(kWidth - kPadding * 2.0f);
-  const float text_width = inner_width - Px(72.0f + 20.0f) - (profile_first_ ? 0.0f : Px(40.0f));
-  const float subtitle_height = DrawParagraph(kSubtitle, ImVec2(0, 0), text_width, 1.5f, 0, t_.profile_create_text, false);
-  const float header = std::max(Px(72.0f), LineHeight(kTitle) + Px(4.0f) + subtitle_height);
+void App::CreateProfileCard(const ImRect& window, bool accept) {
+  // The first profile: the chosen avatar beside the title and what a profile keeps; the name; the avatars and the photo;
+  // the colors; Create. It cannot be put off: the game needs one.
+  constexpr Type kTitle{Font::kTitle, 36, -0.02f};
+  constexpr Type kSubtitle{Font::kUiRegular, 18};
+  constexpr Type kLabel{Font::kUiBold, 16};
+  constexpr float kWidth = 980.0f;
+  constexpr float kPadding = 49.0f;
+  constexpr float kDisc = 76.0f;
+  const float inner = Px(kWidth - kPadding * 2.0f);
+  const float text_width = inner - Px(84.0f + 22.0f);
+  const float subtitle_h = DrawParagraph(kSubtitle, ImVec2(0, 0), text_width, 1.45f, 0, t_.profile_create_text, false);
+  const float header = std::max(Px(84.0f), LineHeight(kTitle) + Px(8.0f) + subtitle_h);
   const float label = LineHeight(kLabel);
-  float height = Px(kPadding) + header + Px(28.0f) + label + Px(8.0f) + Px(48.0f) + Px(26.0f) + label + Px(12.0f) +
-                 Px(kAvatar) + Px(26.0f) + label + Px(12.0f) + Px(kSwatch) + Px(30.0f) + Px(52.0f) + Px(kPadding);
-  if (!profile_error_.empty()) {
-    height += LineHeight(kError) + Px(12.0f);
-  }
-  ImRect card = DialogCard(size, kWidth, height);
+  const float height = Px(43.0f) + header + Px(28.0f) + label + Px(10.0f + 60.0f + 22.0f) + label + Px(10.0f) +
+                       AvatarPickerHeight(kDisc) + Px(22.0f) + label + Px(10.0f + 54.0f + 30.0f + 58.0f + 39.0f);
+  const ImRect card = DialogCard(window, kWidth, height, 150.0f);
   const float x = card.Min.x + Px(kPadding);
-  float y = card.Min.y + Px(kPadding);
+  float y = card.Min.y + Px(43.0f);
 
-  // The header: the chosen avatar, the title and what a profile keeps.
   std::string_view avatar = new_avatar_ < 0 ? profiles::kPhoto : std::string_view(profiles::kAvatars[size_t(new_avatar_)].key);
-  DrawAvatar(ImVec2(x, y + (header - Px(72.0f)) * 0.5f), 72.0f, avatar, new_photo_texture_, new_color_);
-  float text_x = x + Px(72.0f + 20.0f);
-  float text_y = y + (header - (LineHeight(kTitle) + Px(4.0f) + subtitle_height)) * 0.5f;
-  DrawLabel(kTitle, ImVec2(text_x, text_y), col::kText, title);
-  DrawParagraph(kSubtitle, ImVec2(text_x, text_y + LineHeight(kTitle) + Px(4.0f)), text_width, 1.5f, col::kTextMuted,
-                t_.profile_create_text);
-  if (!profile_first_) {
-    ImRect close(ImVec2(card.Max.x - Px(kPadding + 32.0f), y), ImVec2(card.Max.x - Px(kPadding), y + Px(32.0f)));
-    ItemState state = Item("##close", close);
-    if (state.hovered) FillRect(close, col::kCardRaised, 8.0f);
-    DrawIcon(Icon::kClose, ImVec2(close.Min.x + Px(6.0f), close.Min.y + Px(6.0f)), 20.0f, col::kTextMuted, 2.0f);
-    if (state.focused) FocusRing(close, 8.0f);
-    if (state.pressed || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-      profile_dialog_ = ProfileDialog::kNone;
-    }
-  }
+  DrawAvatar(ImVec2(x, y + (header - Px(84.0f)) * 0.5f), 84.0f, avatar, new_photo_texture_, new_color_);
+  const float text_x = x + Px(84.0f + 22.0f);
+  const float text_y = y + (header - (LineHeight(kTitle) + Px(8.0f) + subtitle_h)) * 0.5f;
+  DrawLabel(kTitle, ImVec2(text_x, text_y), col::kText, t_.profile_create_title);
+  DrawParagraph(kSubtitle, ImVec2(text_x, text_y + LineHeight(kTitle) + Px(8.0f)), text_width, 1.45f, ink::kWarm, t_.profile_create_text);
   y += header + Px(28.0f);
 
   // The name, with its count of characters.
   char count[16];
   std::snprintf(count, sizeof(count), "%zu / %zu", profiles::CountChars(new_name_), profiles::kNameMax);
-  FieldLabel(ImVec2(x, y), inner_width, t_.profile_name, count);
-  y += label + Px(8.0f);
+  FieldLabel(ImVec2(x, y), inner, t_.profile_name, count);
+  y += label + Px(10.0f);
   if (!profile_dialog_opened_) {
     ImGui::SetKeyboardFocusHere();
   }
-  TextField("##profile_name", ImRect(ImVec2(x, y), ImVec2(x + inner_width, y + Px(48.0f))), &new_name_,
-            profiles::kNameMax, t_.profile_name_hint);
-  y += Px(48.0f) + Px(26.0f);
+  BoardField("##profile_name", ImRect(ImVec2(x, y), ImVec2(x + inner, y + Px(60.0f))), &new_name_, profiles::kNameMax,
+             t_.profile_name_hint);
+  y += Px(60.0f + 22.0f);
 
   // The avatars, and the photo.
-  DrawLabel(kLabel, ImVec2(x, y), col::kTextSoft, t_.profile_avatar);
-  y += label + Px(12.0f);
-  int avatar_pressed = AvatarPicker("##avatars", ImVec2(x, y), kAvatar, 20.0f, new_avatar_, new_photo_texture_,
-                                    t_.profile_photo);
+  DrawLabel(kLabel, ImVec2(x, y), col::kText, t_.profile_avatar);
+  y += label + Px(10.0f);
+  const int avatar_pressed = AvatarPicker("##avatars", ImVec2(x, y), kDisc, new_avatar_, new_photo_texture_, t_);
   if (avatar_pressed >= 0) {
     if (avatar_pressed < int(profiles::kAvatars.size())) {
       new_avatar_ = avatar_pressed;
@@ -447,27 +434,30 @@ void App::CreateProfileCard(ImVec2 size) {
       BrowsePhoto();
     }
   }
-  y += Px(kAvatar) + Px(26.0f);
+  y += AvatarPickerHeight(kDisc) + Px(22.0f);
 
   // The profile's color.
-  DrawLabel(kLabel, ImVec2(x, y), col::kTextSoft, t_.profile_color);
-  y += label + Px(12.0f);
-  if (int color = ColorPicker("##colors", ImVec2(x, y), kSwatch, 20.0f, new_color_); color >= 0) {
+  DrawLabel(kLabel, ImVec2(x, y), col::kText, t_.profile_color);
+  y += label + Px(10.0f);
+  if (int color = ColorPicker("##colors", ImVec2(x, y), 54.0f, 14.0f, new_color_); color >= 0) {
     new_color_ = color;
   }
-  y += Px(kSwatch) + Px(30.0f);
+  y += Px(54.0f + 30.0f);
 
-  if (!profile_error_.empty()) {
-    DrawLabel(kError, ImVec2(x, y - Px(14.0f)), col::kError, Ellipsize(kError, profile_error_, inner_width));
-    y += LineHeight(kError) + Px(12.0f);
-  }
-
-  // The buttons: Create (A), Cancel after the first profile.
+  // Create; beside it, what is missing or what went wrong.
   const std::string name = profiles::Trim(new_name_);
-  KeyButtonSpec create{KeyLook::kPrimary, 'A', Type{Font::kDisplaySemiBold, 22, 0.02f}, 52, 24, 14, 26, 12};
-  float create_width = KeyButtonWidth(create, t_.profile_create);
-  float right = card.Max.x - Px(kPadding);
-  if (KeyButton("##create_profile", ImVec2(right - create_width, y), create, t_.profile_create, !name.empty()).pressed) {
+  const PillSpec create = MainPill(PadButton::kA, 58.0f, 19.0f);
+  const bool pressed = PillButton("##create_profile", ImVec2(x, y), create, t_.profile_create, !name.empty()).pressed;
+  const float note_x = x + PillWidth(create, t_.profile_create) + Px(20.0f);
+  const float note_w = x + inner - note_x;
+  if (name.empty()) {
+    LabelMid(Type{Font::kUiRegular, 16}, note_x, y + Px(29.0f), ink::kYellow, Ellipsize(Type{Font::kUiRegular, 16}, t_.name_needed, note_w));
+  } else if (!profile_error_.empty()) {
+    constexpr Type kError{Font::kUiBold, 15};
+    DrawIcon(Icon::kWarning, ImVec2(note_x, y + Px(20.0f)), 18.0f, ink::kRed, 2.0f);
+    LabelMid(kError, note_x + Px(26.0f), y + Px(29.0f), ink::kRed, Ellipsize(kError, profile_error_, note_w - Px(26.0f)));
+  }
+  if (pressed || (accept && !name.empty())) {
     std::string avatar_key = new_avatar_ < 0 ? std::string(profiles::kPhoto) : profiles::kAvatars[size_t(new_avatar_)].key;
     profiles::Profile* profile = profiles::Create(store_, name, avatar_key, new_color_, RECOMP_LAUNCHER_VERSION_STR);
     if (!profile) {
@@ -488,64 +478,86 @@ void App::CreateProfileCard(ImVec2 size) {
       LoadProfileGames();
     }
   }
-  if (name.empty()) {
-    constexpr Type kNeeded{Font::kRegular, 14};
-    float needed_x = right - create_width - Px(14.0f) - MeasureText(kNeeded, t_.name_needed).x;
-    if (profile_first_ && needed_x > x) {
-      DrawLabel(kNeeded, ImVec2(needed_x, y), col::kTextMuted, t_.name_needed, Px(52.0f));
-    }
-  }
-  if (!profile_first_) {
-    ButtonSpec cancel{ButtonKind::kGhost, Type{Font::kSemiBold, 16}, 44, 20, 12};
-    float cancel_width = ButtonWidth(cancel, t_.cancel);
-    if (Button("##cancel_profile", ImVec2(right - create_width - Px(14.0f) - cancel_width, y + Px(4.0f)), cancel, t_.cancel)) {
-      profile_dialog_ = ProfileDialog::kNone;
-      SetPhoto(std::nullopt);
-    }
-  }
 }
 
-void App::ConflictCard(ImVec2 size) {
-  constexpr Type kTitle{Font::kDisplayMedium, 28, 0.015f};
-  constexpr Type kText{Font::kRegular, 15};
-  constexpr float kWidth = 560.0f;
-  constexpr float kPadding = 28.0f;
-  const float inner_width = Px(kWidth - kPadding * 2.0f);
-  char title[256];
+void App::ConflictCard(const ImRect& window, bool accept) {
+  // This installation's saves and the profile's: which to keep.
+  constexpr Type kTitle{Font::kTitle, 32, -0.02f};
+  constexpr Type kText{Font::kUiRegular, 18};
+  constexpr Type kName{Font::kUiExtraBold, 20};
+  constexpr Type kSub{Font::kUiRegular, 15};
+  constexpr Type kNote{Font::kUiRegular, 14};
+  constexpr float kWidth = 900.0f;
+  constexpr float kPadding = 49.0f;
+  const float inner = Px(kWidth - kPadding * 2.0f);
+  char title[256], of_profile[256];
   std::snprintf(title, sizeof(title), t_.migrate_conflict_title, game::kName);
-  std::string shown = title;
-  const float title_height = DrawParagraph(kTitle, ImVec2(0, 0), inner_width, 1.15f, 0, shown, false);
-  const float text_height = DrawParagraph(kText, ImVec2(0, 0), inner_width, 1.5f, 0, t_.migrate_conflict_text, false);
-  float height = Px(kPadding) + title_height + Px(12.0f) + text_height + Px(28.0f) + Px(46.0f) + Px(kPadding);
-  ImRect card = DialogCard(size, kWidth, height);
-  float x = card.Min.x + Px(kPadding);
-  float y = card.Min.y + Px(kPadding);
-  DrawParagraph(kTitle, ImVec2(x, y), inner_width, 1.15f, col::kText, shown);
-  y += title_height + Px(12.0f);
-  DrawParagraph(kText, ImVec2(x, y), inner_width, 1.5f, col::kTextMuted, t_.migrate_conflict_text);
-  y += text_height + Px(28.0f);
-
-  ButtonSpec keep_profile;
-  keep_profile.kind = ButtonKind::kPrimary;
-  keep_profile.type = Type{Font::kBold, 15};
-  keep_profile.height = 46;
-  ButtonSpec keep_installation;
-  keep_installation.kind = ButtonKind::kGhost;
-  keep_installation.height = 46;
-  float right = card.Max.x - Px(kPadding);
-  float profile_width = ButtonWidth(keep_profile, t_.migrate_keep_profile);
-  float installation_width = ButtonWidth(keep_installation, t_.migrate_keep_installation);
-  if (!profile_dialog_opened_) {
-    ImGui::SetKeyboardFocusHere();
+  const profiles::Profile* profile = store_.Current();
+  std::snprintf(of_profile, sizeof(of_profile), t_.migrate_profile_text, profile ? profile->name.c_str() : "");
+  const char* names[] = {t_.migrate_keep_installation, t_.migrate_keep_profile};
+  const char* texts[] = {t_.migrate_installation_text, of_profile};
+  const float title_h = DrawParagraph(kTitle, ImVec2(0, 0), inner, 1.2f, 0, title, false);
+  const float text_h = DrawParagraph(kText, ImVec2(0, 0), inner, 1.5f, 0, t_.migrate_conflict_text, false);
+  const float tile_w = (inner - Px(16.0f)) * 0.5f;
+  const float tile_inner = tile_w - Px(54.0f);
+  float sub_h = 0.0f;
+  for (const char* text : texts) sub_h = std::max(sub_h, DrawParagraph(kSub, ImVec2(0, 0), tile_inner, 1.4f, 0, text, false));
+  const float tile_h = Px(25.0f + 46.0f + 14.0f) + LineHeight(kName) + Px(8.0f) + sub_h + Px(25.0f);
+  const float height = Px(45.0f) + title_h + Px(14.0f) + text_h + Px(28.0f) + tile_h + Px(20.0f) + LineHeight(kNote) + Px(41.0f);
+  const ImRect card = DialogCard(window, kWidth, height, 250.0f);
+  const float x = card.Min.x + Px(kPadding);
+  float y = card.Min.y + Px(45.0f);
+  y += DrawParagraph(kTitle, ImVec2(x, y), inner, 1.2f, col::kText, title) + Px(14.0f);
+  y += DrawParagraph(kText, ImVec2(x, y), inner, 1.5f, ink::kWarm, t_.migrate_conflict_text) + Px(28.0f);
+  ImGuiContext& g = *GImGui;
+  int chosen = -1;
+  for (int i = 0; i < 2; ++i) {
+    const float tx = x + float(i) * (tile_w + Px(16.0f));
+    const ImRect tile(ImVec2(tx, y), ImVec2(tx + tile_w, y + tile_h));
+    if (!profile_dialog_opened_ && i == 0) {
+      ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::PushID(i);
+    ItemState state = Item("##keep", tile);
+    const ImGuiID id = ImGui::GetItemID();
+    ImGui::PopID();
+    const bool focused = g.NavId == id;
+    // In the accent: the one with the focus, or under the mouse.
+    const bool on = g.NavCursorVisible ? focused : state.hovered || (focused && !ImGui::IsAnyItemHovered());
+    if (on) {
+      FillRect(tile, Fade(col::kAccent, 0.12f), 20.0f);
+      StrokeRect(tile, col::kAccent, 20.0f, 3.0f);
+    } else {
+      FillRect(tile, Hex(0xFFFFFF, 8), 20.0f);
+      StrokeRect(tile, Hex(0xFFFFFF, 26), 20.0f, 3.0f);
+    }
+    const ImRect box(ImVec2(tx + Px(27.0f), y + Px(25.0f)), ImVec2(tx + Px(73.0f), y + Px(71.0f)));
+    FillRect(box, Hex(0xFFFFFF, 18), 12.0f);
+    DrawIcon(Icon::kFolder, ImVec2(box.Min.x + Px(11.0f), box.Min.y + Px(11.0f)), 24.0f, on ? col::kAccent : ink::kWarm, 1.8f);
+    float ty = box.Max.y + Px(14.0f);
+    DrawLabel(kName, ImVec2(box.Min.x, ty), col::kText, Ellipsize(kName, names[i], tile_inner));
+    ty += LineHeight(kName) + Px(8.0f);
+    DrawParagraph(kSub, ImVec2(box.Min.x, ty), tile_inner, 1.4f, ink::kWarmQuiet, texts[i]);
+    if (state.pressed || (accept && focused)) chosen = i;
   }
-  if (Button("##keep_profile", ImVec2(right - profile_width, y), keep_profile, t_.migrate_keep_profile)) {
-    profile_dialog_ = ProfileDialog::kNone;
-    RunMigration(profiles::Keep::kProfile);
+  y += tile_h + Px(20.0f);
+  // Where what is replaced goes: the folder in the mono type.
+  {
+    const std::string note = t_.migrate_backups_note;
+    const size_t at = note.find("backups\\");
+    const std::string before = note.substr(0, at);
+    DrawLabel(kNote, ImVec2(x, y), ink::kWarmNote, before);
+    if (at != std::string::npos) {
+      constexpr Type kFolder{Font::kMono, 13};
+      float nx = x + MeasureText(kNote, before).x;
+      DrawLabel(kFolder, ImVec2(nx, y), ink::kWarmNote, "backups\\", LineHeight(kNote));
+      nx += MeasureText(kFolder, "backups\\").x;
+      DrawLabel(kNote, ImVec2(nx, y), ink::kWarmNote, note.substr(at + 8));
+    }
   }
-  if (Button("##keep_installation", ImVec2(right - profile_width - Px(10.0f) - installation_width, y), keep_installation,
-             t_.migrate_keep_installation)) {
+  if (chosen >= 0) {
     profile_dialog_ = ProfileDialog::kNone;
-    RunMigration(profiles::Keep::kInstallation);
+    RunMigration(chosen == 1 ? profiles::Keep::kProfile : profiles::Keep::kInstallation);
   }
 }
 

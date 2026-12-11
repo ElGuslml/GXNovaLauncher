@@ -23,6 +23,7 @@
 #include "launcher_log.h"
 #include "launcher_version.h"
 #include "ui/backdrop.h"
+#include "ui/board.h"
 #include "ui/gfx.h"
 #include "version.h"
 
@@ -103,7 +104,7 @@ bool App::Busy() const {
   return listen_bind_ >= 0 || pad_listen_ >= 0 || song_listen_ >= 0 || whammy_cal_.step != WhammyCalibration::kOff ||
          FocusRequested() ||
          Animating() || BackdropBusy() ||
-         (focus_page_ && !installing_) || controls_focus_mapping_ ||
+         (focus_page_ && !installing_ && profile_dialog_ == ProfileDialog::kNone) || controls_focus_mapping_ ||
          std::chrono::steady_clock::now() < notice_until_ || achievements_loading_.valid() ||
          std::chrono::steady_clock::now() < settings_moving_until_ ||
          profile_games_loading_.valid() ||
@@ -372,8 +373,8 @@ void App::WaitForTasks() {
 }
 
 void App::Navigate(Page page, bool focus) {
-  // Every screen but Home is being redrawn (old_pages_).
-  if (page != Page::kPlay && !old_pages_) return;
+  // The other screens are being redrawn (old_pages_).
+  if (!IsBoardPage(page) && !old_pages_) return;
   StopListening();
   SetRowEditing(0);
   page_ = page;
@@ -408,6 +409,35 @@ void App::UseGlyphsOf(SDL_GamepadType type) {
       glyph_style_ = ui::GlyphStyle::kXbox;
       view_label_ = type == SDL_GAMEPAD_TYPE_XBOXONE ? "View" : "Back";
       break;
+  }
+}
+
+void App::BoardPage(ImVec2 size) {
+  Board board(size);
+  const ImRect window = BoardWindow(size);
+  PageBackground(window);
+  switch (page_) {
+    case Page::kAchievements:
+      AchievementsPage(window);
+      break;
+    case Page::kProfiles:
+      ProfilesPage(window);
+      break;
+    case Page::kProfile:
+      ProfilePage(window);
+      break;
+    case Page::kProfileGame:
+      ProfileGamePage(window);
+      break;
+    case Page::kProfileEdit:
+      ProfileEditPage(window);
+      break;
+    default:
+      break;
+  }
+  TopBar(window);
+  if (!confirm_.open && !game_running_ && profile_dialog_ == ProfileDialog::kNone) {
+    PageBar(window, 72.0f, 30.0f, false);
   }
 }
 
@@ -481,8 +511,8 @@ void App::FrameContents(ImVec2 size) {
   }
 
   ImVec2 origin = viewport->Pos;
-  // Home draws its own; under the other pages the whole art, faint (launcher 3.35).
-  const bool board = page_ == Page::kPlay;
+  // GXNova's screens draw their own background; under the older pages the whole art, faint (launcher 3.35).
+  const bool board = IsBoardPage(page_);
   if (!board) {
     BackgroundFaint(size);
   }
@@ -501,17 +531,32 @@ void App::FrameContents(ImVec2 size) {
   }
   page_focus_ = 0;
   back_focus_ = 0;
+  if (board) {
+    header_items_.clear();
+    header_focus_ = 0;
+  }
+  // A hint clicked in the last frame: A's presses what has the focus (the profile's form takes it as its Save).
+  hint_now_ = hint_next_;
+  hint_next_ = false;
+  if (HintClicked(HintKey::kA) && board && page_ != Page::kProfileEdit) {
+    const ImGuiContext& g = *GImGui;
+    ImGui::ActivateItemByID(g.NavId && g.NavCursorVisible ? g.NavId : last_page_focus_);
+  }
   CaptureFirstItem();
   const Page drawn = page_;
   switch (page_) {
     case Page::kPlay:
       HomePage(size);
       break;
+    case Page::kAchievements:
+    case Page::kProfiles:
+    case Page::kProfile:
+    case Page::kProfileGame:
+    case Page::kProfileEdit:
+      BoardPage(size);
+      break;
     case Page::kDlc:
       DlcPage(main);
-      break;
-    case Page::kAchievements:
-      AchievementsPage(main);
       break;
     case Page::kControls:
       ControlsPage(main);
@@ -536,18 +581,6 @@ void App::FrameContents(ImVec2 size) {
     case Page::kUpdates:
       SettingsPage(main);
       break;
-    case Page::kProfiles:
-      ProfilesPage(main);
-      break;
-    case Page::kProfile:
-      ProfilePage(main);
-      break;
-    case Page::kProfileGame:
-      ProfileGamePage(main);
-      break;
-    case Page::kProfileEdit:
-      ProfileEditPage(main);
-      break;
     case Page::kCount:
       break;
   }
@@ -560,12 +593,10 @@ void App::FrameContents(ImVec2 size) {
   if (!page_focus_) {
     page_focus_ = first;
   }
+  last_page_focus_ = page_focus_;
 
-  if (board) {
-    // Its bars are its own, in the same window: ImGui's navigation reaches them.
-    header_items_.clear();
-    header_focus_ = 0;
-  } else {
+  // GXNova's screens have their bars already, in the same window.
+  if (!board) {
     Chrome(size);
   }
 
@@ -594,16 +625,16 @@ void App::FrameContents(ImVec2 size) {
     pad_release_wait_ = false;
   }
   if (!popup && !popup_was_open && !Listening() && !pad_release_wait_) {
-    if (page_ == Page::kProfile && (ButtonPressed(PadButton::kLB) || ButtonPressed(PadButton::kRB))) {
+    if (page_ == Page::kProfile && (Pressed(PadButton::kLB) || Pressed(PadButton::kRB))) {
       profile_tab_ = 1 - profile_tab_;  // the profile's sections, the focus on the new one's first control
       focus_next_frame_ = true;  // once the new section is drawn
-    } else if (ButtonPressed(PadButton::kLB)) {
+    } else if (Pressed(PadButton::kLB)) {
       NextTab(-1);
-    } else if (ButtonPressed(PadButton::kRB)) {
+    } else if (Pressed(PadButton::kRB)) {
       NextTab(1);
     } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) {
       result_ = Result::kPlay;
-    } else if (ButtonPressed(PadButton::kView) && store_.Current() && old_pages_) {
+    } else if (ButtonPressed(PadButton::kView) && store_.Current()) {
       // View (Back, Select): the profiles, as the header's avatar.
       profiles_selected_ = store_.current;
       Navigate(Page::kProfiles, true);
@@ -612,7 +643,11 @@ void App::FrameContents(ImVec2 size) {
       // PLAY is the page's default button: Enter plays while no control shows the focus (ImGui would not activate
       // it then).
       result_ = Result::kPlay;
-    } else if (ButtonPressed(PadButton::kB)) {
+    } else if (board && page_ != Page::kProfileEdit && !g.NavCursorVisible &&
+               (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+      // As Play on Home: the page's first control, while none shows the focus.
+      ImGui::ActivateItemByID(last_page_focus_);
+    } else if (Pressed(PadButton::kB)) {
       if (AnyRowEditing()) {
         SetRowEditing(0);  // B ends a row's change (Settings, the microphone, a controller's part)
       } else if (back_focus_ && g.NavId != back_focus_) {
@@ -635,7 +670,8 @@ void App::FrameContents(ImVec2 size) {
   // The page drawn this frame's: after a tab changed in it, the next frame's page gives it.
   // A page with nothing to focus (the Play page without the game's files) gives up after 30 frames: the request kept
   // the launcher busy, drawing at the display's rate (launcher 3.11.1).
-  if (focus_page_ && drawn == page_ && (page_focus_ || ++focus_page_wait_ > 30)) {
+  // Nor under a dialog, whose own control has it.
+  if (focus_page_ && profile_dialog_ == ProfileDialog::kNone && drawn == page_ && (page_focus_ || ++focus_page_wait_ > 30)) {
     if (page_focus_) {
       // Shown when a controller is connected or was used (the page opened with the mouse shows none).
       RequestFocus(page_focus_, gamepad_used_ || SDL_HasGamepad());

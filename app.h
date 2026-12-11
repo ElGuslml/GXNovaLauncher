@@ -198,6 +198,15 @@ class App {
     HintKey key = HintKey::kA;
   };
   void TopBar(const ImRect& window);
+  // The page's own hints, a click on one its button's press in the next frame: Pressed, for a controller's button or
+  // its hint; HintClicked, for the hint alone (A's: what has the focus is pressed, App::FrameContents).
+  void PageBar(const ImRect& window, float margin, float bottom, bool version);
+  bool HintClicked(HintKey key) const { return hint_now_ && hint_key_ == key; }
+  bool Pressed(ui::PadButton button) const { return ui::ButtonPressed(button) || HintClicked(HintKey(int(button))); }
+  bool hint_now_ = false, hint_next_ = false;
+  HintKey hint_key_ = HintKey::kA;
+  // Under the screens other than Home: the background blurred and dark.
+  void PageBackground(const ImRect& window);
   BarPress BottomBar(const ImRect& window, std::span<const Hint> hints, float margin, float bottom, bool version);
   // The connected controller (shell.cpp): a guitar first, then a drum kit, then any other.
   struct Device {
@@ -225,9 +234,18 @@ class App {
 
   // Pages, each in its own file (page_*.cpp). `rect` is the area right of the sidebar.
   void HomePage(ImVec2 size);  // page_home.cpp
+  // GXNova's other screens, between its two bars.
+  void BoardPage(ImVec2 size);
+  // A page in GXNova's design; the others are shell.cpp's.
+  static bool IsBoardPage(Page page) {
+    return page == Page::kPlay || page == Page::kAchievements || page >= Page::kProfiles;
+  }
+  // The tab a page is under: the settings' categories are one; the profile's pages none (kCount).
+  static Page TabOf(Page page);
+  ImGuiID last_page_focus_ = 0;  // page_focus_ as the last frame left it
   void HomeNotice(const ImRect& window);
   void DlcPage(const ImRect& rect);
-  void AchievementsPage(const ImRect& rect);
+  void AchievementsPage(const ImRect& window);
   // The Controls tab (page_controls.cpp): the devices, the chosen one's mapping, its help. Its rows, in the mapping's
   // scrolling region at `origin` (pixels), `width` wide: a controller's (page_controls.cpp) or the keyboard's
   // (page_keyboard.cpp). Each returns their height.
@@ -591,8 +609,9 @@ class App {
   void RunMigration(profiles::Keep keep);
   void OpenCreateProfile(bool first);
   void ProfileDialogs(ImVec2 size);
-  void CreateProfileCard(ImVec2 size);
-  void ConflictCard(ImVec2 size);
+  // `accept`: the footer's A was clicked.
+  void CreateProfileCard(const ImRect& window, bool accept);
+  void ConflictCard(const ImRect& window, bool accept);
   void BrowsePhoto();
   void PollPhoto();
   void SetPhoto(std::optional<Rgba> photo);
@@ -654,22 +673,26 @@ class App {
   void ForgetAvatar(const std::string& id);
   void SwitchProfile(const std::string& id);
   std::string UsedText(int64_t unix_time) const;    // "Usado ayer"
-  std::string WhenText(int64_t unix_time) const;    // "hoy", "ayer", a date
+  std::string WhenText(int64_t unix_time) const;    // "hoy", "ayer", "3 de diciembre" ("... de 2025" in another year)
+  std::string UnlockDate(uint64_t filetime) const;  // "12 de octubre de 2026"
+  std::string DurationText(int64_t seconds) const;  // "6 h 20 min"
   // A game's icon, else its mark on its accent, in a `size` dp square at `pos`.
   void GameTile(ImVec2 pos, float size, const ProfileGame& game);
   // "Who's playing?" (page_profiles.cpp): every profile, switching, creating.
-  void ProfilesPage(const ImRect& rect);
-  void ProfilePage(const ImRect& rect);
+  void ProfilesPage(const ImRect& window);
+  // The profile at the left of its pages (its showcase at the foot with `showcase`); the page's own area at its right.
+  ImRect ProfileAside(const ImRect& window, bool showcase);
+  void ProfilePage(const ImRect& window);
   void ProfileSummary(const ImRect& body);
-  void ProfileGames(const ImRect& body);
-  void ProfileGamePage(const ImRect& rect);
-  void ProfileEditPage(const ImRect& rect);
+  void ProfileGames(const ImRect& window, const ImRect& body);
+  void ProfileGamePage(const ImRect& window);
+  void ProfileEditPage(const ImRect& window);
+  bool profile_games_focused_ = false;  // one of the games' buttons has the focus
   void OpenProfileEdit();
   // The edit page empty, creating another profile.
   void OpenProfileCreate();
-  // One achievement's card (the Achievements page and a game's achievements): `pin` -1 none, 0 not pinned, 1 pinned;
-  // true when the pin was pressed.
-  bool AchievementCard(const ImRect& card, const Achievement& a, ImTextureID icon, int pin, bool pin_enabled);
+  // One of a game's achievements; true when it is to be pinned to the showcase, or taken off it.
+  bool AchievementRow(const ImRect& row, const Achievement& a, ImTextureID icon, bool pinned, bool pin_enabled);
   std::vector<ProfileGame> profile_games_;
   ProfileActivity profile_activity_;
   // The games, and every profile's gamerscore over them (the profiles page's levels), read on a thread.

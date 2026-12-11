@@ -22,11 +22,6 @@ using namespace ui;
 
 namespace {
 
-// A line of text centred on `center_y`.
-void LabelAt(const Type& type, float x, float center_y, ImU32 color, std::string_view text) {
-  DrawLabel(type, ImVec2(x, center_y - LineHeight(type) * 0.5f), color, text);
-}
-
 // A hint's key, the mouse's only: a click on it (`width` pixels, its label too) is its button's press.
 bool HintItem(const char* id, PadButton key, float x, float center_y, float width) {
   ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
@@ -67,6 +62,22 @@ void App::Background(ImVec2 size, float dim) {
   }
 }
 
+void App::PageBackground(const ImRect& window) {
+  FillRect(window, col::kBackground);
+  if (!DrawBlurredBackdrop(window)) {
+    DrawArt(Art::kBackground, window, ImVec2(game::kArtFocusX, game::kArtFocusY), 0.0f, 0, 0.04f);
+  }
+}
+
+void App::PageBar(const ImRect& window, float margin, float bottom, bool version) {
+  const std::vector<Hint> hints = PageHints();
+  const BarPress press = BottomBar(window, hints, margin, bottom, version);
+  if (press.pressed) {
+    hint_next_ = true;
+    hint_key_ = press.key;
+  }
+}
+
 void App::TopBar(const ImRect& window) {
   const float cy = window.Min.y + Px(76.0f);
 
@@ -81,7 +92,8 @@ void App::TopBar(const ImRect& window) {
   sections.push_back({t_.nav_controls, Page::kControls});
   sections.push_back({t_.nav_settings, Page::kDisplay});
   auto is_active = [&](Page page) {
-    return page == Page::kPlay ? page_ == Page::kPlay || page_ == Page::kAchievements : OnTab(page);
+    return page == Page::kPlay ? page_ == Page::kPlay || page_ == Page::kAchievements
+                               : page_ != Page::kPlay && page_ != Page::kAchievements && OnTab(page);
   };
   constexpr Type kActive{Font::kUiBold, 18};
   constexpr Type kOther{Font::kUiSemiBold, 18};
@@ -107,10 +119,12 @@ void App::TopBar(const ImRect& window) {
     x += Px(4.0f);
     ImRect tab(ImVec2(x, cy - Px(24.0f)), ImVec2(x + widths[i], cy + Px(24.0f)));
     ItemState state;
-    // The other sections are not redrawn yet: they open with --launcher_old_pages only.
-    if (old_pages_) {
+    // Home always (from Achievements and the profile's pages); the other sections are not redrawn yet: they open with
+    // --launcher_old_pages only.
+    if (section.page == Page::kPlay || old_pages_) {
       ImGui::PushID(int(i));
       state = Item("##section", tab);
+      header_items_.push_back(ImGui::GetItemID());
       ImGui::PopID();
       if (state.pressed) Navigate(section.page, PressedByNav());
     }
@@ -119,7 +133,7 @@ void App::TopBar(const ImRect& window) {
     } else if (state.hovered) {
       FillRect(tab, Hex(0xFFFFFF, 20), kPill);
     }
-    LabelAt(active ? kActive : kOther, tab.Min.x + Px(active ? 24.0f : 22.0f), cy,
+    LabelMid(active ? kActive : kOther, tab.Min.x + Px(active ? 24.0f : 22.0f), cy,
             active ? ink::kOnWhite : state.hovered ? ink::kWhite : ink::kTab, section.label);
     if (state.focused) FocusHalo(tab, kPill, 3.0f, 3.0f);
     x = tab.Max.x;
@@ -132,17 +146,18 @@ void App::TopBar(const ImRect& window) {
   constexpr float kAvatar = 56.0f;
   if (const profiles::Profile* profile = installing_ ? nullptr : store_.Current()) {
     ImRect avatar(ImVec2(x - Px(kAvatar), cy - Px(kAvatar * 0.5f)), ImVec2(x, cy + Px(kAvatar * 0.5f)));
-    ItemState state;
-    if (old_pages_) {
-      state = Item("##avatar", avatar);
-      if (state.pressed) {
-        profiles_selected_ = profile->id;
-        Navigate(Page::kProfiles, PressedByNav());
-      }
+    ItemState state = Item("##avatar", avatar);
+    header_items_.push_back(ImGui::GetItemID());
+    if (state.pressed) {
+      profiles_selected_ = profile->id;
+      Navigate(Page::kProfiles, PressedByNav());
     }
-    draw->AddCircleFilled(avatar.GetCenter(), Px(kAvatar * 0.5f), col::kAvatar, 64);
+    // On the profile's pages it is what is open: a light ring around it.
+    const bool open = TabOf(page_) == Page::kCount;
+    if (open) header_focus_ = header_items_.back();
+    if (state.hovered && !open) draw->AddCircleFilled(avatar.GetCenter(), Px(kAvatar * 0.5f + 4.0f), Hex(0xFFFFFF, 31), 64);
+    if (open && !state.focused) DrawHalo(avatar, kPill, 3.0f, 3.0f);
     DrawAvatar(avatar.Min, kAvatar, profile->avatar, AvatarTexture(*profile), profile->color);
-    draw->AddCircle(avatar.GetCenter(), Px(kAvatar * 0.5f - 1.5f), col::kAccent, 64, Px(3.0f));
     if (state.focused) FocusHalo(avatar, kPill, 3.0f, 3.0f);
     x = avatar.Min.x - Px(14.0f);
   }
@@ -151,11 +166,13 @@ void App::TopBar(const ImRect& window) {
     const float w = Px(18.0f + 20.0f + 10.0f) + MeasureText(kText, t_.support).x + Px(18.0f);
     ImRect r(ImVec2(x - w, cy - Px(24.0f)), ImVec2(x, cy + Px(24.0f)));
     ItemState state = Item("##support", r);
+    header_items_.push_back(ImGui::GetItemID());
+    if (!header_focus_) header_focus_ = header_items_.back();
     FillRect(r, col::kGlass, kPill);
     if (state.hovered) FillRect(r, Hex(0xFFFFFF, 20), kPill);
     StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 64 : 20), kPill);
     DrawIcon(Icon::kHeartOpen, ImVec2(r.Min.x + Px(18.0f), cy - Px(10.0f)), 20.0f, ink::kRed, 2.0f);
-    LabelAt(kText, r.Min.x + Px(48.0f), cy, ink::kWhite, t_.support);
+    LabelMid(kText, r.Min.x + Px(48.0f), cy, ink::kWhite, t_.support);
     if (state.focused) FocusHalo(r, kPill, 3.0f, 3.0f);
     if (state.pressed) Donate();
     x = r.Min.x - Px(14.0f);
@@ -174,7 +191,7 @@ void App::TopBar(const ImRect& window) {
     FillRect(r, col::kGlass, kPill);
     StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 64 : 20), kPill);
     draw->AddCircleFilled(ImVec2(r.Min.x + Px(23.0f), cy), Px(5.0f), device.connected ? ink::kGreen : ink::kFaint, 24);
-    LabelAt(kText, r.Min.x + Px(38.0f), cy, col::kText, name);
+    LabelMid(kText, r.Min.x + Px(38.0f), cy, col::kText, name);
     if (state.focused) FocusHalo(r, kPill, 3.0f, 3.0f);
   }
 }
@@ -185,14 +202,16 @@ App::BarPress App::BottomBar(const ImRect& window, std::span<const Hint> hints, 
   const float cy = window.Max.y - Px(bottom) - Px(18.0f);
   if (version) {
     constexpr Type kVersionType{Font::kMono, 15, 0.08f};
-    LabelAt(kVersionType, window.Min.x + Px(margin), cy, ink::kFaint, "GXNOVA v" RECOMP_LAUNCHER_VERSION_STR);
+    LabelMid(kVersionType, window.Min.x + Px(margin), cy, ink::kFaint, "GXNOVA v" RECOMP_LAUNCHER_VERSION_STR);
   }
   constexpr Type kText{Font::kUiSemiBold, 18};
   const float gap = Px(10.0f);
   const float lb = KeyWidth(PadButton::kLB, KeyStyle::kHint);
   const float rb = KeyWidth(PadButton::kRB, KeyStyle::kHint);
   auto key_width = [&](HintKey key) {
-    return key == HintKey::kBumpers ? lb + gap + rb : KeyWidth(PadButton(int(key)), KeyStyle::kHint);
+    return key == HintKey::kBumpers  ? lb + gap + rb
+           : key == HintKey::kArrows ? ArrowsWidth()
+                                     : KeyWidth(PadButton(int(key)), KeyStyle::kHint);
   };
   float width = 0.0f;
   for (size_t i = 0; i < hints.size(); ++i) {
@@ -207,12 +226,14 @@ App::BarPress App::BottomBar(const ImRect& window, std::span<const Hint> hints, 
     if (hint.key == HintKey::kBumpers) {
       if (HintItem("##lb", PadButton::kLB, x, cy, lb - Px(8.0f))) press = {true, HintKey::kLB};
       if (HintItem("##rb", PadButton::kRB, x + lb + gap, cy, rb + gap + label)) press = {true, HintKey::kRB};
+    } else if (hint.key == HintKey::kArrows) {
+      DrawArrows(x, cy);
     } else if (HintItem("##hint", PadButton(int(hint.key)), x, cy, key_width(hint.key) + gap + label)) {
       press = {true, hint.key};
     }
     ImGui::PopID();
     x += key_width(hint.key) + gap;
-    LabelAt(kText, x, cy, ink::kSoft, hint.label);
+    LabelMid(kText, x, cy, ink::kSoft, hint.label);
     x += label + Px(32.0f);
   }
   return press;
@@ -272,7 +293,9 @@ void App::ConfirmWindow(ImVec2 size) {
     cancel_spec.has_key = true;
     cancel_spec.key = PadButton::kB;
     PillSpec accept_spec;
-    accept_spec.primary = true;
+    accept_spec.look = PillLook::kPrimary;
+    accept_spec.glow = true;
+    accept_spec.pad = 32.0f;
     accept_spec.font = 22.0f;
     accept_spec.has_key = true;
     accept_spec.key = PadButton::kA;

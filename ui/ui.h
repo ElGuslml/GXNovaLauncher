@@ -135,6 +135,10 @@ enum class Icon : int {
   kWarning,
   kTimer,
   kGlobe,
+  kStar,
+  kGamerscore,
+  kCheckCircle,
+  kFire,
   kCount
 };
 
@@ -304,11 +308,24 @@ void DrawRoundedTexture(ImTextureID texture, const ImRect& rect, float rounding_
 
 // A one-line text field: `value` (UTF-8) edited in place, at most `max_chars` characters, `hint` while empty. True
 // when the text changed.
-bool TextField(const char* id, const ImRect& rect, std::string* value, size_t max_chars, std::string_view hint);
+struct FieldLook {
+  Type type{Font::kMedium, 16};
+  float radius = 12;
+  float padding = 14;
+  float border = 1;
+  ImU32 fill = col::kField;
+  ImU32 line = col::kFieldBorder;
+  ImU32 hovered = col::kTextDim;
+  ImU32 focused = 0;  // its border while typed in or with the focus (0: the rows' outline, FocusRow)
+  ImU32 hint = col::kTextDim;
+};
+bool TextField(const char* id, const ImRect& rect, std::string* value, size_t max_chars, std::string_view hint,
+               const FieldLook* look = nullptr);
 
 // Rounded rectangles on the current window.
 void FillRect(const ImRect& rect, ImU32 color, float rounding_dp = 0, ImDrawFlags corners = 0);
 void StrokeRect(const ImRect& rect, ImU32 color, float rounding_dp = 0, float thickness_dp = 1);
-void DashedRect(const ImRect& rect, ImU32 color, float rounding_dp, float dash_dp = 4, float gap_dp = 3);
+void DashedRect(const ImRect& rect, ImU32 color, float rounding_dp, float dash_dp = 4, float gap_dp = 3,
+                float thickness_dp = 1);
 
 }  // namespace ui

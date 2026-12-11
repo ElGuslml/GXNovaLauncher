@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "texts.h"
 #include "ui/ui.h"
 
 namespace launcher {
@@ -17,9 +19,11 @@ inline std::string FrameRateText(int fps, const char* experimental) {
   return text;
 }
 
-// An achievement's icon in `box`: the game's own, dimmed with a lock while locked; a question mark for a secret one
-// still locked (page_achievements.cpp).
-void DrawAchievementIcon(ImTextureID texture, const ImRect& box, bool unlocked, bool secret);
+// An achievement's icon in `box`: the game's own, faint while locked; a question mark for a secret one still locked
+// (page_achievements.cpp).
+void DrawAchievementIcon(ImTextureID texture, const ImRect& box, bool unlocked, bool secret, float rounding);
+// A filter's word: "Unlocked (%d)" without its count (every language's text ends in " (%d)").
+std::string FilterWord(const char* format);
 
 // The Controls tab's rows (page_controls.cpp; the keyboard's in page_keyboard.cpp, the microphone's in
 // page_microphone.cpp), launcher 3.18: flat rows 44 dp high with a hairline under them, a function's swatch (a fret's
@@ -66,21 +70,21 @@ float KeyButtonWidth(const KeyButtonSpec& spec, std::string_view label);
 ui::ItemState KeyButton(const char* id, ImVec2 pos, const KeyButtonSpec& spec, std::string_view label,
                         bool enabled = true);
 
-// The profile's forms (launcher 3.18, page_profile.cpp): a field's label with its count at the right ("Name   6 / 15");
-// the avatars as circles `size` dp wide `gap` apart, the chosen one with an accent badge, then the photo's dashed
-// circle (`photo` its picture, or none); the profile's colors as circles, the chosen one with a check. The pickers
-// return what was pressed: an avatar's index, kAvatars.size() for the photo, a color's index; -1 for nothing.
+// The profile's pages (page_profile.cpp): a profile's color; an avatar (a built-in one's key, or "photo" and its
+// picture) on a dark disc with a ring `ring_dp` wide; a list of names in a text ("Mon,Tue,..."); a text with its first
+// letter in capitals.
+ImU32 ProfileColor(int index);
+void DrawAvatarDisc(const ImRect& disc, std::string_view avatar, ImTextureID photo, ImU32 ring, float ring_dp);
+std::vector<std::string> SplitNames(const char* list, size_t count);
+std::string Capitalized(std::string text);
+// Its forms: a field's label with its count at the right ("Name   6 / 15"); the avatars as tiles, each a disc `disc` dp
+// wide with its name, the chosen one in the accent, then the photo's (`photo` its picture, or none); the profile's
+// colors as circles. The pickers return what was pressed: an avatar's index, kAvatars.size() for the photo, a color's
+// index; -1 for nothing.
 void FieldLabel(ImVec2 pos, float width, std::string_view title, std::string_view count);
-int AvatarPicker(const char* id, ImVec2 pos, float size, float gap, int selected, ImTextureID photo,
-                 std::string_view photo_label);
+int AvatarPicker(const char* id, ImVec2 pos, float disc, int selected, ImTextureID photo, const Texts& t);
+float AvatarPickerHeight(float disc);  // pixels
 int ColorPicker(const char* id, ImVec2 pos, float size, float gap, int selected);
-// A row of a strip (Play's, the profile's): its parts' icons and texts in a panel, hairlines between them.
-struct StripPart {
-  ui::Icon icon;
-  ImU32 icon_color;
-  std::string text;
-};
-void DrawStrip(ImVec2 pos, std::span<const StripPart> parts);
 
 // A card whose height is known after its rows: its background goes under them through a draw list channel.
 class Card {

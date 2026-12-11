@@ -13,6 +13,11 @@ GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_lau
 - Cancel on "Starting the game…" (its button, Escape) ends the game. A game that is missing or cannot start is a notice on
   Home instead of a message box. A new version is downloaded from its card on Home (or Y).
 - Home's offer to import is gone (`Module::PlayOffer`).
+- The profile's screens and Achievements in the redesign (WoR-Perfil-*, WoR-Logros): who plays, the profile (summary
+  and games), a game's achievements, editing and creating a profile, the first profile and the saves' question as
+  dialogs, over the background blurred (ui/backdrop.h). The avatars are the design's (64-unit art on a dark disc) and
+  the profiles' six colors are its: a profile keeps its color's index, so an older launcher shows it in its old color.
+  Dates with the month's name ("3 de diciembre").
 - **A game that moves to it adds to its `res/launcher.rc`** the fonts IDR_FONT_UI_REGULAR .. IDR_FONT_TITLE and the
   picture, and to its `palette.h` kGlass, kGlassCard, kGlassDark, kVeil and kAvatar (GHWoRRecomp's are the example).
 
