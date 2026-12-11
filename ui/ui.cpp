@@ -220,7 +220,13 @@ float Scale() { return g_scale; }
 float Radius(float dp) { return Px(dp * col::kRoundness); }
 
 std::string_view Resource(int id) {
-  HMODULE module = GetModuleHandleW(nullptr);
+  // The launcher's own (gxnova.dll), whatever program opened it.
+  static const HMODULE module = [] {
+    HMODULE own = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&Resource), &own);
+    return own;
+  }();
   HRSRC info = FindResourceW(module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));  // RT_RCDATA
   if (!info) {
     return {};

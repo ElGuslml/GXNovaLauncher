@@ -20,6 +20,7 @@
 
 #include "dlc.h"
 #include "game.h"
+#include "game_process.h"
 #include "install.h"
 #include "launcher_log.h"
 #include "picture.h"
@@ -226,7 +227,7 @@ std::optional<GameIcon> FindGameIcon(const std::filesystem::path& exe_dir) {
 
 bool WriteAchievementList(const std::filesystem::path& exe_dir) {
   std::filesystem::path game = exe_dir / game::kRecompExecutable;
-  std::wstring command_line = L"\"" + game.wstring() + L"\" --achievements_cache_only=true";
+  std::wstring command_line = GameCommandLine(game) + L" --achievements_cache_only=true";
   STARTUPINFOW startup = {sizeof(startup)};
   PROCESS_INFORMATION process = {};
   if (!CreateProcessW(game.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,

@@ -385,7 +385,9 @@ void Update::Run(Release release, std::filesystem::path exe_dir) {
     files.push_back(relative);
   }
   auto has = [&](const char* name) { return std::find(files.begin(), files.end(), name) != files.end(); };
-  if (!has(game::kLauncherExecutable) || !has(game::kRecompExecutable)) {
+  // The launcher's own program may not be there (GXNova inside the game's, gxnova.h). Launchers before GXNova ask for it
+  // too: a game they were in ships it still.
+  if (!has(game::kRecompExecutable)) {
     Fail("the archive is not a release of this game");
     clean();
     return;

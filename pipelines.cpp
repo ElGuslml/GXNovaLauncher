@@ -13,6 +13,7 @@
 
 #include "dlc.h"
 #include "game.h"
+#include "game_process.h"
 #include "launcher_log.h"
 
 namespace launcher {
@@ -220,7 +221,7 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
   std::error_code error;
   std::filesystem::create_directories(progress_file.parent_path(), error);
   std::filesystem::remove(progress_file, error);
-  std::wstring command_line = L"\"" + game.wstring() + L"\"" + arguments +
+  std::wstring command_line = GameCommandLine(game) + arguments +
                               L" \"--native_x_renderer_prepare_pipelines=" + progress_file.wstring() + L"\"";
   Log("pipelines: compiling them first: %s", LogText(command_line).c_str());
   const auto start = std::chrono::steady_clock::now();

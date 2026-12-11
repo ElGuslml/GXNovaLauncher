@@ -1,10 +1,10 @@
 // The game's launcher (game.h names it and the game): options, the first run from the player's ISO,
-// achievements and updates, in a separate executable, so that the game's own starts right away (for example
-// from Steam Big Picture).
+// achievements and updates. It is gxnova.dll, whose only function is GXNovaRun (gxnova.h): a small program of its own
+// opens it (gxnova_host.cpp), or the game's executable does, before the game.
 //
 // Launcher 2 (made for POTCAWERecomp; the RecompLauncher repository, a submodule of every game, launcher_version.h):
-// Gustavo's mockup on SDL3 and Dear ImGui, drawn with Direct3D 11, all from the SDK tree and linked statically, so it
-// is one executable without the SDK's DLLs.
+// Gustavo's mockup on SDL3 and Dear ImGui, drawn with Direct3D 11, from the SDK tree. Dear ImGui is linked into the DLL,
+// apart from the one the SDK's own libraries export to the game.
 // It reads the game's base settings and the options file (game::kConfigFile, game::kOptionsFile, next to this
 // exe and the game's), saves every change to the options file at once (settings.cpp), which the game loads at
 // startup (src/options.cpp), and works with the mouse, the keyboard and any controller SDL knows (the
@@ -47,6 +47,8 @@
 
 #include "app.h"
 #include "game.h"
+#include "game_process.h"
+#include "gxnova.h"
 #include "controllers.h"
 #include "launcher_log.h"
 #include "launcher_version.h"
@@ -82,7 +84,8 @@ bool EnvironmentIs(const char* name, const char* value) {
 // Windows environment): the launcher fills the screen there.
 bool SteamWantsFullscreen() { return EnvironmentIs("SteamDeck", "1") || EnvironmentIs("SteamGamepadUI", "1"); }
 
-std::filesystem::path ExecutableFolder() {
+// The program this is running in: the launcher's own, or the game's.
+std::filesystem::path Executable() {
   std::wstring path(MAX_PATH, L'\0');
   for (;;) {
     DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
@@ -92,7 +95,7 @@ std::filesystem::path ExecutableFolder() {
     }
     path.resize(path.size() * 2);
   }
-  return std::filesystem::path(path).parent_path();
+  return std::filesystem::path(path);
 }
 
 // What follows the program name on the command line, verbatim (with the leading space).
@@ -159,10 +162,9 @@ class GameProcess {
  public:
   ~GameProcess() { Close(); }
 
-  // `arguments` with their leading spaces. False with a message shown when it could not start.
-  bool Start(const std::filesystem::path& exe, const std::wstring& arguments) {
+  // `command_line`: the program in quotes and its arguments. False with a message shown when it could not start.
+  bool Start(const std::filesystem::path& exe, std::wstring command_line) {
     Close();
-    std::wstring command_line = L"\"" + exe.wstring() + L"\"" + arguments;
     // Killed with the launcher: when Steam stops the program it started (this one), the game goes too. Nested
     // in Steam's own job, if any (Windows 8 and later).
     job_ = CreateJobObjectW(nullptr, nullptr);
@@ -360,15 +362,18 @@ const char* FocusText(SDL_Window* window) {
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start) {
   // Physical pixels everywhere (monitors, modes, window) and sharp with display scaling.
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-  std::filesystem::path exe_dir = ExecutableFolder();
+  const std::filesystem::path program = Executable();
+  const std::filesystem::path exe_dir = program.parent_path();
   launcher::OpenLog(exe_dir);
   launcher::Log("%s %s, %s %s, Windows %s", launcher::game::kLauncherName, RECOMP_LAUNCHER_VERSION_STR,
                 launcher::game::kRecompExecutable, launcher::game::kVersion, WindowsVersion().c_str());
   launcher::Log("folder: %s", launcher::LogText(exe_dir.wstring()).c_str());
+  launcher::Log("opened by %s%s", launcher::LogText(program.filename().wstring()).c_str(),
+                start && start->in_game ? ", the game's own program" : "");
   if (std::wstring arguments = ForwardedArguments(); !arguments.empty()) {
     launcher::Log("arguments:%s", launcher::LogText(arguments).c_str());
   }
@@ -530,7 +535,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::wstring game_arguments = ArgumentsWithout({L"--launcher_"});
       launcher::Log("Play: starting %s%s", launcher::LogText(exe.wstring()).c_str(),
                     launcher::LogText(game_arguments).c_str());
-      if (found && game.Start(exe, game_arguments)) {
+      if (found && game.Start(exe, launcher::GameCommandLine(exe) + game_arguments)) {
         launcher::Log("the game runs (process %u)", game.id());
         game_started_at = SDL_GetTicks();
         app.GameStarted();
@@ -764,7 +769,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring arguments = ArgumentsWithout({L"--launcher_updated_from", L"--launcher_first_run"});
     std::string from = app.UpdatedFromArgument();
     arguments += L" " + std::wstring(from.begin(), from.end());
-    restarted = next.Start(exe_dir / launcher::game::kLauncherExecutable, arguments);
+    restarted = next.Start(program, L"\"" + program.wstring() + L"\"" + arguments);
   }
   app.WaitForTasks();
   app.ReleaseTextures();

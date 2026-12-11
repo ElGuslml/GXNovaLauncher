@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "game.h"
+#include "game_process.h"
 
 namespace launcher {
 
@@ -1121,7 +1122,7 @@ void DlcInstall::Run(std::filesystem::path exe_dir, std::vector<DlcPackage> pack
     std::error_code ec;
     std::filesystem::remove(header, ec);  // written last: its presence afterwards is the success
     std::wstring command_line =
-        L"\"" + game.wstring() + L"\" \"--install_content=" + package.path.wstring() + L"\"";
+        GameCommandLine(game) + L" \"--install_content=" + package.path.wstring() + L"\"";
     STARTUPINFOW startup = {sizeof(startup)};
     PROCESS_INFORMATION process = {};
     bool ok = false;

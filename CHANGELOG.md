@@ -4,6 +4,17 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GXNova as a DLL (2026-12-11; GHWoRRecomp's local_docs/141): a game's launcher in a program of its own, or inside the
+game's.
+- `recomp_launcher_add` makes `gxnova.dll`, the launcher, and `<target>`, now a small program that opens it
+  (gxnova_host.cpp). Both ship, side by side.
+- `IN_GAME <game target>`: the game's executable opens it too. Its main calls `gxnova::OpenLauncher` (gxnova.h, the only
+  file it needs) first; Play starts the same executable again with `--gxnova_play`, which is the game. Without gxnova.dll
+  the executable is the game alone.
+- An update starts again the program it ran in, and no longer needs the launcher's own program in the release. **A game
+  released with a launcher before this one keeps shipping it: those launchers refuse a release without it.**
+- A game's `res/launcher.rc` should leave its fonts and art out with `GXNOVA_HOST` defined (they are in the DLL).
+
 The launcher in two parts (2026-12-11, towards GXNova Launcher; GHWoRRecomp's local_docs/141): the common launcher, and
 what only Guitar Hero games have as a module of it.
 - `guitar_hero/`: the Highway section's preview and gallery, Import, Characters, Instruments and the imported venues, the

@@ -31,6 +31,24 @@ belongs to one game stays in its own repository.
 KameoRecomp's, PiratesAtWorldsEndRecomp's or GHMetalRecomp's files are examples; recomp-tools' `New-RecompProject.ps1`
 writes a new game's.
 
+## One program or two
+
+The launcher is `gxnova.dll`. A game ships it either way, or both:
+
+- **A program of its own.** `recomp_launcher_add`'s target, `<OUTPUT_NAME>.exe`: a small program that opens the DLL. The
+  game's executable is the game alone.
+- **Inside the game's.** `IN_GAME <game target>` in `recomp_launcher_add`, and the game's main asks first
+  (`gxnova.h`, nothing to link):
+
+  ```cpp
+  #include "gxnova.h"
+  if (int code = 0; gxnova::OpenLauncher(&code)) return code;  // the launcher was open and closed
+  ```
+
+  The executable opens the launcher; Play starts the same executable again with `--gxnova_play`, the game, and the
+  launcher is back when it ends. A shortcut with `--gxnova_play` starts the game at once. The game's own command line
+  reader should leave that argument out.
+
 ## Modules
 
 What only some games have is a module, in a folder of its own: `guitar_hero/` (the note highway's preview and pictures,

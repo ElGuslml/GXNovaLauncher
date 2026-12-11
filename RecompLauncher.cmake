@@ -1,4 +1,5 @@
-# The launcher's executable for a game: include() this file, then call recomp_launcher_add().
+# The launcher for a game: include() this file, then call recomp_launcher_add(). It makes gxnova.dll, the launcher, and
+# <target>, a small program that opens it; IN_GAME puts it in the game's own program as well (gxnova.h).
 #
 #   recomp_launcher_add(<target>
 #       OUTPUT_NAME <name>              the executable's name, without .exe ("Kameo Launcher")
@@ -9,6 +10,7 @@
 #                                       SDL3::SDL3 must exist)
 #       [INCLUDE_DIRS <dir>...]         more include directories (the game's src/ for project.h, res/ for version.h)
 #       [DEFAULT_GAME_ROOT <dir>]       a development build's game files: the launcher then skips the first run
+#       [IN_GAME <game target>]         the launcher inside the game's executable, which calls gxnova::OpenLauncher first
 #       [MODULES <module>...])          what the launcher has beyond the common pages (module.h): guitar_hero, or none
 #
 #   recomp_launcher_add_profiles(<game target> SDK_DIR <dir>)
@@ -82,7 +84,7 @@ function(recomp_launcher_add_guitar_hero target)
 endfunction()
 
 function(recomp_launcher_add target)
-  cmake_parse_arguments(ARG "" "OUTPUT_NAME;GAME_DIR;RC;SDK_DIR;DEFAULT_GAME_ROOT" "INCLUDE_DIRS;MODULES" ${ARGN})
+  cmake_parse_arguments(ARG "" "OUTPUT_NAME;GAME_DIR;RC;SDK_DIR;DEFAULT_GAME_ROOT;IN_GAME" "INCLUDE_DIRS;MODULES" ${ARGN})
   foreach(required OUTPUT_NAME GAME_DIR RC SDK_DIR)
     if(NOT ARG_${required})
       message(FATAL_ERROR "recomp_launcher_add(${target}): ${required} is missing")
@@ -90,7 +92,9 @@ function(recomp_launcher_add target)
   endforeach()
   set(dir "${RECOMP_LAUNCHER_DIR}")
 
-  add_executable(${target} WIN32
+  # The launcher: gxnova.dll (gxnova.h).
+  set(dll ${target}_dll)
+  add_library(${dll} SHARED
       "${dir}/main.cpp"
       "${dir}/launcher_log.cpp"
       "${dir}/app.cpp"
@@ -133,35 +137,35 @@ function(recomp_launcher_add target)
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_sdl3.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp"
       "${ARG_RC}")
-  set_target_properties(${target} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
+  set_target_properties(${dll} PROPERTIES OUTPUT_NAME "gxnova" PREFIX "" DEBUG_POSTFIX "" RELWITHDEBINFO_POSTFIX "")
   # The module (module.h): one at most, its files in a folder of its own.
   if(NOT ARG_MODULES)
-    target_sources(${target} PRIVATE "${dir}/module_none.cpp")
+    target_sources(${dll} PRIVATE "${dir}/module_none.cpp")
   elseif(ARG_MODULES STREQUAL "guitar_hero")
-    recomp_launcher_add_guitar_hero(${target})
+    recomp_launcher_add_guitar_hero(${dll})
   else()
     message(FATAL_ERROR "recomp_launcher_add(${target}): MODULES ${ARG_MODULES}: no such module (guitar_hero)")
   endif()
-  target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX IMGUI_DEFINE_MATH_OPERATORS)
+  target_compile_definitions(${dll} PRIVATE UNICODE _UNICODE NOMINMAX IMGUI_DEFINE_MATH_OPERATORS)
   if(ARG_DEFAULT_GAME_ROOT)
-    target_compile_definitions(${target} PRIVATE LAUNCHER_DEFAULT_GAME_ROOT="${ARG_DEFAULT_GAME_ROOT}")
+    target_compile_definitions(${dll} PRIVATE LAUNCHER_DEFAULT_GAME_ROOT="${ARG_DEFAULT_GAME_ROOT}")
   endif()
   # The game's folder first: its game.h and palette.h are what the common code includes.
-  target_include_directories(${target} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS} "${dir}/thirdparty/nanosvg"
+  target_include_directories(${dll} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS} "${dir}/thirdparty/nanosvg"
       "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
       "${ARG_SDK_DIR}/thirdparty/inja/third_party/include" "${ARG_SDK_DIR}/thirdparty/stb")
   # Dear ImGui: the SDK's imgui target where it has one (before 0.13); SDK 0.13 builds it into its rexbase library for
   # the game, so the launcher compiles its sources itself, with ImGui's default configuration.
   if(TARGET imgui)
-    target_link_libraries(${target} PRIVATE imgui)
+    target_link_libraries(${dll} PRIVATE imgui)
   else()
-    target_sources(${target} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui/imgui.cpp"
+    target_sources(${dll} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui/imgui.cpp"
         "${ARG_SDK_DIR}/thirdparty/imgui/imgui_draw.cpp" "${ARG_SDK_DIR}/thirdparty/imgui/imgui_tables.cpp"
         "${ARG_SDK_DIR}/thirdparty/imgui/imgui_widgets.cpp")
-    target_include_directories(${target} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui")
+    target_include_directories(${dll} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui")
   endif()
   # SDL3: static before SDK 0.13, its DLL with 0.13 (SDL3.dll, beside the game's executable already).
-  target_link_libraries(${target} PRIVATE SDL3::SDL3 d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
+  target_link_libraries(${dll} PRIVATE SDL3::SDL3 d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
       bcrypt shell32 secur32 iphlpapi ws2_32 normaliz)
   # Xbox One guitars' tilt through GameInput, as the SDK's SDL driver reads it (an SDK with its GameInput header and
   # reader, the ghmetal line's change 110: src/input/sdl before SDK 0.13, src/hid/sdl3 with it; without them the
@@ -169,16 +173,32 @@ function(recomp_launcher_add target)
   foreach(reader_dir "src/hid/sdl3" "src/input/sdl")
     set(gameinput_reader "${ARG_SDK_DIR}/${reader_dir}/gameinput_instruments.cpp")
     if(EXISTS "${gameinput_reader}" AND EXISTS "${ARG_SDK_DIR}/thirdparty/gameinput/include/GameInput.h")
-      target_sources(${target} PRIVATE "${gameinput_reader}")
-      target_include_directories(${target} PRIVATE "${ARG_SDK_DIR}/${reader_dir}"
+      target_sources(${dll} PRIVATE "${gameinput_reader}")
+      target_include_directories(${dll} PRIVATE "${ARG_SDK_DIR}/${reader_dir}"
           "${ARG_SDK_DIR}/thirdparty/gameinput/include")
-      target_compile_definitions(${target} PRIVATE LAUNCHER_HAS_GAMEINPUT=1)
+      target_compile_definitions(${dll} PRIVATE LAUNCHER_HAS_GAMEINPUT=1)
       if(reader_dir STREQUAL "src/hid/sdl3")
-        target_compile_definitions(${target} PRIVATE LAUNCHER_GAMEINPUT_IN_HID=1)
+        target_compile_definitions(${dll} PRIVATE LAUNCHER_GAMEINPUT_IN_HID=1)
       endif()
       break()
     endif()
   endforeach()
+
+  # The launcher's own program, which opens it. The game's resource script gives it its icon and file properties, and
+  # with GXNOVA_HOST defined leaves the fonts and the art to the DLL.
+  add_executable(${target} WIN32 "${dir}/gxnova_host.cpp" "${ARG_RC}")
+  set_target_properties(${target} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
+  target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX GXNOVA_HOST=1
+      "$<$<COMPILE_LANGUAGE:CXX>:GXNOVA_HOST_NAME=L\"${ARG_OUTPUT_NAME}\">")
+  target_include_directories(${target} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS})
+  add_dependencies(${target} ${dll})
+  # The launcher inside the game's own program: its main calls gxnova::OpenLauncher (gxnova.h) first.
+  if(ARG_IN_GAME)
+    target_compile_definitions(${dll} PRIVATE GXNOVA_IN_GAME=1)
+    target_compile_definitions(${ARG_IN_GAME} PRIVATE GXNOVA_IN_GAME=1)
+    target_include_directories(${ARG_IN_GAME} PRIVATE "${dir}")
+    add_dependencies(${ARG_IN_GAME} ${dll})
+  endif()
 
   # The resource compiler gets the same include directories, where it also looks for the files a resource names: the
   # script finds "fonts/..." here and "art/..." in the game's folder. A change to any of them rebuilds the resources.
