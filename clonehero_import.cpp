@@ -27,7 +27,9 @@
 
 #include "dlc.h"
 #include "gh_formats.h"
+#include "rockband_import.h"
 #include "song_import.h"
+#include "vorbis_file.h"
 
 #define STB_VORBIS_HEADER_ONLY
 #include "thirdparty/stb/stb_vorbis.c"
@@ -42,6 +44,8 @@ using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
 constexpr int kConverterVersion = 5;
+// The same for Rock Band's songs only.
+constexpr int kRockBandVersion = 1;
 
 // --- text -------------------------------------------------------------------------------------------------------------
 
@@ -1112,13 +1116,7 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
 
 struct Vorbis {
   stb_vorbis* v = nullptr;
-  explicit Vorbis(const fs::path& path) {
-    std::FILE* file = _wfopen(path.c_str(), L"rb");
-    if (!file) return;
-    int error = 0;
-    v = stb_vorbis_open_file(file, 1, &error, nullptr);
-    if (!v) std::fclose(file);
-  }
+  Vorbis(const fs::path& path, const std::vector<FilePart>& parts) : v(OpenVorbis(path, parts)) {}
   ~Vorbis() {
     if (v) stb_vorbis_close(v);
   }
@@ -1126,26 +1124,70 @@ struct Vorbis {
   Vorbis& operator=(const Vorbis&) = delete;
 };
 
+// A file of a song's audio: in two channels as it is, or (Rock Band's) a package's parts, its channels played as
+// `mix` says.
+struct AudioFile {
+  fs::path path;
+  std::vector<FilePart> parts;
+  std::vector<RockBandChannel> mix;
+};
+
 struct Audio {
   uint32_t rate = 0;
   uint64_t frames = 0;
+  int channels = 0;  // the first file's
   float gain_db = 0;
 };
+
+// Frames from `first` on added to `out` (two channels).
+void AddAudio(stb_vorbis* v, const AudioFile& file, uint64_t first, std::vector<float>& out) {
+  if (!stb_vorbis_seek(v, unsigned(first))) return;
+  const uint32_t frames = uint32_t(out.size() / 2);
+  if (file.mix.empty()) {
+    std::vector<int16_t> pcm(out.size());
+    uint32_t done = 0;
+    while (done < frames) {
+      const int got = stb_vorbis_get_samples_short_interleaved(v, 2, pcm.data() + 2 * done, int(2 * (frames - done)));
+      if (got <= 0) break;
+      done += uint32_t(got);
+    }
+    for (size_t i = 0; i < size_t(done) * 2; ++i) out[i] += float(pcm[i]) / 32768.0f;
+    return;
+  }
+  const int channels = stb_vorbis_get_info(v).channels;
+  constexpr int kChunk = 4096;
+  std::vector<float> data(size_t(channels) * kChunk);
+  std::vector<float*> planes;
+  for (int c = 0; c < channels; ++c) planes.push_back(data.data() + size_t(c) * kChunk);
+  for (uint32_t done = 0; done < frames;) {
+    const int got = stb_vorbis_get_samples_float(v, channels, planes.data(), int(std::min<uint32_t>(kChunk, frames - done)));
+    if (got <= 0) break;
+    for (const RockBandChannel& m : file.mix) {
+      if (m.channel >= channels) continue;
+      for (int i = 0; i < got; ++i) {
+        const float x = planes[size_t(m.channel)][i];
+        out[(size_t(done) + size_t(i)) * 2] += x * m.left;
+        out[(size_t(done) + size_t(i)) * 2 + 1] += x * m.right;
+      }
+    }
+    done += uint32_t(got);
+  }
+}
 
 // The rate and length, and the gain that makes the song as loud as the game's own: as GHWoRRecomp's
 // src/clonehero_audio.cpp measures a song whose library gives no gain (Loudness, kTargetLoudnessDb): the files decoded
 // at 20 places, half a second each, summed; the median RMS of the half-seconds at least 0.3 of the loudest.
-Audio MeasureAudio(const std::vector<std::pair<std::string, fs::path>>& stems) {
+Audio MeasureAudio(const std::vector<AudioFile>& song) {
   constexpr float kTargetDb = -18.0f;
   constexpr int kWindows = 20;
   Audio a;
   std::vector<std::unique_ptr<Vorbis>> files;
-  for (const auto& [name, path] : stems) {
-    auto f = std::make_unique<Vorbis>(path);
-    if (!f->v) throw std::runtime_error(Utf8Of(path.filename()) + " is not Ogg Vorbis");
-    const uint32_t rate = stb_vorbis_get_info(f->v).sample_rate;
-    if (!a.rate) a.rate = rate;
-    if (rate != a.rate) throw std::runtime_error("its audio files have different sample rates");
+  for (const AudioFile& file : song) {
+    auto f = std::make_unique<Vorbis>(file.path, file.parts);
+    if (!f->v) throw std::runtime_error(Utf8Of(file.path.filename()) + " is not Ogg Vorbis");
+    const stb_vorbis_info info = stb_vorbis_get_info(f->v);
+    if (!a.rate) a.rate = info.sample_rate, a.channels = info.channels;
+    if (info.sample_rate != a.rate) throw std::runtime_error("its audio files have different sample rates");
     a.frames = std::max<uint64_t>(a.frames, stb_vorbis_stream_length_in_samples(f->v));
     files.push_back(std::move(f));
   }
@@ -1154,20 +1196,10 @@ Audio MeasureAudio(const std::vector<std::pair<std::string, fs::path>>& stems) {
   if (a.frames < uint64_t(window) * 2) return a;
   std::vector<double> rms;
   std::vector<float> mix(size_t(window) * 2);
-  std::vector<int16_t> pcm(size_t(window) * 2);
   for (int w = 0; w < kWindows; ++w) {
     std::fill(mix.begin(), mix.end(), 0.0f);
     const uint64_t first = (a.frames - window) * uint64_t(w + 1) / (kWindows + 1);
-    for (auto& f : files) {
-      if (!stb_vorbis_seek(f->v, unsigned(first))) continue;
-      uint32_t done = 0;
-      while (done < window) {
-        const int got = stb_vorbis_get_samples_short_interleaved(f->v, 2, pcm.data() + 2 * done, int(2 * (window - done)));
-        if (got <= 0) break;
-        done += uint32_t(got);
-      }
-      for (size_t i = 0; i < size_t(done) * 2; ++i) mix[i] += float(pcm[i]) / 32768.0f;
-    }
+    for (size_t i = 0; i < files.size(); ++i) AddAudio(files[i]->v, song[i], first, mix);
     double sum = 0;
     for (float s : mix) sum += double(s) * s;
     rms.push_back(std::sqrt(sum / double(mix.size())));
@@ -1262,7 +1294,7 @@ int Rating(int diff, double rate) {
 
 struct Cancelled {};
 
-// A folder of one song.
+// A folder of one song, or a song of a Rock Band package or songs.dta (its folder: that file, and the song's name in it).
 struct Work {
   fs::path folder;
   std::unordered_map<std::string, fs::path> files;  // by name in lower case
@@ -1274,6 +1306,8 @@ struct Work {
   Bytes chart;
   Ini ini;
   std::vector<std::pair<std::string, fs::path>> stems;
+  std::optional<RockBandSong> rock_band;
+  RockBandAudio audio;  // Rock Band's
   std::optional<Block> made;
   std::optional<CloneHeroLeftOut> out;
 
@@ -1325,8 +1359,55 @@ void StampFile(uint64_t& h, const fs::path& p) {
   h = Fnv(h, &time, sizeof time);
 }
 
+// Whether the song is as the last scan left it.
+bool Unchanged(Work& w, uint64_t stamp, const fs::path& charts) {
+  w.stamp = Hex16(stamp);
+  std::error_code ec;
+  if (!w.old || w.old->Get("stamp") != w.stamp || !fs::file_size(charts / PathOf(w.old->Get("id") + "_song.pak.xen"), ec) || ec) {
+    return false;
+  }
+  w.reuse = true;
+  w.hash = w.old->Get("chart");
+  return true;
+}
+
+// Look, for a song of a Rock Band package.
+void LookRockBand(Work& w, const fs::path& charts) {
+  const RockBandSong& song = *w.rock_band;
+  uint64_t h = kFnvStart;
+  h = Fnv(h, &kConverterVersion, sizeof kConverterVersion);
+  h = Fnv(h, &kRockBandVersion, sizeof kRockBandVersion);
+  StampFile(h, song.package);
+  for (const std::optional<RockBandFile>* f : {&song.notes, &song.audio}) {
+    if (*f && !(*f)->loose.empty()) StampFile(h, (*f)->loose);
+  }
+  if (Unchanged(w, h, charts)) return;
+  w.midi = true;
+  try {
+    w.audio = FindRockBandAudio(song);
+    if (w.audio.encrypted) {
+      w.LeaveOut("encrypted");
+      return;
+    }
+  } catch (const std::exception& e) {
+    w.LeaveOut("audio", e.what());
+    return;
+  }
+  try {
+    w.chart = ReadRockBandNotes(song);
+  } catch (const std::exception& e) {
+    w.LeaveOut("chart", e.what());
+    return;
+  }
+  w.hash = Hex16(Fnv(kFnvStart, w.chart.data(), w.chart.size()));
+}
+
 // First: what is there, whether it changed since the last scan, its chart's hash.
 void Look(Work& w, const fs::path& charts) {
+  if (w.rock_band) {
+    LookRockBand(w, charts);
+    return;
+  }
   if (const fs::path* p = FileOf(w, "song.ini")) {
     try {
       w.ini = ReadIni(*p);
@@ -1346,13 +1427,7 @@ void Look(Work& w, const fs::path& charts) {
   StampFile(h, *chart);
   if (const fs::path* p = FileOf(w, "song.ini")) StampFile(h, *p);
   for (const auto& [name, p] : w.stems) StampFile(h, p);
-  w.stamp = Hex16(h);
-  std::error_code ec;
-  if (w.old && w.old->Get("stamp") == w.stamp && fs::file_size(charts / PathOf(w.old->Get("id") + "_song.pak.xen"), ec) > 0 && !ec) {
-    w.reuse = true;
-    w.hash = w.old->Get("chart");
-    return;
-  }
+  if (Unchanged(w, h, charts)) return;
   try {
     w.chart = ReadBytes(*chart);
   } catch (const std::exception& e) {
@@ -1360,6 +1435,29 @@ void Look(Work& w, const fs::path& charts) {
     return;
   }
   w.hash = Hex16(Fnv(kFnvStart, w.chart.data(), w.chart.size()));
+}
+
+// A Rock Band song's own lines: its audio, in the package.
+void AddRockBand(Block& b, const Work& w, int channels) {
+  const RockBandSong& song = *w.rock_band;
+  std::error_code ec;
+  b.Add("source", "rockband");
+  if (!song.singer.empty()) b.Add("singer", song.singer);
+  b.Add("package", Utf8Of(w.audio.file));
+  b.Add("package_size", std::to_string(fs::file_size(w.audio.file, ec)));
+  std::string extents;
+  for (const FilePart& p : w.audio.parts) extents += (extents.empty() ? "" : ",") + std::to_string(p.offset) + "+" + std::to_string(p.size);
+  b.Add("extents", extents);
+  for (const auto& [stem, list] : song.mixes) {
+    std::string mix;
+    for (const RockBandChannel& m : list) {
+      if (m.channel >= channels) continue;
+      char text[64];
+      std::snprintf(text, sizeof text, "%s%d:%.4f:%.4f", mix.empty() ? "" : ",", m.channel, double(m.left), double(m.right));
+      mix += text;
+    }
+    if (!mix.empty()) b.Add("mix", stem + "|" + mix);
+  }
 }
 
 // Then: its chart converted and its audio measured.
@@ -1385,7 +1483,14 @@ void Make(Work& w, const fs::path& charts) {
   if (title.empty()) title = Utf8Of(w.folder.filename());
   Audio audio;
   try {
-    audio = MeasureAudio(w.stems);
+    std::vector<AudioFile> files;
+    for (const auto& [name, path] : w.stems) files.push_back({path, {}, {}});
+    if (w.rock_band) {
+      const auto all = w.rock_band->mixes.find("preview");  // everything but the crowd
+      if (all == w.rock_band->mixes.end()) throw std::runtime_error("its package does not say where its audio plays");
+      files.push_back({w.audio.file, w.audio.parts, all->second});
+    }
+    audio = MeasureAudio(files);
   } catch (const std::exception& e) {
     w.LeaveOut("format", e.what());
     return;
@@ -1448,6 +1553,7 @@ void Make(Work& w, const fs::path& charts) {
   b.Add("stamp", w.stamp);
   b.Add("file", "data\\songs\\" + file + "|charts\\" + file);  // its place beside library.txt
   for (const auto& [name, path] : w.stems) b.Add("stem", name + "|" + Utf8Of(path));
+  if (w.rock_band) AddRockBand(b, w, audio.channels);
   w.made = std::move(b);
 }
 
@@ -1479,7 +1585,21 @@ void Parallel(size_t count, const std::atomic<bool>* cancel, F&& each) {
   if (cancel && *cancel) throw Cancelled{};
 }
 
-// Every folder under `root` with a chart, and every .sng file.
+// Whether a file may be a Rock Band package: most have no extension, some one of their makers' ("rb3con").
+bool MayBePackage(const std::string& name, const fs::directory_entry& file) {
+  static const std::set<std::string> kOther{"ogg", "opus", "mp3", "wav", "flac", "m4a", "ini", "chart", "mid", "midi", "png", "jpg",
+                                            "jpeg", "bmp", "gif", "webp", "mp4", "webm", "avi", "mkv", "mpg", "txt", "rtf", "md",
+                                            "pdf", "doc", "zip", "rar", "7z", "xml", "json", "html", "url", "lnk", "db", "dat",
+                                            "exe", "dll", "bat", "rpp", "bak", "psd", "svg", "srt", "log", "header", "xen", "dta",
+                                            "mogg", "milo_xbox", "png_xbox"};
+  const size_t dot = name.rfind('.');
+  if (dot != std::string::npos && kOther.count(name.substr(dot + 1))) return false;
+  std::error_code ec;
+  const uintmax_t size = file.file_size(ec);
+  return !ec && size > 0x10000;
+}
+
+// Every folder under `root` with a chart, every song of a Rock Band package or songs.dta and every .sng file.
 void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>& seen, const std::atomic<bool>* cancel) {
   std::vector<fs::path> pending{root};
   while (!pending.empty()) {
@@ -1508,6 +1628,16 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
         sng.out->title = Utf8Of(it->path().stem());
         works.push_back(std::move(sng));
         continue;
+      }
+      if (name == "songs.dta" || MayBePackage(name, *it)) {
+        for (RockBandSong& song : ReadRockBandPackage(it->path())) {
+          Work r;
+          r.folder = it->path() / PathOf(song.key);
+          r.playlist = song.game;
+          r.ini.insert(song.ini.begin(), song.ini.end());
+          r.rock_band = std::move(song);
+          works.push_back(std::move(r));
+        }
       }
       w.files.emplace(name, it->path());
     }
@@ -1566,6 +1696,7 @@ CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
       s.level = Number(b.Get("level"), -1);
       s.parts = uint32_t(Number(b.Get("parts"), Number(b.Get("guitar"), 0) > 0 ? int(kChartGuitar) : 0));
       s.folder = PathOf(FolderOf(b));
+      s.package = PathOf(b.Get("package"));
       s.search = SearchText(s.title + "\n" + s.artist + "\n" + s.album + "\n" + s.charter);
       out.songs.push_back(std::move(s));
     }

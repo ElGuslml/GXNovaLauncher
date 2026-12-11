@@ -1085,6 +1085,7 @@ struct Texts {
   const char* songs_reason_audio_bad;
   const char* songs_reason_format;
   const char* songs_reason_duplicate;
+  const char* songs_reason_encrypted;
   const char* songs_remove;
   const char* songs_remove_title;
   const char* songs_remove_text;

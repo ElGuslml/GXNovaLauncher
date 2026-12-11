@@ -22,6 +22,10 @@ Custom > Songs (GH Warriors of Rock, 2026-12-10; GHWoRRecomp's local_docs/132 se
 - stage_show.cpp: each song's show from its chart, by the game's own songs' rules: the light show and pyro, the camera cuts
   and zooms, the hands on the necks, the drummer (a song with a drum chart), the crowd, the band's loops by genre.
 - Play waits for a scan as it waits for the mod packs.
+- rockband_import.cpp: Rock Band's songs too, from the Xbox 360 packages in those folders (songs.dta, the .mid, where the
+  Ogg Vorbis is in the package and what each of its channels plays); the audio stays in the package (vorbis_file.h reads a
+  file's parts as one). Loose files too (a songs.dta, and each song's .mid and .mogg or .ogg by its paths). A song whose
+  audio is encrypted is left out with that reason. GHWoRRecomp's local_docs/137.
 
 The Custom tab (GH Warriors of Rock, 2026-12-10, Gustavo's choice A of local_docs/launcher_design/
 recomplauncher-custom.html; GHWoRRecomp's local_docs/124 "The Custom tab"):

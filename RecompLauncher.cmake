@@ -54,6 +54,7 @@ function(recomp_launcher_add target)
       "${dir}/page_custom.cpp"
       "${dir}/page_custom_songs.cpp"
       "${dir}/clonehero_import.cpp"
+      "${dir}/rockband_import.cpp"
       "${dir}/vorbis.cpp"
       "${dir}/character_preview.cpp"
       "${dir}/page_import.cpp"

@@ -2,7 +2,8 @@
 // section 3; local_docs/132): the player's folders of Clone Hero songs. At the top their card (Choose… / Change…, Scan
 // again, Take out, the scan's progress); under it the search and the filters; then the songs, a row each, sorted by any
 // column, and at their right the chosen one's album picture and facts. The folders are read and the charts converted by
-// clonehero_import.h, on a thread; the audio stays where it is and the game plays it from there.
+// clonehero_import.h, on a thread; the audio stays where it is and the game plays it from there. A Rock Band package in
+// those folders gives its songs too (rockband_import.h).
 //
 // The list draws the rows in view only (a library has thousands): the controller moves from row to row by its index.
 
@@ -21,6 +22,7 @@
 #include "app.h"
 #include "game.h"
 #include "launcher_log.h"
+#include "rockband_import.h"
 #include "ui/gfx.h"
 
 namespace launcher {
@@ -231,6 +233,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
     if (o.kind == "part") return t_.songs_reason_part;
     if (o.kind == "audio") return t_.songs_reason_audio;
     if (o.kind == "format") return o.detail.size() <= 5 ? Text(t_.songs_reason_format, o.detail.c_str()) : std::string(t_.songs_reason_audio_bad);
+    if (o.kind == "encrypted") return t_.songs_reason_encrypted;
     if (o.kind == "duplicate") return t_.songs_reason_duplicate;
     return t_.songs_reason_chart;
   };
@@ -530,7 +533,7 @@ void App::CustomSongsCategory(const ImRect& rect) {
     FillRect(panel, col::kCard, 12.0f);
     constexpr Type kName{Font::kDisplayMedium, 20};
     constexpr Type kFact{Font::kRegular, 14};
-    std::filesystem::path folder;
+    std::filesystem::path folder, package;
     std::string key, title;
     std::vector<std::pair<std::string, ImU32>> facts;
     if (rows) {
@@ -546,13 +549,17 @@ void App::CustomSongsCategory(const ImRect& rect) {
       } else {
         const CloneHeroSong& s = songs[size_t(at_index)];
         folder = s.folder;
+        if (!s.package.empty()) package = s.folder.parent_path();  // the package, or the songs.dta
         title = s.title;
         key = s.id;
         facts.push_back({s.artist, col::kTextSoft});
         std::string album = s.album;
         if (!s.year.empty()) album += album.empty() ? s.year : " (" + s.year + ")";
         if (!album.empty()) facts.push_back({album, col::kTextMuted});
-        if (!s.charter.empty()) facts.push_back({Text(t_.songs_charter, s.charter.c_str()), col::kTextMuted});
+        // A Rock Band song's charter is its game.
+        if (!s.charter.empty()) {
+          facts.push_back({s.package.empty() ? Text(t_.songs_charter, s.charter.c_str()) : s.charter, col::kTextMuted});
+        }
         std::string last = Length(s.duration);
         if (!s.genre.empty()) last += " \xC2\xB7 " + s.genre;
         facts.push_back({last, col::kTextMuted});
@@ -564,7 +571,8 @@ void App::CustomSongsCategory(const ImRect& rect) {
                      ImVec2(panel.GetCenter().x + side * 0.5f, panel.Min.y + Px(14.0f) + side));
     if (key != songs_art_shown_ && !songs_art_loading_.valid()) {
       songs_art_wanted_ = key;
-      songs_art_loading_ = std::async(std::launch::async, [folder]() -> std::optional<Rgba> {
+      songs_art_loading_ = std::async(std::launch::async, [folder, package]() -> std::optional<Rgba> {
+        if (!package.empty()) return LoadRockBandPicture(package, Utf8Of(folder.filename()));
         std::error_code ec;
         for (const wchar_t* name : {L"album.png", L"album.jpg", L"album.jpeg"}) {
           if (std::filesystem::is_regular_file(folder / name, ec)) return LoadSquarePicture(folder / name, 384);

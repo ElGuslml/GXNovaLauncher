@@ -4,6 +4,7 @@
 //   <user data>\clonehero\library.txt        the songs, read by the game at its start and by the Songs page
 //   <user data>\clonehero\left_out.txt       the songs it cannot use and why
 //   <user data>\clonehero\charts\<id>_song.pak.xen
+// Rock Band's songs are read the same way, in the player's own packages or out of them (rockband_import.h).
 // <user data>\clonehero\scores.txt is the game's (the songs' scores) and is never touched here.
 //
 // Read again (Scan again), only what changed is converted: each song keeps the stamp of its files. A song keeps its id,
@@ -35,12 +36,14 @@ struct CloneHeroSong {
   int level = -1;        // song.ini's diff_guitar (0 to 6), -1 when it has none
   uint32_t parts = 0;    // CloneHeroPart
   std::filesystem::path folder;
+  std::filesystem::path package;  // a Rock Band song's: the file its audio is in (its folder: the package or the
+                                  // songs.dta, and the song's name in it); empty for the others
   std::string search;    // its title, artist, album and charter in lower case, without accents
 };
 
 // Why a song is left out: "sng" (a .sng file), "chart" (its chart could not be read or has no
-// notes), "part" (no guitar or bass), "audio" (no audio file), "format" (its audio is not Ogg Vorbis), "duplicate" (the
-// same chart as another folder's). `detail`: the format, the other folder, or the error (English).
+// notes), "part" (no guitar or bass), "audio" (no audio file), "format" (its audio is not Ogg Vorbis), "encrypted" (a
+// Rock Band song's audio), "duplicate" (the same chart as another folder's). `detail`: the format, the other folder, or the error (English).
 struct CloneHeroLeftOut {
   std::string kind, detail;
   std::string title, artist;
