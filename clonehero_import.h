@@ -25,7 +25,7 @@
 
 namespace launcher {
 
-// The parts a chart has, for the page's letters (the game plays guitar and bass for now).
+// The parts a chart has, for the page's letters (the game does not play the vocals yet).
 enum CloneHeroPart : uint32_t { kChartGuitar = 1, kChartBass = 2, kChartDrums = 4, kChartVocals = 8 };
 
 struct CloneHeroSong {
@@ -42,7 +42,7 @@ struct CloneHeroSong {
 };
 
 // Why a song is left out: "sng" (a .sng file), "chart" (its chart could not be read or has no
-// notes), "part" (no guitar or bass), "audio" (no audio file), "format" (its audio is not Ogg Vorbis), "encrypted" (a
+// notes), "part" (no guitar, bass or drums), "audio" (no audio file), "format" (its audio is not Ogg Vorbis), "encrypted" (a
 // Rock Band song's audio), "duplicate" (the same chart as another folder's). `detail`: the format, the other folder, or the error (English).
 struct CloneHeroLeftOut {
   std::string kind, detail;

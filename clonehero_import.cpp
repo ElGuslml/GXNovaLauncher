@@ -43,7 +43,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 5;
+constexpr int kConverterVersion = 6;
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 1;
 
@@ -276,7 +276,7 @@ class TempoMap {
 
 struct Note {
   int64_t tick = 0;
-  uint32_t frets = 0;  // bits 0-4, 7 the open note
+  uint32_t frets = 0;  // bits 0-4, 7 the open note; the drums': DrumTrack's
   int64_t length = 0;
   bool hopo = false, tap = false;
 };
@@ -297,8 +297,9 @@ struct Source {
   int resolution = 192;
   std::vector<Tempo> tempos;
   std::vector<Signature> signatures;
-  Part guitar, bass;
-  bool drums = false, vocals = false;
+  Part guitar, bass, drums;
+  bool five_lanes = false;  // the drums': a Guitar Hero kit's, else four
+  bool vocals = false;
   std::vector<std::pair<int64_t, DrumPiece>> hits;  // the drums' hardest difficulty, in order
   std::vector<std::pair<int64_t, std::string>> sections;
   struct Sung {
@@ -361,6 +362,42 @@ Track ReadTrack(const std::vector<std::pair<int64_t, std::string>>& lines, int t
   return track;
 }
 
+// A difficulty's drums. `lanes`: the hits as a .chart numbers them (0 the kick, 1 to 3 the red, yellow and blue, 4 the
+// green, or the orange of five lanes, 5 the green, 32 the second kick). The notes' bits: the game's (0 green, 1 red, 2
+// yellow, 3 blue, 4 orange), 5 the kick, 6 the second one.
+Track DrumTrack(const std::vector<std::pair<int64_t, int>>& lanes, bool five) {
+  std::map<int64_t, uint32_t> by;
+  for (const auto& [tick, lane] : lanes) {
+    uint32_t bit = 0;
+    switch (lane) {
+      case 0: bit = 0x20; break;
+      case 1: bit = 0x02; break;
+      case 2: bit = 0x04; break;
+      case 3: bit = 0x08; break;
+      case 4: bit = five ? 0x10 : 0x01; break;
+      case 5: bit = 0x01; break;
+      case 32: bit = 0x40; break;
+      default: continue;
+    }
+    by[tick] |= bit;
+  }
+  Track track;
+  for (const auto& [tick, bits] : by) {
+    Note n;
+    n.tick = tick;
+    n.frets = bits & 0x20 ? bits & ~0x40u : bits;
+    track.notes.push_back(n);
+  }
+  return track;
+}
+
+// Whether a song's drums are five lanes: song.ini says so, or some of its notes are the fifth's (a stray one does not
+// make it five).
+bool FiveLanes(const Ini& ini, int fifth) {
+  const std::string told = LowerAscii(Get(ini, "five_lane_drums"));
+  return told == "true" || told == "1" || (told.empty() && fifth > 8);
+}
+
 int64_t Round(double x) { return int64_t(std::nearbyint(x)); }  // to even, as Python's round
 
 struct Section {
@@ -418,6 +455,32 @@ CustomSection Instrument(const std::vector<Note>& notes, const TempoMap& map) {
   return std::move(out.s);
 }
 
+// The drums' notes as the game's: on Expert nine bytes, the normal kick with both kicks' bits and the second pedal's with
+// its own only; in the other difficulties one kick's. Short, as the disc's.
+CustomSection Drums(const std::vector<Note>& notes, const TempoMap& map, bool expert) {
+  Section out;
+  out.s.type = expert ? "gh6_expert_drum_note" : "gh5_instrument_note";
+  out.s.size = expert ? 9 : 8;
+  for (size_t i = 0; i < notes.size(); ++i) {
+    const double t = map.Ms(notes[i].tick);
+    uint32_t bits = notes[i].frets;
+    if (expert) {
+      if (bits & 0x20) bits |= 0x40;
+    } else {
+      bits &= ~0x40u;
+    }
+    if (!bits || Round(t) < 0) continue;
+    double length = std::min(map.BeatMs(notes[i].tick) / 8, 100.0);
+    if (i + 1 < notes.size()) length = std::min(length, map.Ms(notes[i + 1].tick) - t - 1);
+    out.U32(uint32_t(Round(t)));
+    out.U16(uint32_t(std::clamp<int64_t>(Round(length), 1, 100)));
+    out.U8(bits);
+    out.U8(0);               // the accents
+    if (expert) out.U8(0);   // the ghost notes
+  }
+  return std::move(out.s);
+}
+
 CustomSection StarPower(const std::vector<std::pair<int64_t, int64_t>>& star, const TempoMap& map) {
   Section out;
   out.s.type = "gh5_star_note";
@@ -470,7 +533,8 @@ constexpr const char* kChartDiffs[] = {"Easy", "Medium", "Hard", "Expert"};
 struct Converted {
   CustomSong song;
   uint32_t parts = 0;
-  double guitar_rate = 0, bass_rate = 0;  // the hardest difficulty's notes a second
+  double guitar_rate = 0, bass_rate = 0, drums_rate = 0;  // the hardest difficulty's notes a second
+  bool double_kick = false;                               // the drums have the second pedal's notes
 };
 
 // E "section <name>" (or "[section <name>]"), its name, or nothing.
@@ -641,8 +705,33 @@ Source ChartSource(const Chart& chart, const Ini& ini) {
     // A stray note 5 in a four-lane chart does not make it five.
     five = five && cymbals.empty() &&
            std::count_if(lanes.begin(), lanes.end(), [](const DrumLane& l) { return l.lane == 5; }) > 8;
-    out.drums |= !lanes.empty();
     out.hits = KitPieces(std::move(lanes), !cymbals.empty(), five, out.resolution);
+  }
+  {
+    int fifth = 0;
+    bool told = false;  // cymbals told from toms: four lanes
+    std::vector<std::pair<int64_t, int>> lanes[4];
+    std::vector<std::pair<int64_t, int64_t>> star[4];
+    for (int d = 0; d < 4; ++d) {
+      for (const auto& [tick, value] : track(std::string(kChartDiffs[d]) + "Drums")) {
+        const std::vector<std::string> p = Words(value);
+        if (p.size() < 2) continue;
+        const int n = std::atoi(p[1].c_str());
+        if (p[0] == "N") {
+          if ((n >= 0 && n <= 5) || n == 32) lanes[d].emplace_back(tick, n);
+          if (n == 5) ++fifth;
+          if (n >= 66 && n <= 68) told = true;
+        } else if (p[0] == "S" && n == 2 && p.size() > 2) {
+          star[d].emplace_back(tick, std::max<int64_t>(0, std::strtoll(p[2].c_str(), nullptr, 10)));
+        }
+      }
+    }
+    out.five_lanes = FiveLanes(ini, told ? 0 : fifth);
+    for (int d = 0; d < 4; ++d) {
+      Track t = DrumTrack(lanes[d], out.five_lanes);
+      t.star = std::move(star[d]);
+      if (!t.notes.empty()) out.drums[size_t(d)] = std::move(t);
+    }
   }
   for (const auto& [tick, value] : track("Events")) {
     if (std::optional<std::string> name = SectionEvent(value)) out.sections.emplace_back(tick, std::move(*name));
@@ -917,8 +1006,44 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
              return e.kind == 0x90 && e.note >= from && e.note <= to;
            });
   };
-  out.drums = any_note("PART DRUMS", 95, 101);
-  if (const auto it = named.find("PART DRUMS"); out.drums && it != named.end()) {
+  if (const auto it = named.find("PART DRUMS"); it != named.end()) {
+    // Each difficulty's lanes from 60, 72, 84 and 96; 95 the second kick.
+    std::vector<std::pair<int64_t, int>> lanes[4];
+    std::vector<std::pair<int64_t, int64_t>> star, solos;
+    int64_t star_begun = -1, solo_begun = -1;
+    int fifth = 0;
+    bool told = false;
+    for (const MidiEvent& e : *it->second) {
+      if (e.kind != 0x90 && e.kind != 0x80) continue;
+      if (e.note == 116 || e.note == 103) {
+        int64_t& begun = e.note == 116 ? star_begun : solo_begun;
+        if (e.kind == 0x90) {
+          begun = e.tick;
+        } else if (begun >= 0) {
+          (e.note == 116 ? star : solos).emplace_back(begun, e.tick - begun);
+          begun = -1;
+        }
+      }
+      if (e.kind != 0x90) continue;
+      if (e.note >= 110 && e.note <= 112) told = true;
+      if (e.note == 95) lanes[3].emplace_back(e.tick, 32);
+      if (e.note < 60 || e.note > 101) continue;
+      const int lane = (e.note - 60) % 12;
+      if (lane > 5) continue;
+      if (lane == 5) ++fifth;
+      lanes[(e.note - 60) / 12].emplace_back(e.tick, lane);
+    }
+    // As the guitar's (ReadMidiPart): in an older file the solos' note is star power's.
+    const int multiplier = Number(Get(ini, "multiplier_note"), 0);
+    if (multiplier == 103 || (multiplier != 116 && star.empty() && solos.size() > 1)) star = solos;
+    out.five_lanes = FiveLanes(ini, told ? 0 : fifth);
+    for (int d = 0; d < 4; ++d) {
+      Track t = DrumTrack(lanes[d], out.five_lanes);
+      t.star = star;
+      if (!t.notes.empty()) out.drums[size_t(d)] = std::move(t);
+    }
+  }
+  if (const auto it = named.find("PART DRUMS"); Any(out.drums) && it != named.end()) {
     // Expert's lanes from 96 (95 the second kick); 110 to 112 over a lane make it a tom.
     std::vector<std::pair<int64_t, int64_t>> toms[3];
     int64_t begun[3] = {-1, -1, -1};
@@ -1004,16 +1129,17 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
   out.song.id = id;
   if (Any(guitar)) out.parts |= kChartGuitar;
   if (Any(bass)) out.parts |= kChartBass;
-  if (source.drums) out.parts |= kChartDrums;
+  if (Any(source.drums)) out.parts |= kChartDrums;
   if (source.vocals) out.parts |= kChartVocals;
   int64_t last_tick = 0;
-  for (const Part* p : {&guitar, &bass}) {
+  for (const Part* p : {&guitar, &bass, &source.drums}) {
     for (const auto& t : *p) {
       if (t) last_tick = std::max(last_tick, t->notes.back().tick + t->notes.back().length);
     }
   }
   for (const auto& [name, part, rate] : {std::tuple{"guitar", &guitar, &out.guitar_rate},
-                                         std::tuple{"bass", &bass, &out.bass_rate}}) {
+                                         std::tuple{"bass", &bass, &out.bass_rate},
+                                         std::tuple{"drums", &source.drums, &out.drums_rate}}) {
     for (int d = 0; d < 4; ++d) {
       // A difficulty the chart lacks plays its Expert (Gustavo, GHWoRRecomp's local_docs/132), else the hardest.
       const Track* t = nullptr;
@@ -1022,9 +1148,16 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
       }
       if (!t) continue;
       const std::string key = std::string(name) + kDiffs[d];
-      out.song.sections[key + "instrument"] = Instrument(t->notes, map);
       out.song.sections[key + "starpower"] = StarPower(t->star, map);
-      out.song.sections[key + "tapping"] = Tapping(t->notes, map);
+      if (part == &source.drums) {
+        out.song.sections[key + "instrument"] = Drums(t->notes, map, d == 3);
+        if (d == 3) {
+          out.double_kick = std::any_of(t->notes.begin(), t->notes.end(), [](const Note& n) { return n.frets & 0x40; });
+        }
+      } else {
+        out.song.sections[key + "instrument"] = Instrument(t->notes, map);
+        out.song.sections[key + "tapping"] = Tapping(t->notes, map);
+      }
       if (d == 3) {
         const double span = (map.Ms(t->notes.back().tick) - map.Ms(t->notes.front().tick)) / 1000.0;
         *rate = span > 1.0 ? double(t->notes.size()) / span : 1.0;
@@ -1499,7 +1632,7 @@ void Make(Work& w, const fs::path& charts) {
   Bytes pak;
   try {
     c = Convert(source, w.ini, w.id, int64_t(audio.frames * 1000 / audio.rate));
-    if (c.parts & (kChartGuitar | kChartBass)) pak = CustomSongPak(c.song);
+    if (c.parts & (kChartGuitar | kChartBass | kChartDrums)) pak = CustomSongPak(c.song);
   } catch (const std::exception& e) {
     w.LeaveOut("chart", e.what());
     return;
@@ -1525,6 +1658,7 @@ void Make(Work& w, const fs::path& charts) {
   int bass_level = Number(Get(w.ini, "diff_bass"), -1);
   if (bass_level < 0) bass_level = Number(Get(w.ini, "diff_rhythm"), -1);
   const int bass = c.parts & kChartBass ? Rating(bass_level, c.bass_rate) : 0;
+  const int drums = c.parts & kChartDrums ? Rating(Number(Get(w.ini, "diff_drums"), -1), c.drums_rate / 2) : 0;
   const int band_level = Number(Get(w.ini, "diff_band"), -1);
   char gain[32];
   std::snprintf(gain, sizeof gain, "%.1f", audio.gain_db);
@@ -1543,7 +1677,12 @@ void Make(Work& w, const fs::path& charts) {
   b.Add("parts", std::to_string(c.parts));
   b.Add("guitar", std::to_string(guitar));
   b.Add("bass", std::to_string(bass));
-  b.Add("band", std::to_string(band_level >= 0 ? Rating(band_level, 0) : std::max(guitar, bass)));
+  b.Add("band", std::to_string(band_level >= 0 ? Rating(band_level, 0) : std::max({guitar, bass, drums})));
+  if (drums) {
+    b.Add("drums", std::to_string(drums));
+    b.Add("drum_lanes", source.five_lanes ? "5" : "4");
+    if (c.double_kick) b.Add("double_kick", "1");
+  }
   b.Add("preview_start", std::to_string(preview));
   b.Add("rate", std::to_string(audio.rate));
   b.Add("frames", std::to_string(audio.frames));
