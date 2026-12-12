@@ -149,7 +149,7 @@ void App::DlcBoard(const ImRect& window) {
     return;
   }
   // The Custom section's Characters page draws its own column too.
-  if (page_ == Page::kDlcCustomCharacters) {
+  if (page_ == Page::kDlcCustomCharacters || page_ == Page::kDlcCustomSongs) {
     if (!module_->DrawBoard(page_, window)) Navigate(Page::kDlcCustom, false);
     return;
   }

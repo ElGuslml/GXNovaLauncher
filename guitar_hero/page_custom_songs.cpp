@@ -193,6 +193,7 @@ void GuitarHero::FilterCloneHero() {
   const std::vector<CloneHeroSong>& songs = songs_library_.songs;
   for (size_t i = 0; i < songs.size(); ++i) {
     if (songs_filter_ && !(songs[i].parts & (1u << (songs_filter_ - 1)))) continue;
+    if (songs_folder_ >= 0 && (i >= songs_root_.size() || songs_root_[i] != songs_folder_)) continue;  // the board's folder view
     if (matches(songs[i].search)) songs_shown_.push_back(int(i));
   }
   // The songs come by title; another column, over it.

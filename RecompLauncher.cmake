@@ -57,6 +57,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/page_custom.cpp"
       "${module}/page_custom_songs.cpp"
       "${module}/page_custom_board.cpp"
+      "${module}/page_custom_songs_board.cpp"
       "${module}/clonehero_import.cpp"
       "${module}/rockband_import.cpp"
       "${module}/sng_file.cpp"

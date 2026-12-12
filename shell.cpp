@@ -72,6 +72,7 @@ Page App::TabOf(Page page) {
     case Page::kDlcImportGame:
     case Page::kDlcCustom:
     case Page::kDlcCustomCharacters:
+    case Page::kDlcCustomSongs:
       return Page::kDlc;
     case Page::kProfiles:
     case Page::kProfile:
@@ -214,6 +215,7 @@ Page App::BackPage() const {
     case Page::kDlcImportGame:
       return Page::kDlcImport;
     case Page::kDlcCustomCharacters:
+    case Page::kDlcCustomSongs:
       return Page::kDlcCustom;
     default:
       return Page::kPlay;

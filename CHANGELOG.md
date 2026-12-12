@@ -4,6 +4,11 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+GXNova: Custom > Songs.
+- page_custom_songs_board.cpp: views (All, Guitar, Bass, Drums, Can't be used) and the folders in the left column, the
+  folder card, search and sort, a table of songs with its parts, and the album and facts at the right. Custom's two cards
+  are links now.
+
 GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_launcher_design and 141): Home.
 - page_home.cpp in place of the Play page, board_shell.cpp (the bar of sections, the hints, the question before quitting,
   "Starting the game…"), on a 1920 x 1080 board (ui/board.h) that fits any window; the cards keep their size at the left

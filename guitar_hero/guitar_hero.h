@@ -220,6 +220,7 @@ class GuitarHero final : public Module {
   void ImportGameBoard(const ImRect& window);
   void CustomBoard(const ImRect& window);
   void CustomCharactersBoard(const ImRect& window);  // page_custom_board.cpp
+  void CustomSongsBoard(const ImRect& window);       // page_custom_songs_board.cpp
   // Everything a source game brought on or off: its songs, looks, instruments, venues and highways (its pack switched
   // on too when it was off).
   void SetGameAllOn(SourceGame game, bool on);
@@ -270,6 +271,11 @@ class GuitarHero final : public Module {
   std::vector<int> songs_shown_;  // indices into the library's songs, or its songs left out
   std::string songs_search_;
   int songs_filter_ = 0;  // 0 all, 1 guitar, 2 bass, 3 drums, 4 the songs left out
+  int songs_folder_ = -1; // the board's folder view (an index of clonehero_folders), -1 for every folder
+  std::vector<int> songs_root_;       // each song's folder of clonehero_folders (-1: none), for songs_folder_
+  std::string songs_root_key_;        // what songs_root_ was made from
+  ImGuiID songs_last_button_ = 0;     // the board's folder card button last used
+  int songs_folder_remove_ = -1;      // a folder view's menu: the folder to stop reading
   int songs_sort_ = 0;    // the column: 0 title, 1 artist, 2 year, 3 charter, 4 length, 5 level
   bool songs_descending_ = false;
   int songs_index_ = 0;   // the row chosen

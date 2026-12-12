@@ -388,6 +388,9 @@ struct GuitarHeroTexts {
   const char* gx_cc_all;
   const char* gx_cc_search;
   const char* gx_cc_no_match;
+  // GXNova's Custom > Songs page (page_custom_songs_board.cpp).
+  const char* gx_cs_folders;
+  const char* gx_cs_sort;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.

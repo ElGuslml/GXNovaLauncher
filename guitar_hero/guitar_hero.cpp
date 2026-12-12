@@ -119,6 +119,7 @@ bool GuitarHero::HasPage(Page page) const {
     case Page::kDlcImportGame:
     case Page::kDlcCustom:
     case Page::kDlcCustomCharacters:
+    case Page::kDlcCustomSongs:
       return kImports;
     default:
       return false;
@@ -486,6 +487,7 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
       }
       return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
     case Page::kCustomSongs:
+    case Page::kDlcCustomSongs:
       return Hints{{HintKey::kX, gt().songs_hint_folder}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
     case Page::kModsImport:
       // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).

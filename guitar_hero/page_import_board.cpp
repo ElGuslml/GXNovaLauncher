@@ -251,6 +251,9 @@ bool GuitarHero::DrawBoard(Page page, const ImRect& window) {
     case Page::kDlcCustomCharacters:
       CustomCharactersBoard(window);
       return true;
+    case Page::kDlcCustomSongs:
+      CustomSongsBoard(window);
+      return true;
     default:
       return false;
   }
@@ -1762,21 +1765,20 @@ void GuitarHero::CustomBoard(const ImRect& window) {
   const float w = (right - left - gap) * 0.5f;
   for (int i = 0; i < 2; ++i) {
     const ImRect card(ImVec2(left + float(i) * (w + gap), y), ImVec2(left + float(i) * (w + gap) + w, y + Px(220.0f)));
-    // Characters is a page now (GHWT:DE's mods, the preview and the lists); Songs waits.
-    if (i == 0) {
-      const ItemState state = Item("##custom_characters", card);
+    // Both are pages: Characters (GHWT:DE's mods, the preview and the lists) and Songs (Clone Hero's and Rock Band's).
+    {
+      ImGui::PushID(i);
+      const ItemState state = Item("##custom_card", card);
+      ImGui::PopID();
       const ImGuiID id = ImGui::GetItemID();
-      page_focus_ = id;
+      if (i == 0) page_focus_ = id;
       FillRect(card, Hex(0xFFFFFF, state.hovered || state.focused ? 13 : 8), 20.0f);
       if (state.focused) {
         StrokeRect(card, Hex(0xFFFFFF, 220), 20.0f, 2.0f);
       } else {
         StrokeRect(card, Hex(0xFFFFFF, state.hovered ? 60 : 30), 20.0f);
       }
-      if (state.pressed) Navigate(Page::kDlcCustomCharacters, PressedByNav());
-    } else {
-      FillRect(card, Hex(0xFFFFFF, 8), 20.0f);
-      DashedRect(card, Hex(0xFFFFFF, 50), 20.0f, 6.0f, 4.0f);
+      if (state.pressed) Navigate(i == 0 ? Page::kDlcCustomCharacters : Page::kDlcCustomSongs, PressedByNav());
     }
     DrawPartIcon(i == 0 ? kCharacters : kSongs, ImVec2(card.Min.x + Px(30.0f), card.Min.y + Px(30.0f)), 32.0f, ink::kWarm);
     constexpr Type kName{Font::kUiBold, 24};
@@ -1785,14 +1787,7 @@ void GuitarHero::CustomBoard(const ImRect& window) {
               i == 0 ? gt().gx_custom_characters : gt().gx_custom_songs);
     DrawParagraph(kText, ImVec2(card.Min.x + Px(30.0f), card.Min.y + Px(82.0f) + LineHeight(kName) + Px(8.0f)),
                   w - Px(60.0f), 1.4f, ink::kWarmQuiet, i == 0 ? gt().gx_custom_characters_text : gt().gx_custom_songs_text);
-    constexpr Type kChip{Font::kMonoBold, 12, 0.1f};
-    const std::string soon = Upper(t_.gx_soon);
-    const float cw = MeasureText(kChip, soon).x + Px(16.0f);
-    if (i == 1) {
-      OutlineChip(kChip, card.Max.x - Px(24.0f) - cw, card.Min.y + Px(40.0f), soon, 0, Hex(0x1A1206), Hex(0xF5CF5B));
-    } else {
-      DrawIcon(Icon::kChevronRight, ImVec2(card.Max.x - Px(24.0f) - Px(24.0f), card.Min.y + Px(36.0f)), 24.0f, ink::kWarm, 2.0f);
-    }
+    DrawIcon(Icon::kChevronRight, ImVec2(card.Max.x - Px(24.0f) - Px(24.0f), card.Min.y + Px(36.0f)), 24.0f, ink::kWarm, 2.0f);
   }
   (void)bottom;
 }

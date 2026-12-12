@@ -359,6 +359,8 @@ const GuitarHeroTexts kEnglish = {
     .gx_cc_all = "All characters",
     .gx_cc_search = "Search by name or author",
     .gx_cc_no_match = "No character matches. Try another search or choose another list.",
+    .gx_cs_folders = "Folders",
+    .gx_cs_sort = "Sort",
 };
 
 const GuitarHeroTexts kGerman = {
@@ -713,6 +715,8 @@ const GuitarHeroTexts kGerman = {
     .gx_cc_all = "Alle Charaktere",
     .gx_cc_search = "Nach Name oder Autor suchen",
     .gx_cc_no_match = "Kein Charakter passt. Versuche eine andere Suche oder wähle eine andere Liste.",
+    .gx_cs_folders = "Ordner",
+    .gx_cs_sort = "Sortieren",
 };
 
 const GuitarHeroTexts kFrench = {
@@ -1067,6 +1071,8 @@ const GuitarHeroTexts kFrench = {
     .gx_cc_all = "Tous les personnages",
     .gx_cc_search = "Chercher par nom ou auteur",
     .gx_cc_no_match = "Aucun personnage ne correspond. Essaie une autre recherche ou choisis une autre liste.",
+    .gx_cs_folders = "Dossiers",
+    .gx_cs_sort = "Trier",
 };
 
 const GuitarHeroTexts kSpanish = {
@@ -1421,6 +1427,8 @@ const GuitarHeroTexts kSpanish = {
     .gx_cc_all = "Todos los personajes",
     .gx_cc_search = "Buscar por nombre o autor",
     .gx_cc_no_match = "Ningún personaje coincide. Prueba otra búsqueda o elige otra lista.",
+    .gx_cs_folders = "Carpetas",
+    .gx_cs_sort = "Ordenar",
 };
 
 const GuitarHeroTexts kItalian = {
@@ -1775,6 +1783,8 @@ const GuitarHeroTexts kItalian = {
     .gx_cc_all = "Tutti i personaggi",
     .gx_cc_search = "Cerca per nome o autore",
     .gx_cc_no_match = "Nessun personaggio corrisponde. Prova un'altra ricerca o scegli un altro elenco.",
+    .gx_cs_folders = "Cartelle",
+    .gx_cs_sort = "Ordina",
 };
 
 }  // namespace
