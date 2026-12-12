@@ -360,6 +360,24 @@ struct GuitarHeroTexts {
   const char* gx_custom_characters_text;
   const char* gx_custom_songs;
   const char* gx_custom_songs_text;
+  // GXNova's Customize > Highway and Stage (page_highway.cpp's preview and gallery, guitar_hero.cpp's rows).
+  const char* gx_group_around_band;
+  const char* gx_preview_kicker;
+  const char* gx_preview_note;
+  const char* gx_gallery_kicker;
+  const char* gx_gallery_all;
+  const char* gx_gallery_favorites;
+  const char* gx_gallery_recent;
+  const char* gx_gallery_foot;
+  const char* gx_in_use;
+  const char* gx_gallery_picture;
+  const char* gx_gallery_on_highway;
+  const char* gx_gallery_your_folder;
+  const char* gx_gallery_own_dim;
+  const char* gx_favorite;
+  const char* gx_unfavorite;
+  const char* gx_gallery_title;
+  const char* gx_only_with_random;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.

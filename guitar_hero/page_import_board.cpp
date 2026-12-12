@@ -953,6 +953,7 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     const ImportedInstrument* instrument = nullptr;
     const ImportedVenue* venue = nullptr;
     std::string highway;
+    size_t toggle = 0;  // 11: the game's switch for every imported venue
   } subject;
   const bool editing_any = AnyRowEditing();
   // A row with values (the band, the guests, the kit, the brightness): A starts its change, left and right step it.
@@ -1008,7 +1009,7 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     }
     if (index != 0) {
       x -= Px(14.0f) + Px(8.0f);
-      draw->AddCircleFilled(ImVec2(x + Px(4.0f), cy), Px(4.0f), col::kAccent, 16);
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x + Px(4.0f), cy), Px(4.0f), col::kAccent, 16);
     }
     constexpr Type kRowTitle{Font::kUiBold, 19};
     constexpr Type kSub{Font::kUiRegular, 15};
@@ -1307,6 +1308,28 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
       ry += Px(16.0f);
     }
   } else if (source && import_part_ == kVenues) {
+    // What applies to every imported venue (game::ToggleGroup::kImportedVenues: the encore's animation), where this
+    // game has a venue with an encore stage.
+    const bool any_encore = std::any_of(source->venues.begin(), source->venues.end(), [](const ImportedVenue& v) { return v.encore; });
+    for (size_t t = 0; any_encore && t < game::kToggles.size(); ++t) {
+      if (game::kToggles[t].group != game::ToggleGroup::kImportedVenues) continue;
+      const game::GameTexts& texts = game::GameTextsFor(language_);
+      const bool on_value = settings_.o.toggles[t];
+      const ImRect r(ImVec2(row_left, ry), ImVec2(row_right, ry + Px(62.0f)));
+      const auto [on, pressed] = switch_row(std::string("venues_all:") + game::kToggles[t].cvar, r, on_value);
+      if (pressed) {
+        settings_.o.toggles[t] = !on_value;
+        changed = true;
+      }
+      if (on) {
+        subject.kind = 11;
+        subject.toggle = t;
+      }
+      LabelMid(Type{Font::kUiBold, 19}, r.Min.x + Px(20.0f), r.GetCenter().y - Px(11.0f), col::kText, texts.toggles[t * 2]);
+      LabelMid(Type{Font::kUiRegular, 15}, r.Min.x + Px(20.0f), r.GetCenter().y + Px(13.0f), ink::kWarmQuiet,
+               Ellipsize(Type{Font::kUiRegular, 15}, texts.toggles[t * 2 + 1], r.GetWidth() - Px(120.0f)));
+      ry = r.Max.y + Px(4.0f);
+    }
     // Its venues' brightness (the game's imported_venue_brightness_<game>), above them.
     if (info->venue_brightness_cvar) {
       const std::string cvar = info->venue_brightness_cvar;
@@ -1733,6 +1756,15 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
       }
       w.y += Px(8.0f);
       w.Note(gt().gx_highway_note, true, keys_top - Px(10.0f));
+      break;
+    }
+    case 11: {
+      const game::GameTexts& texts = game::GameTextsFor(language_);
+      keys_top = PanelKeys(inner, {{PadButton::kA, t_.hint_change}});
+      w.Kicker(gt().import_kind_venues);
+      w.Title(texts.toggles[subject.toggle * 2], 34.0f);
+      w.Text(texts.toggle_help[subject.toggle] ? texts.toggle_help[subject.toggle] : texts.toggles[subject.toggle * 2 + 1],
+             kPanelText, 19.0f);
       break;
     }
     case 10:

@@ -377,6 +377,13 @@ void App::Navigate(Page page, bool focus) {
   // The other screens are being redrawn (old_pages_).
   if (!IsBoardPage(page) && !old_pages_) return;
   if (page == Page::kOnline) page = Page::kGame;  // GXNova's Settings: under General
+  // GXNova's Customize tab: its sections' new homes.
+  if (!old_pages_ && IsModsPage(page)) {
+    if (page == Page::kModsImport) page = mods_last_;
+    if (page == Page::kModsSound) page = Page::kModsGameplay;
+    if (page == Page::kModsTools) page = Page::kGame;
+    if (page == Page::kModsCharacters || page == Page::kModsInstruments) page = Page::kDlcImport;
+  }
   StopListening();
   SetRowEditing(0);
   page_ = page;
@@ -438,6 +445,7 @@ void App::BoardPage(ImVec2 size) {
       break;
     default:
       if (IsSettingsPage(page_)) SettingsBoard(window);
+      if (IsModsPage(page_)) SettingsBoard(window);
       if (page_ == Page::kControls) ControlsBoard(window);
       if (IsDlcPage(page_)) DlcBoard(window);
       break;
@@ -606,6 +614,12 @@ void App::FrameContents(ImVec2 size) {
     case Page::kModsPacks:
     case Page::kModsCharacters:
     case Page::kModsInstruments:
+      if (board) {
+        BoardPage(size);
+      } else {
+        SettingsPage(main);
+      }
+      break;
     case Page::kCustomCharacters:
     case Page::kCustomSongs:
       SettingsPage(main);

@@ -55,6 +55,7 @@ class GuitarHero final : public Module {
   std::optional<Hints> WindowHints() const override;
   std::optional<Hints> PageHints(Page page) const override;
   bool DrawBoard(Page page, const ImRect& window) override;
+  bool BoardOverlay(Page page, const ImRect& area) override;
   std::function<void()> PackGoes(const std::filesystem::path& folder) override;
 
  private:
@@ -111,6 +112,12 @@ class GuitarHero final : public Module {
   // The Mods tab's Highway section (launcher 3.30, page_highway.cpp; game::kHighwayPreview): the preview at the rows'
   // right, or the gallery of the player's pictures over it (a popup: its own focus and buttons), the folder's dialog.
   void HighwayPanel(const ImRect& rect);
+  // GXNova's Customize > Highway (Gustavo's WoR-Personalizar-Highway and -Highway-Galeria): the preview card, and the
+  // gallery over the rows and the panel (a popup: its own focus, LB / RB its lists), its panel the picture and the
+  // highway with it. HighwayPrepare: the game's textures and the folder's pictures read, the folder's list drawn.
+  void HighwayPrepare();
+  void HighwayPreviewBoard(const ImRect& rect);
+  void HighwayGalleryBoard(const ImRect& area);
   void HighwayGalleryWindow();
   // The Folder row's list (launcher 3.30.1): open the folder in Explorer, or change it; under the row's right side.
   void HighwayFolderMenuWindow();

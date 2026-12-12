@@ -223,6 +223,41 @@ const std::vector<net::LocalAddress>& LocalAddresses() {
 
 }  // namespace
 
+// The SDK's developer keys (debug_hotkeys); on, the ones on the keyboard's controls are named: they play there.
+OptionRow App::DebugKeysRow(Options& o) {
+  OptionRow row;
+  row.id = "debug_hotkeys";
+  row.title = t_.debug_keys;
+  row.sub = t_.debug_keys_hint;
+  row.help = t_.debug_keys_help;
+  row.values = {t_.on, t_.off};
+  row.is_switch = true;
+  row.index = o.debug_hotkeys ? 0 : 1;
+  if (o.debug_hotkeys) {
+    std::string on_controls = DebugKeysOnControls();
+    if (!on_controls.empty()) {
+      char sub[320];
+      std::snprintf(sub, sizeof(sub), t_.debug_keys_conflict, on_controls.c_str());
+      row.sub = sub;
+    }
+  }
+  row.apply = [&o](int index) { o.debug_hotkeys = index == 0; };
+  return row;
+}
+
+// GXNova's Customize tab (page_settings_board.cpp): Highway, Gameplay (with Sound's rows), Stage, Packs; each where the
+// game has rows for it.
+std::vector<App::SettingsSection> App::ModsSections() const {
+  std::vector<SettingsSection> sections;
+  if (ModsSectionHasRows(*module_, kCategoryHighway)) sections.push_back({Page::kModsHighway, t_.group_highway, Icon::kHighway});
+  if (ModsSectionHasRows(*module_, kCategoryGameplay) || ModsSectionHasRows(*module_, kCategorySound)) {
+    sections.push_back({Page::kModsGameplay, t_.group_gameplay, Icon::kBolt});
+  }
+  if (ModsSectionHasRows(*module_, kCategoryStage)) sections.push_back({Page::kModsStage, t_.group_stage, Icon::kVenue});
+  if (ModsSectionHasRows(*module_, kCategoryPacks)) sections.push_back({Page::kModsPacks, t_.group_packs, Icon::kPackage});
+  return sections;
+}
+
 void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
   const game::GameTexts& own = game::GameTextsFor(language_);
   const int category = CategoryOf(page);
@@ -1153,6 +1188,12 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
     toggle_rows(game::ToggleGroup::kStart);
     group(t_.group_game_other);
     toggle_rows(game::ToggleGroup::kGame);
+    // GXNova: the tools (Customize had them in the older pages) under General.
+    if (!old_pages_) {
+      group(t_.group_tools);
+      toggle_rows(game::ToggleGroup::kModsTools);
+      push(DebugKeysRow(o));
+    }
   } else if (module_->PageRows(page, module_rows)) {
     // A Mods section whose rows are the module's.
   } else if (category == kCategoryHighway) {
@@ -1167,7 +1208,13 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       toggle_rows(game::ToggleGroup::kModsNoteEffects);
     }
   } else if (category == kCategoryGameplay) {
+    // GXNova's Customize > Gameplay: what is played, then the sounds (Sound's section in the older pages).
+    if (!old_pages_) group(t_.gx_group_playing);
     toggle_rows(game::ToggleGroup::kModsGameplay);
+    if (!old_pages_) {
+      group(t_.gx_group_sounds);
+      toggle_rows(game::ToggleGroup::kModsSound);
+    }
   } else if (category == kCategoryStage) {
     toggle_rows(game::ToggleGroup::kModsStage);
     // Launcher 3.37: the venues the game may pick at random, a switch each.
@@ -1179,27 +1226,7 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
     toggle_rows(game::ToggleGroup::kModsSound);
   } else if (category == kCategoryTools) {
     toggle_rows(game::ToggleGroup::kModsTools);
-    // The SDK's developer keys (debug_hotkeys); on, the ones on the keyboard's controls are named: they play there.
-    {
-      OptionRow row;
-      row.id = "debug_hotkeys";
-      row.title = t_.debug_keys;
-      row.sub = t_.debug_keys_hint;
-      row.help = t_.debug_keys_help;
-      row.values = {t_.on, t_.off};
-      row.is_switch = true;
-      row.index = o.debug_hotkeys ? 0 : 1;
-      if (o.debug_hotkeys) {
-        std::string on_controls = DebugKeysOnControls();
-        if (!on_controls.empty()) {
-          char sub[320];
-          std::snprintf(sub, sizeof(sub), t_.debug_keys_conflict, on_controls.c_str());
-          row.sub = sub;
-        }
-      }
-      row.apply = [&o](int index) { o.debug_hotkeys = index == 0; };
-      push(std::move(row));
-    }
+    push(DebugKeysRow(o));
   }
 
   // The online rows: their own category in the older pages, under General in GXNova's (Gustavo's 2026-12-11 design).

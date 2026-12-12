@@ -116,6 +116,12 @@ class Module {
     (void)window;
     return false;
   }
+  // GXNova's Customize sections drawn by the common board: a window of its own over the section's rows and panel
+  // (`area`; Customize > Highway's gallery). True while it is open: the board then draws neither.
+  virtual bool BoardOverlay(Page, const ImRect& area) {
+    (void)area;
+    return false;
+  }
   // The footer's hints while a window of its own is open, and on a page; none: the common ones.
   virtual std::optional<Hints> WindowHints() const { return {}; }
   virtual std::optional<Hints> PageHints(Page) const { return {}; }

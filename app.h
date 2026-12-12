@@ -364,6 +364,15 @@ class App {
   void SettingsBoard(const ImRect& window);
   void UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& panel);
   Page settings_last_ = Page::kGame;  // the Settings tab opens on it
+  // GXNova's Customize tab (page_settings_board.cpp, Gustavo's 2026-12-11 design WoR-Personalizar-*): Highway (its
+  // rows, the preview and a short panel), Gameplay (with the sounds), Stage and Packs (page_mod_packs_board.cpp). Its
+  // other sections go elsewhere (Navigate): Import, Characters, Instruments to DLC > Import, Sound to Gameplay, Tools
+  // to Settings > General.
+  Page mods_last_ = Page::kModsHighway;  // the Customize tab opens on it
+  std::vector<SettingsSection> ModsSections() const;
+  OptionRow DebugKeysRow(Options& o);
+  void ModPacksBoard(const ImRect& window);
+  std::string mod_packs_chosen_;  // its chosen row: "add", "open" or "pack:<folder>"
   int mouse_moved_frame_ = -1;  // the frame the mouse last moved in by the hand (OnEvent)
   std::string settings_board_row_[int(Page::kCount)];  // each section's chosen row, by its id
   // Settings > Updates (launcher 3.30, page_updates.cpp): the version, the card that checks or updates, its switches and

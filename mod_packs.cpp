@@ -259,7 +259,7 @@ std::string Printable(const std::string& name) {
 
 // The files under `folder` (not an ApplyModPatch temporary), as paths relative to it with '/' separators. `complete`
 // false when the listing stopped at an error (a folder that could not be read): the list is then only part of it.
-std::vector<std::string> ListFiles(const fs::path& folder, bool* complete = nullptr) {
+std::vector<std::string> ListFiles(const fs::path& folder, bool* complete = nullptr, uint64_t* bytes = nullptr) {
   std::vector<std::string> files;
   std::error_code ec;
   if (complete) *complete = true;
@@ -269,6 +269,11 @@ std::vector<std::string> ListFiles(const fs::path& folder, bool* complete = null
     const bool regular = it->is_regular_file(ec);
     if (ec) break;
     if (!regular || IsPartFile(it->path().filename().native())) continue;
+    if (bytes) {
+      std::error_code size_ec;
+      const uint64_t size = it->file_size(size_ec);
+      if (!size_ec) *bytes += size;
+    }
     files.push_back(Utf8(it->path().lexically_relative(folder).generic_wstring()));
   }
   if (ec && complete) *complete = false;
@@ -538,7 +543,7 @@ ModPack ReadPack(const fs::path& dir, const fs::path& root) {
   // A folder of it that cannot be read now: left as it was, as a mod.toml another program holds (a pack switched on
   // with some of its patches never applied, or a file of it missing, would not be the pack).
   bool files_complete = true, patches_complete = true;
-  const std::vector<std::string> files = ListFiles(dir / L"files", &files_complete);
+  const std::vector<std::string> files = ListFiles(dir / L"files", &files_complete, &pack.bytes);
   const std::vector<std::string> patches = ListPatches(dir, &patches_complete);
   if (!files_complete || !patches_complete) {
     pack.state = ModPack::State::kUnavailable;

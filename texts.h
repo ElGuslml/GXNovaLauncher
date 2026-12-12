@@ -1073,6 +1073,38 @@ struct Texts {
   const char* gx_dlc_no_folder;
   const char* gx_soon;
   const char* gx_hint_section;
+  // GXNova's Customize tab (Gustavo's 2026-12-11 design, WoR-Personalizar-*; page_settings_board.cpp,
+  // page_mod_packs_board.cpp). gx_packs_count: %d packs, %d on; gx_pack_clash, gx_pack_clash_note: %s the other pack;
+  // gx_pack_preparing: %d percent.
+  const char* gx_intro_highway;
+  const char* gx_intro_gameplay;
+  const char* gx_intro_stage;
+  const char* gx_intro_packs;
+  const char* gx_group_playing;
+  const char* gx_group_sounds;
+  const char* gx_open_gallery;
+  const char* gx_choose_folder;
+  const char* gx_default_is;
+  const char* gx_add_mod;
+  const char* gx_packs_count;
+  const char* gx_packs_drop;
+  const char* gx_packs_foot;
+  const char* gx_pack_to_prepare;
+  const char* gx_pack_other_files;
+  const char* gx_pack_other_game;
+  const char* gx_pack_broken;
+  const char* gx_pack_clash;
+  const char* gx_pack_clash_note;
+  const char* gx_pack_preparing;
+  const char* gx_pack_patches_note;
+  const char* gx_mod_on;
+  const char* gx_mod_off;
+  const char* gx_pack_state;
+  const char* gx_pack_state_on;
+  const char* gx_pack_state_off;
+  const char* gx_pack_state_preparing;
+  const char* gx_pack_files;
+  const char* gx_delete_pack;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

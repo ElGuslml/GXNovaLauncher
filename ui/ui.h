@@ -143,6 +143,9 @@ enum class Icon : int {
   kImage,     // Settings > Graphics
   kSparkles,  // Settings > Effects
   kSpeaker,   // Settings > Audio
+  kHighway,   // Customize > Highway
+  kBolt,      // Customize > Gameplay
+  kVenue,     // Customize > Stage
   kCount
 };
 

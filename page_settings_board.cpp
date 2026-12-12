@@ -104,14 +104,21 @@ void App::SettingsBoard(const ImRect& window) {
   ImGuiContext& g = *GImGui;
   ImDrawList* draw = ImGui::GetWindowDrawList();
   if (page_ == Page::kOnline) page_ = Page::kGame;  // under General here
-  settings_last_ = page_;
+  // GXNova's Customize tab: the same board, its own sections.
+  const bool mods = IsModsPage(page_);
+  if (mods) {
+    module_->Prepare(page_);
+    mods_last_ = page_;
+  } else {
+    settings_last_ = page_;
+  }
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || confirm_.open || info_.open ||
                      text_sheet_.open || game_running_;
   const float top = window.Min.y + Px(kTop);
   const float bottom = window.Max.y - Px(kBottom);
 
   // --- The sections ---
-  const std::vector<SettingsSection> sections = SettingsSections();
+  const std::vector<SettingsSection> sections = mods ? ModsSections() : SettingsSections();
   {
     // "LT SECTIONS RT".
     const float cy = top + Px(13.0f);
@@ -160,16 +167,35 @@ void App::SettingsBoard(const ImRect& window) {
     }
   }
 
+  // Customize > Packs: a page of its own beside the same sections (page_mod_packs_board.cpp).
+  if (page_ == Page::kModsPacks) {
+    ModPacksBoard(window);
+    return;
+  }
   const float list_left = window.Min.x + Px(kListLeft);
-  const ImRect panel(ImVec2(window.Max.x - Px(kMargin + kPanelWidth), top), ImVec2(window.Max.x - Px(kMargin), bottom));
-  const float list_right = panel.Min.x - Px(kPanelGap);
-  const char* title = page_ == Page::kGame       ? t_.nav_general
+  // Customize > Highway (WoR-Personalizar-Highway): the rows up to 1002, the module's preview at their right and under
+  // it a short panel; the gallery over both (Module::BoardOverlay).
+  const bool preview = mods && module_->RowsWidth(page_) > 0.0f;
+  const ImRect preview_rect(ImVec2(window.Min.x + Px(1044.0f), top), ImVec2(window.Max.x - Px(kMargin), top + Px(600.0f)));
+  const ImRect panel = preview ? ImRect(ImVec2(preview_rect.Min.x, preview_rect.Max.y + Px(18.0f)), ImVec2(preview_rect.Max.x, bottom))
+                               : ImRect(ImVec2(window.Max.x - Px(kMargin + kPanelWidth), top), ImVec2(window.Max.x - Px(kMargin), bottom));
+  const float list_right = preview ? window.Min.x + Px(1002.0f) : panel.Min.x - Px(kPanelGap);
+  if (mods && module_->BoardOverlay(page_, ImRect(ImVec2(list_left, top), ImVec2(window.Max.x - Px(kMargin), bottom)))) {
+    return;
+  }
+  const char* title = page_ == Page::kModsHighway ? t_.group_highway
+                      : page_ == Page::kModsGameplay ? t_.group_gameplay
+                      : page_ == Page::kModsStage ? t_.group_stage
+                      : page_ == Page::kGame       ? t_.nav_general
                       : page_ == Page::kDisplay  ? t_.nav_display
                       : page_ == Page::kGraphics ? t_.nav_graphics
                       : page_ == Page::kEffects  ? t_.nav_effects
                       : page_ == Page::kAudio    ? t_.nav_audio
                                                  : t_.nav_updates;
-  const char* intro = page_ == Page::kGame       ? t_.board_intro_general
+  const char* intro = page_ == Page::kModsHighway ? t_.gx_intro_highway
+                      : page_ == Page::kModsGameplay ? t_.gx_intro_gameplay
+                      : page_ == Page::kModsStage ? t_.gx_intro_stage
+                      : page_ == Page::kGame       ? t_.board_intro_general
                       : page_ == Page::kDisplay  ? t_.settings_intro_display
                       : page_ == Page::kGraphics ? t_.settings_intro_graphics
                       : page_ == Page::kEffects  ? t_.board_intro_effects
@@ -190,6 +216,11 @@ void App::SettingsBoard(const ImRect& window) {
     ResetAudio(d);
     ResetGame(d);
     ResetOnline(d);
+    ResetModsHighway(d);
+    ResetModsGameplay(d);
+    ResetModsStage(d);
+    ResetModsSound(d);
+    ResetModsTools(d);
     d.ui_glyphs = 0;
     std::vector<OptionRow> default_rows;
     if (page_ != Page::kUpdates) SettingsRowsOf(page_, d, default_rows);
@@ -425,7 +456,8 @@ void App::SettingsBoard(const ImRect& window) {
       }
       if (modified(size_t(i))) {
         x -= gap + Px(8.0f);
-        draw->AddCircleFilled(ImVec2(x + Px(4.0f), cy), Px(4.0f), col::kAccent, 16);
+        // On the list's own draw list: clipped with its rows when they scroll under the title.
+        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x + Px(4.0f), cy), Px(4.0f), col::kAccent, 16);
       }
       if (row.slider && row.values.size() > 1) {
         x -= gap + Px(140.0f);
@@ -455,6 +487,91 @@ void App::SettingsBoard(const ImRect& window) {
     selected = std::clamp(selected, 0, int(rows.size()) - 1);
     chosen_id = rows[size_t(selected)].id;
     page_focus_ = ids[size_t(selected)];  // LB/RB onto this tab, LT/RT onto this section: the chosen row
+    // The module's rows (Customize > Highway): its gallery and folder list come back to the row, its hints follow it.
+    settings_row_focus_ = page_focus_;
+    settings_row_id_ = chosen_id;
+  }
+
+  // --- Customize > Highway: the preview, and under it a short panel (what the row is; its keys at the right) ---
+  if (preview) {
+    module_->DrawPanel(page_, preview_rect);
+    DrawPanel(panel, 22.0f);
+    if (!rows.empty()) {
+      const int i = selected;
+      OptionRow& row = rows[size_t(i)];
+      const ImRect inner(ImVec2(panel.Min.x + Px(30.0f), panel.Min.y + Px(26.0f)),
+                         ImVec2(panel.Max.x - Px(30.0f), panel.Max.y - Px(22.0f)));
+      const float keys_w = Px(290.0f);
+      const float text_w = inner.GetWidth() - keys_w - Px(28.0f);
+      constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
+      constexpr Type kTitle{Font::kTitle, 28, -0.01f};
+      constexpr Type kDesc{Font::kUiRegular, 18};
+      float py = inner.Min.y;
+      DrawLabel(kKicker, ImVec2(inner.Min.x, py), col::kAccent, Ellipsize(kKicker, kickers[size_t(i)], text_w));
+      py += LineHeight(kKicker) + Px(10.0f);
+      DrawLabel(kTitle, ImVec2(inner.Min.x, py), col::kText, Ellipsize(kTitle, row.title, text_w));
+      py += LineHeight(kTitle) + Px(8.0f);
+      // Its help, as many whole sentences as fit (Y has all of it).
+      const std::string help = row.help.empty() ? row.Sub() : row.help;
+      std::string desc;
+      for (size_t at = 0; at < help.size();) {
+        size_t end = help.find(". ", at);
+        end = end == std::string::npos ? help.size() : end + 1;
+        const std::string more = desc + help.substr(at, end - at);
+        if (!desc.empty() && DrawParagraph(kDesc, ImVec2(0, 0), text_w, 1.4f, 0, more, false) > inner.Max.y - py) break;
+        desc = more;
+        at = end;
+      }
+      draw->PushClipRect(ImVec2(inner.Min.x, py), ImVec2(inner.Min.x + text_w, inner.Max.y), true);
+      DrawParagraph(kDesc, ImVec2(inner.Min.x, py), text_w, 1.4f, kPanelText, desc);
+      draw->PopClipRect();
+      const float kx = inner.Max.x - keys_w;
+      FillRect(ImRect(ImVec2(kx - Px(14.0f), inner.Min.y), ImVec2(kx - Px(14.0f) + Snap(Px(1.0f)), inner.Max.y)),
+               Hex(0xFFFFFF, 20));
+      constexpr Type kKey{Font::kUiSemiBold, 18};
+      const bool can_reset = changeable(row) && defaults[size_t(i)] >= 0 && row.index != defaults[size_t(i)];
+      const char* action = row.id == "highway_image"    ? t_.gx_open_gallery
+                           : row.id == "highway_folder" ? t_.gx_choose_folder
+                           : changeable(row)            ? t_.hint_change
+                                                        : nullptr;
+      float ky = inner.Min.y + Px(26.0f);
+      bool reset = false;
+      ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+      auto key_line = [&](const char* id, PadButton key, const char* label, bool enabled) {
+        const float w = KeyWidth(key, KeyStyle::kHint, 30.0f) + Px(12.0f) + MeasureText(kKey, label).x;
+        const ImRect hit(ImVec2(kx + Px(8.0f), ky - Px(19.0f)), ImVec2(kx + Px(18.0f) + w, ky + Px(19.0f)));
+        const ItemState state = Item(id, hit, enabled);
+        if (state.hovered) FillRect(hit, Hex(0xFFFFFF, 10), 10.0f);
+        DrawKey(key, kx + Px(12.0f), ky, enabled ? KeyStyle::kHint : KeyStyle::kOff, 30.0f);
+        LabelMid(kKey, kx + Px(12.0f) + KeyWidth(key, KeyStyle::kHint, 30.0f) + Px(12.0f), ky,
+                 enabled ? col::kText : ink::kWarmOff, label);
+        ky += Px(48.0f);
+        return state.pressed;
+      };
+      if (action && key_line("##panel_a", PadButton::kA, action, true)) {
+        if (row.activate) {
+          row.activate();
+        } else if (changeable(row)) {
+          RequestFocus(ids[size_t(i)]);
+          SetRowEditing(ids[size_t(i)]);
+        }
+      }
+      if (changeable(row)) reset = key_line("##panel_x", PadButton::kX, t_.hint_reset, can_reset);
+      ImGui::PopItemFlag();
+      if (defaults[size_t(i)] >= 0 && changeable(row)) {
+        constexpr Type kDefault{Font::kUiRegular, 15};
+        const std::string text = std::string(t_.gx_default_is) + row.values[size_t(defaults[size_t(i)])];
+        LabelMid(kDefault, kx + Px(12.0f), ky - Px(8.0f), ink::kWarmNote, Ellipsize(kDefault, text, keys_w - Px(16.0f)));
+      }
+      const bool popup_now = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || confirm_.open || info_.open;
+      if (can_reset && (reset || (!popup_now && Pressed(PadButton::kX)))) {
+        row.index = defaults[size_t(i)];
+        row.apply(row.index);
+        changed = true;
+      }
+    }
+    if (changed) Changed();
+    return;
   }
 
   // --- The panel: the chosen row ---

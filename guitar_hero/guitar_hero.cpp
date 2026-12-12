@@ -258,6 +258,16 @@ void GuitarHero::HighwayRows(SettingsRows& rows) {
       row.help = gt().highway_random_from_help;
       row.values = {gt().highway_all, gt().highway_favorites};
       row.index = own_.highway_random_favorites ? 1 : 0;
+      row.default_index = 0;
+      // GXNova: under Image, only with Random (its value kept).
+      if (!app_.old_pages_) {
+        row.child = true;
+        if (own_.highway_image != kHighwayRandom) {
+          row.locked = true;
+          row.lock_note = gt().gx_only_with_random;
+          row.locked_value = row.values[size_t(row.index)];
+        }
+      }
       row.apply = [this](int index) { own_.highway_random_favorites = index == 1; };
       rows.Push(std::move(row));
     }
@@ -293,6 +303,12 @@ void GuitarHero::HighwayRows(SettingsRows& rows) {
 }
 
 void GuitarHero::StageRows(SettingsRows& rows) {
+  // GXNova's Customize > Stage (WoR-Personalizar-Escenario): around the band; the imported venues are DLC > Import's.
+  if (!app_.old_pages_) {
+    rows.Group(gt().gx_group_around_band);
+    rows.Toggles(game::ToggleGroup::kModsStage);
+    return;
+  }
   rows.Toggles(game::ToggleGroup::kModsStage);
   // Launcher 3.37: the venues the game may pick at random, a switch each.
   if (rows.HasToggles(game::ToggleGroup::kModsVenues)) {

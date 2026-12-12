@@ -20,6 +20,8 @@
 #include "game.h"
 #include "highway.h"
 #include "pages.h"
+#include "ui/backdrop.h"
+#include "ui/board.h"
 
 namespace launcher {
 
@@ -107,6 +109,15 @@ std::string GuitarHero::HighwayImageLabel() const {
   const std::string& image = own_.highway_image;
   if (image.empty()) return gt().highway_original;
   if (image == kHighwayRandom) return gt().highway_random;
+  // GXNova: as the gallery names it (no extension, an imported one's game apart).
+  if (!app_.old_pages_) {
+    std::string name = image;
+    if (const size_t dot = name.rfind('.'); dot != std::string::npos) name = name.substr(0, dot);
+    if (const size_t dash = name.find(" - "); dash != std::string::npos && name.rfind("GH ", 0) == 0) {
+      name = name.substr(dash + 3);
+    }
+    return name;
+  }
   return image;
 }
 
@@ -246,8 +257,7 @@ void GuitarHero::HighwayFolderMenuWindow() {
   ImGui::PopStyleVar(4);
 }
 
-void GuitarHero::HighwayPanel(const ImRect& rect) {
-  Options& o = settings_.o;
+void GuitarHero::HighwayPrepare() {
   if (!highway_game_) {
     highway_game_ = std::make_unique<highway::GameTextures>();
     const std::filesystem::path files = GameFilesFolder(exe_dir_);
@@ -264,6 +274,16 @@ void GuitarHero::HighwayPanel(const ImRect& rect) {
     HighwayFolderMenuWindow();
     highway_pictures_->Refresh(own_.highway_folder);
     highway_pictures_->Update();
+  }
+}
+
+void GuitarHero::HighwayPanel(const ImRect& rect) {
+  Options& o = settings_.o;
+  HighwayPrepare();
+  // GXNova's Customize > Highway: its own preview card (the gallery is Module::BoardOverlay's).
+  if (!app_.old_pages_) {
+    HighwayPreviewBoard(rect);
+    return;
   }
 
   // The card: the preview's, or the gallery's (HighwayGalleryWindow draws over it).
@@ -670,6 +690,492 @@ void GuitarHero::HighwayGalleryWindow() {
     gallery_ = HighwayGalleryState{.rect = gallery_.rect};
     ImGui::CloseCurrentPopup();
     // Back on the Image row.
+    if (settings_row_focus_) RequestFocus(settings_row_focus_, gamepad_used_ || SDL_HasGamepad());
+  }
+  ImGui::EndPopup();
+  ImGui::PopStyleVar(4);
+}
+
+namespace {
+
+// A picture's file name as the gallery shows it: no extension, and an imported one's game apart ("GH Van Halen - Rock.png":
+// "Rock", "VAN HALEN").
+void SplitPictureName(const std::string& file, std::string& name, std::string& game) {
+  name = file;
+  game.clear();
+  if (const size_t dot = name.rfind('.'); dot != std::string::npos) name = name.substr(0, dot);
+  if (const size_t dash = name.find(" - "); dash != std::string::npos && name.rfind("GH ", 0) == 0) {
+    game = name.substr(3, dash - 3);
+    name = name.substr(dash + 3);
+  }
+}
+
+// A chip on a picture: dark glass, mono capitals.
+float PictureChip(float x, float cy, std::string_view text, ImU32 fill, ImU32 color) {
+  constexpr Type kChip{Font::kMonoBold, 11, 0.12f};
+  const std::string upper = Upper(text);
+  const float w = MeasureText(kChip, upper).x + Px(14.0f);
+  const float h = LineHeight(kChip) + Px(6.0f);
+  FillRect(ImRect(ImVec2(x, cy - h * 0.5f), ImVec2(x + w, cy + h * 0.5f)), fill, 6.0f);
+  LabelMid(kChip, x + Px(7.0f), cy, color, upper);
+  return w;
+}
+
+}  // namespace
+
+void GuitarHero::HighwayPreviewBoard(const ImRect& rect) {
+  // The card: the highway over the game's art, "PREVIEW · APPROXIMATE" and the picture's name above, the note under it.
+  FillRect(rect, Hex(0x0B0807, 200), 22.0f);
+  StrokeRect(rect, Hex(0xFFFFFF, 22), 22.0f);
+  const ImRect area(ImVec2(rect.Min.x + Px(20.0f), rect.Min.y + Px(56.0f)), ImVec2(rect.Max.x - Px(20.0f), rect.Max.y - Px(8.0f)));
+  std::string picture = kHighwayPictures ? own_.highway_image : std::string();
+  if (picture == kHighwayRandom) {
+    std::vector<std::string> pool;
+    for (const highway::Picture& p : highway_pictures_->List()) {
+      if (!p.unreadable && !p.no_preview && !IsHighwayHidden(own_, p.name) &&
+          (!own_.highway_random_favorites || IsHighwayFavorite(own_, p.name))) {
+        pool.push_back(p.name);
+      }
+    }
+    picture = pool.empty() ? std::string() : pool[size_t(ImGui::GetTime() / 3.0) % pool.size()];
+  } else if (!picture.empty() && (highway_pictures_->Find(picture) < 0 || IsHighwayHidden(own_, picture))) {
+    picture.clear();
+  }
+  const highway::Texture* texture = picture.empty() ? nullptr : highway_pictures_->Large(picture);
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  if (highway_game_->Failed() || GameFilesFolder(exe_dir_).empty()) {
+    DrawParagraph(Type{Font::kUiRegular, 18}, ImVec2(area.Min.x + Px(20.0f), area.GetCenter().y - Px(10.0f)),
+                  area.GetWidth() - Px(40.0f), 1.4f, ink::kWarmQuiet, gt().preview_no_game);
+  } else {
+    draw->PushClipRect(area.Min, area.Max, true);
+    highway::Draw(area, *highway_game_, picture.empty() || texture ? texture : nullptr,
+                  HighwayLook(texture ? std::string_view(picture) : std::string_view()), ImGui::GetTime());
+    draw->PopClipRect();
+  }
+  PictureChip(rect.Min.x + Px(20.0f), rect.Min.y + Px(32.0f), gt().gx_preview_kicker, Hex(0x000000, 150), ink::kWhite);
+  {
+    std::string name, game;
+    if (own_.highway_image.empty() || !kHighwayPictures) {
+      name = gt().highway_original;
+    } else if (own_.highway_image == kHighwayRandom) {
+      name = gt().highway_random;
+    } else {
+      SplitPictureName(own_.highway_image, name, game);
+    }
+    constexpr Type kChip{Font::kMonoBold, 11, 0.12f};
+    const float w = MeasureText(kChip, Upper(name)).x + Px(14.0f);
+    PictureChip(rect.Max.x - Px(20.0f) - w, rect.Min.y + Px(32.0f), name, Hex(0x000000, 150), ink::kWhite);
+  }
+  LabelMid(Type{Font::kUiRegular, 14}, rect.Min.x + Px(20.0f), rect.Max.y - Px(22.0f), ink::kWarmNote, gt().gx_preview_note);
+}
+
+bool GuitarHero::BoardOverlay(Page page, const ImRect& area) {
+  if (page != Page::kModsHighway || !gallery_.open) return false;
+  HighwayPrepare();
+  HighwayGalleryBoard(area);
+  return true;
+}
+
+void GuitarHero::HighwayGalleryBoard(const ImRect& area) {
+  constexpr const char* kPopup = "##highway_gallery_board";
+  if (!gallery_.opened) ImGui::OpenPopup(kPopup);
+  ImGui::SetNextWindowPos(area.Min);
+  ImGui::SetNextWindowSize(area.GetSize());
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+  if (!ImGui::BeginPopup(kPopup, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground)) {
+    ImGui::PopStyleVar(4);
+    if (gallery_.opened) gallery_ = HighwayGalleryState{.rect = gallery_.rect};  // closed by a click outside it
+    return;
+  }
+  ImGuiContext& g = *GImGui;
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  const bool first = !gallery_.opened;
+  gallery_.opened = true;
+  bool close = false;
+  highway::Pictures& pictures = *highway_pictures_;
+  const auto& list = pictures.List();
+  const int favorites = FavoriteCount(own_, pictures);
+  if (!first) {
+    int filter = gallery_.filter;
+    if (ButtonPressed(PadButton::kLB)) filter = (filter + 2) % 3;
+    if (ButtonPressed(PadButton::kRB)) filter = (filter + 1) % 3;
+    if (filter != gallery_.filter) {
+      gallery_.filter = filter;
+      gallery_.refocus = true;
+    }
+  }
+  std::vector<std::string> tiles = Tiles(own_, pictures, gallery_.filter);
+  const ImRect panel(ImVec2(area.Max.x - Px(508.0f), area.Min.y), area.Max);
+  const float grid_right = panel.Min.x - Px(30.0f);
+
+  // "HIGHWAY › IMAGE", "Gallery", and the lists in a pill: LB All · Favorites · Recent RB.
+  constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
+  constexpr Type kTitle{Font::kTitle, 44, -0.02f};
+  DrawLabel(kKicker, ImVec2(area.Min.x, area.Min.y + Px(6.0f)), col::kAccent, Upper(gt().gx_gallery_kicker));
+  DrawLabel(kTitle, ImVec2(area.Min.x, area.Min.y + Px(30.0f)), col::kText, gt().gx_gallery_title, Px(44.0f * 1.1f));
+  {
+    int recent = 0;
+    for (const std::string& name : own_.highway_recent) recent += pictures.Find(name) >= 0 && !IsHighwayHidden(own_, name);
+    int all = 2;
+    for (const highway::Picture& p : list) all += IsHighwayHidden(own_, p.name) ? 0 : 1;
+    const std::string labels[3] = {gt().gx_gallery_all, gt().gx_gallery_favorites, gt().gx_gallery_recent};
+    const int counts[3] = {all, favorites, recent};
+    constexpr Type kTab{Font::kUiSemiBold, 18};
+    constexpr Type kTabOn{Font::kUiBold, 18};
+    constexpr Type kCount{Font::kMono, 13};
+    const float lb = KeyWidth(PadButton::kLB, KeyStyle::kBumper), rb = KeyWidth(PadButton::kRB, KeyStyle::kBumper);
+    float widths[3];
+    float total = Px(12.0f) + lb + Px(8.0f) + rb + Px(12.0f);
+    for (int i = 0; i < 3; ++i) {
+      widths[i] = MeasureText(i == gallery_.filter ? kTabOn : kTab, labels[i]).x + Px(10.0f) +
+                  MeasureText(kCount, std::to_string(counts[i])).x + Px(36.0f);
+      total += widths[i] + Px(4.0f);
+    }
+    const float cy = area.Min.y + Px(52.0f);
+    const ImRect pill(ImVec2(grid_right - total, cy - Px(28.0f)), ImVec2(grid_right, cy + Px(28.0f)));
+    FillRect(pill, Hex(0xFFFFFF, 12), kPill);
+    StrokeRect(pill, Hex(0xFFFFFF, 20), kPill);
+    float x = pill.Min.x + Px(12.0f);
+    DrawKey(PadButton::kLB, x, cy, KeyStyle::kBumper);
+    x += lb + Px(8.0f);
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    for (int i = 0; i < 3; ++i) {
+      const ImRect tab(ImVec2(x, cy - Px(22.0f)), ImVec2(x + widths[i], cy + Px(22.0f)));
+      ImGui::PushID(i);
+      const ItemState state = Item("##list", tab);
+      ImGui::PopID();
+      const bool on = gallery_.filter == i;
+      if (on) {
+        FillRect(tab, ink::kWhite, kPill);
+      } else if (state.hovered) {
+        FillRect(tab, Hex(0xFFFFFF, 20), kPill);
+      }
+      LabelMid(on ? kTabOn : kTab, tab.Min.x + Px(18.0f), cy, on ? ink::kOnWhite : ink::kTab, labels[i]);
+      LabelMid(kCount, tab.Min.x + Px(18.0f) + MeasureText(on ? kTabOn : kTab, labels[i]).x + Px(10.0f), cy + Px(1.0f),
+               on ? Hex(0x0A1018, 160) : ink::kWarmOff, std::to_string(counts[i]));
+      if (state.pressed && !on) {
+        gallery_.filter = i;
+        gallery_.refocus = true;
+        tiles = Tiles(own_, pictures, i);
+      }
+      x = tab.Max.x + Px(4.0f);
+    }
+    ImGui::PopItemFlag();
+    DrawKey(PadButton::kRB, x + Px(4.0f), cy, KeyStyle::kBumper);
+  }
+
+  // The tiles: six a row, each its picture (Original's the game's own highway, Random a shuffle), its name, a star for a
+  // favorite, "IN USE" on the one in use, an imported one's game.
+  const float foot_h = Px(40.0f);
+  const ImRect grid(ImVec2(area.Min.x, area.Min.y + Px(98.0f)), ImVec2(grid_right + Px(12.0f), area.Max.y - foot_h));
+  const std::string* shown = nullptr;
+  if (tiles.empty()) {
+    const char* title = gallery_.filter == 1 ? gt().gallery_no_favorites_title
+                        : gallery_.filter == 2 ? gt().gallery_no_recent_title
+                                               : gt().gallery_empty_title;
+    const char* text = gallery_.filter == 1 ? gt().gallery_no_favorites
+                       : gallery_.filter == 2 ? gt().gallery_no_recent
+                                              : gt().gallery_empty;
+    float ey = grid.Min.y + Px(40.0f);
+    ey += DrawParagraph(Type{Font::kUiBold, 24}, ImVec2(grid.Min.x, ey), grid.GetWidth(), 1.2f, col::kText, title) + Px(8.0f);
+    ey += DrawParagraph(Type{Font::kUiRegular, 18}, ImVec2(grid.Min.x, ey), grid.GetWidth(), 1.45f, ink::kWarmQuiet, text) +
+          Px(22.0f);
+    PillSpec spec = SoftPill(PadButton::kA);
+    spec.has_key = false;
+    spec.height = 46.0f;
+    spec.font = 17.0f;
+    spec.pad = 22.0f;
+    const char* label = gallery_.filter == 0 ? gt().gallery_open_folder : t_.see_all;
+    if (PillButton("##gallery_empty", ImVec2(grid.Min.x, ey), spec, label).pressed) {
+      if (gallery_.filter == 0) {
+        std::error_code ec;
+        std::filesystem::create_directories(highway::PathFromUtf8(own_.highway_folder), ec);
+        OpenFolder(highway::PathFromUtf8(own_.highway_folder));
+      } else {
+        gallery_.filter = 0;
+        gallery_.refocus = true;
+      }
+    }
+    if (first || gallery_.refocus) {
+      RequestFocus(ImGui::GetItemID(), gamepad_used_ || SDL_HasGamepad());
+      gallery_.refocus = false;
+    }
+  } else {
+    BeginScroll("##gallery_board_tiles", grid);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    // As many columns as tiles about 140 dp wide fit (a wide window has more, not wider ones), each picture as tall as
+    // a highway's strip (the design's 122 x 200), so that the pictures are not stretched.
+    const float gap = Px(14.0f);
+    const float avail = grid_right - grid.Min.x - Px(2.0f);
+    const int kColumns = std::max(3, int((avail + gap) / (Px(140.0f) + gap)));
+    const float tile_w = std::floor((avail - gap * float(kColumns - 1)) / float(kColumns));
+    const float pic_h = std::floor((tile_w - Px(16.0f)) * 1.64f);
+    const float tile_h = pic_h + Px(54.0f);
+    std::string want = gallery_.focus;
+    if (gallery_.refocus || !gallery_.focus_valid || std::find(tiles.begin(), tiles.end(), want) == tiles.end()) {
+      want = std::find(tiles.begin(), tiles.end(), own_.highway_image) != tiles.end() ? own_.highway_image : tiles.front();
+    }
+    const bool give_focus = first || gallery_.refocus;
+    gallery_.refocus = false;
+    const highway::Texture& original = highway_game_->Get(highway::Part::kHighway);
+    std::string focus_now, hovered;
+    bool focus_found = false, any_hovered = false;
+    for (size_t i = 0; i < tiles.size(); ++i) {
+      const std::string& tile = tiles[i];
+      const int column = int(i) % kColumns, row = int(i) / kColumns;
+      const ImRect r(ImVec2(origin.x + Px(1.0f) + float(column) * (tile_w + gap), origin.y + Px(4.0f) + float(row) * (tile_h + gap)),
+                     ImVec2(origin.x + Px(1.0f) + float(column) * (tile_w + gap) + tile_w,
+                            origin.y + Px(4.0f) + float(row) * (tile_h + gap) + tile_h));
+      ImGui::PushID(int(i));
+      if (give_focus && tile == want) ImGui::SetKeyboardFocusHere();
+      const ItemState state = Item("##tile", r);
+      ImGui::PopID();
+      const int at = tile.empty() || tile == kHighwayRandom ? -1 : pictures.Find(tile);
+      const highway::Picture* picture = at >= 0 ? &list[size_t(at)] : nullptr;
+      ImDrawList* draw = ImGui::GetWindowDrawList();  // the tiles' list: clipped with them
+      const bool in_use = tile == own_.highway_image &&
+                          (tile != kHighwayRandom || own_.highway_random_favorites == (gallery_.filter == 1));
+      FillRect(r, Hex(0xFFFFFF, state.focused || state.hovered ? 14 : 8), 14.0f);
+      if (in_use) {
+        StrokeRect(r, col::kAccent, 14.0f, 2.0f);
+      } else if (state.focused) {
+        StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
+      }
+      if (state.focused && in_use) {
+        StrokeRect(ImRect(ImVec2(r.Min.x - Px(4.0f), r.Min.y - Px(4.0f)), ImVec2(r.Max.x + Px(4.0f), r.Max.y + Px(4.0f))),
+                   Hex(0xFFFFFF, 200), 17.0f, 2.0f);
+      }
+      const ImRect pic(ImVec2(r.Min.x + Px(8.0f), r.Min.y + Px(8.0f)), ImVec2(r.Max.x - Px(8.0f), r.Min.y + Px(8.0f) + pic_h));
+      std::string name, game;
+      if (tile.empty()) {
+        name = gt().highway_original;
+        if (original.id) DrawRoundedTexture(original.id, pic, 10.0f);
+        else FillRect(pic, Hex(0x2A1C14), 10.0f);
+      } else if (tile == kHighwayRandom) {
+        name = gt().highway_random;
+        FillRect(pic, Hex(0x1C1210), 10.0f);
+        DrawIconSvg("gx_shuffle",
+                    "<path d='M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22'/><path d='m18 2 4 4-4 4'/>"
+                    "<path d='M2 6h1.9c1.5 0 2.9.9 3.6 2.2'/><path d='M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8'/>"
+                    "<path d='m18 14 4 4-4 4'/>",
+                    ImVec2(pic.GetCenter().x - Px(20.0f), pic.GetCenter().y - Px(20.0f)), 40.0f, col::kAccent, 2.0f);
+      } else {
+        SplitPictureName(tile, name, game);
+        if (picture && picture->thumbnail.id) {
+          DrawRoundedTexture(picture->thumbnail.id, pic, 10.0f);
+        } else {
+          FillRect(pic, Hex(0xFFFFFF, 18), 10.0f);
+          if (picture && picture->no_preview) {
+            LabelMid(Type{Font::kMonoBold, 14}, pic.GetCenter().x - Px(14.0f), pic.GetCenter().y, ink::kWarmQuiet, "TGA");
+          }
+        }
+        if (picture && picture->unreadable) {
+          StrokeRect(pic, ink::kRed, 10.0f, 2.0f);
+          DrawIcon(Icon::kAlert, ImVec2(pic.GetCenter().x - Px(11.0f), pic.GetCenter().y - Px(11.0f)), 22.0f, ink::kRed);
+        }
+        if (!game.empty()) PictureChip(pic.Min.x + Px(8.0f), pic.Min.y + Px(16.0f), game, Hex(0x000000, 170), ink::kYellow);
+        if (IsHighwayFavorite(own_, tile)) {
+          const ImVec2 c(pic.Max.x - Px(16.0f), pic.Min.y + Px(16.0f));
+          draw->AddCircleFilled(c, Px(13.0f), Hex(0x000000, 170), 24);
+          DrawStar(c, Px(8.0f), kStarColor);
+        }
+        if (!HighwayImageDim(own_, tile).empty()) {
+          const ImVec2 c(pic.Min.x + Px(16.0f), pic.Max.y - Px(16.0f) - (in_use ? Px(26.0f) : 0.0f));
+          draw->AddCircleFilled(c, Px(7.5f), IM_COL32(0, 0, 0, 200), 16);
+          draw->PathArcTo(c, Px(6.0f), -1.5707964f, 1.5707964f, 12);
+          draw->PathFillConvex(IM_COL32(255, 255, 255, 230));
+        }
+      }
+      if (in_use) PictureChip(pic.Min.x + Px(8.0f), pic.Max.y - Px(16.0f), gt().gx_in_use, col::kAccent, col::kOnAccent);
+      constexpr Type kName{Font::kUiSemiBold, 16};
+      LabelMid(kName, r.Min.x + Px(10.0f), pic.Max.y + Px(22.0f), col::kText, Ellipsize(kName, name, r.GetWidth() - Px(16.0f)));
+      if (state.focused) {
+        focus_now = tile;
+        focus_found = true;
+      }
+      if (state.hovered) {
+        hovered = tile;
+        any_hovered = true;
+      }
+      if (state.pressed && !(picture && picture->unreadable)) {
+        if (tile == kHighwayRandom) {
+          own_.highway_random_favorites = gallery_.filter == 1;
+        } else if (!tile.empty()) {
+          AddHighwayRecent(own_, tile);
+        }
+        own_.highway_image = tile;
+        close = true;
+        Changed();
+      }
+    }
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::Dummy(ImVec2(grid_right - grid.Min.x, float((int(tiles.size()) + kColumns - 1) / kColumns) * (tile_h + gap) + Px(10.0f)));
+    FadeScrollEnd(grid, grid);
+    EndScroll();
+    if (focus_found) {
+      gallery_.focus = focus_now;
+      gallery_.focus_valid = true;
+    }
+    gallery_.hovered = hovered;
+    gallery_.hovered_valid = any_hovered && !g.NavCursorVisible;
+    shown = gallery_.hovered_valid ? &gallery_.hovered : gallery_.focus_valid ? &gallery_.focus : nullptr;
+  }
+  LabelMid(Type{Font::kUiRegular, 16}, area.Min.x + Px(6.0f), area.Max.y - foot_h * 0.5f, ink::kWarmNote,
+           Ellipsize(Type{Font::kUiRegular, 16}, gt().gx_gallery_foot, grid_right - area.Min.x));
+
+  // The panel: the picture and the highway with it, its name and star, where it comes from, its own darkening; the keys.
+  ui::DrawPanel(panel, 24.0f);
+  const ImRect inner(ImVec2(panel.Min.x + Px(28.0f), panel.Min.y + Px(28.0f)), ImVec2(panel.Max.x - Px(28.0f), panel.Max.y - Px(26.0f)));
+  const std::string tile = shown ? *shown : own_.highway_image;
+  const bool is_picture = !tile.empty() && tile != kHighwayRandom && pictures.Find(tile) >= 0;
+  {
+    const float h = Px(400.0f);
+    const float w = (inner.GetWidth() - Px(16.0f)) * 0.5f;
+    const ImRect left(ImVec2(inner.Min.x, inner.Min.y), ImVec2(inner.Min.x + w, inner.Min.y + h));
+    const ImRect right(ImVec2(left.Max.x + Px(16.0f), inner.Min.y), ImVec2(inner.Max.x, inner.Min.y + h));
+    std::string shown_picture;
+    if (tile == kHighwayRandom) {
+      std::vector<std::string> pool;
+      for (const highway::Picture& p : list) {
+        if (!p.unreadable && !p.no_preview && !IsHighwayHidden(own_, p.name) &&
+            (gallery_.filter != 1 || IsHighwayFavorite(own_, p.name))) {
+          pool.push_back(p.name);
+        }
+      }
+      if (!pool.empty()) shown_picture = pool[size_t(ImGui::GetTime() / 3.0) % pool.size()];
+    } else if (is_picture) {
+      shown_picture = tile;
+    }
+    const highway::Texture* texture = shown_picture.empty() ? nullptr : pictures.Large(shown_picture);
+    FillRect(left, Hex(0x140E0C), 12.0f);
+    if (texture && texture->id) {
+      DrawRoundedTexture(texture->id, left, 12.0f);
+    } else if (tile.empty()) {
+      const highway::Texture& original = highway_game_->Get(highway::Part::kHighway);
+      if (original.id) DrawRoundedTexture(original.id, left, 12.0f);
+    }
+    FillRect(right, Hex(0x140E0C), 12.0f);
+    if (highway_game_->Ready()) {
+      draw->PushClipRect(right.Min, right.Max, true);
+      highway::Draw(right, *highway_game_, texture, HighwayLook(texture ? std::string_view(shown_picture) : std::string_view()),
+                    ImGui::GetTime());
+      draw->PopClipRect();
+    }
+    PictureChip(left.Min.x + Px(10.0f), left.Min.y + Px(20.0f), gt().gx_gallery_picture, Hex(0x000000, 160), ink::kWhite);
+    PictureChip(right.Min.x + Px(10.0f), right.Min.y + Px(20.0f), gt().gx_gallery_on_highway, Hex(0x000000, 160), ink::kWhite);
+    float y = left.Max.y + Px(24.0f);
+    std::string name, game;
+    if (tile.empty()) {
+      name = gt().highway_original;
+    } else if (tile == kHighwayRandom) {
+      name = gt().highway_random;
+    } else {
+      SplitPictureName(tile, name, game);
+    }
+    constexpr Type kName{Font::kTitle, 34, -0.01f};
+    const std::string name_shown = Ellipsize(kName, name, inner.GetWidth() - Px(40.0f));
+    DrawLabel(kName, ImVec2(inner.Min.x, y), col::kText, name_shown);
+    if (is_picture && IsHighwayFavorite(own_, tile)) {
+      DrawStar(ImVec2(inner.Min.x + MeasureText(kName, name_shown).x + Px(18.0f), y + LineHeight(kName) * 0.55f), Px(9.0f),
+               kStarColor);
+    }
+    y += LineHeight(kName) + Px(4.0f);
+    std::string source = tile.empty() ? gt().gallery_original
+                         : tile == kHighwayRandom ? (gallery_.filter == 1 ? gt().gallery_random_favorites : gt().gallery_random_all)
+                         : game.empty()        ? std::string(gt().gx_gallery_your_folder)
+                         : game == "World Tour" ? std::string("Guitar Hero World Tour")
+                                                : std::string("Guitar Hero: ") + game;
+    DrawLabel(Type{Font::kUiRegular, 17}, ImVec2(inner.Min.x, y), ink::kWarmQuiet,
+              Ellipsize(Type{Font::kUiRegular, 17}, source, inner.GetWidth()));
+    y += Px(36.0f);
+    if (is_picture) {
+      const std::string own_dim = HighwayImageDim(own_, tile);
+      const std::string value = own_dim.empty() ? std::string(gt().gallery_dim_as_all) + " (" + DimName(t_, gt(), own_.highway_dim) + ")"
+                                                : DimName(t_, gt(), own_dim);
+      PanelFact(inner, y, gt().gx_gallery_own_dim, value);
+    }
+  }
+  // The keys: A use, X favorite, Y darkening, B close; each a click too.
+  {
+    const float top = inner.Max.y - Px(96.0f);
+    FillRect(ImRect(ImVec2(inner.Min.x, top - Px(14.0f)), ImVec2(inner.Max.x, top - Px(14.0f) + Snap(Px(1.0f)))), Hex(0xFFFFFF, 20));
+    constexpr Type kKey{Font::kUiSemiBold, 18};
+    const bool favorite = is_picture && IsHighwayFavorite(own_, tile);
+    struct KeyLine {
+      PadButton key;
+      const char* label;
+      bool enabled;
+    };
+    const KeyLine keys[4] = {{PadButton::kA, gt().hint_use, !tile.empty() || tiles.size() > 0},
+                             {PadButton::kX, favorite ? gt().gx_unfavorite : gt().gx_favorite, is_picture},
+                             {PadButton::kY, gt().hint_dim, is_picture},
+                             {PadButton::kB, t_.close, true}};
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    for (int k = 0; k < 4; ++k) {
+      const float x = inner.Min.x + (k % 2 ? inner.GetWidth() * 0.5f : 0.0f);
+      const float cy = top + Px(16.0f) + float(k / 2) * Px(48.0f);
+      const float w = KeyWidth(keys[k].key, KeyStyle::kHint, 30.0f) + Px(12.0f) + MeasureText(kKey, keys[k].label).x;
+      const ImRect hit(ImVec2(x - Px(4.0f), cy - Px(19.0f)), ImVec2(x + w + Px(6.0f), cy + Px(19.0f)));
+      ImGui::PushID(k);
+      const ItemState state = Item("##key", hit, keys[k].enabled);
+      ImGui::PopID();
+      if (state.hovered) FillRect(hit, Hex(0xFFFFFF, 10), 10.0f);
+      DrawKey(keys[k].key, x, cy, keys[k].enabled ? KeyStyle::kHint : KeyStyle::kOff, 30.0f);
+      LabelMid(kKey, x + KeyWidth(keys[k].key, KeyStyle::kHint, 30.0f) + Px(12.0f), cy,
+               keys[k].enabled ? col::kText : ink::kWarmOff, keys[k].label);
+      if (state.pressed) {
+        if (k == 0 && shown) {
+          if (tile == kHighwayRandom) {
+            own_.highway_random_favorites = gallery_.filter == 1;
+          } else if (!tile.empty()) {
+            AddHighwayRecent(own_, tile);
+          }
+          own_.highway_image = tile;
+          Changed();
+          close = true;
+        } else if (k == 1) {
+          ToggleHighwayFavorite(own_, tile);
+          Changed();
+        } else if (k == 2) {
+          const std::string current = HighwayImageDim(own_, tile);
+          std::vector<std::string> cycle = {""};
+          for (const char* value : kHighwayDims) cycle.push_back(value);
+          auto it = std::find(cycle.begin(), cycle.end(), current);
+          SetHighwayImageDim(own_, tile, cycle[it == cycle.end() ? 0 : (size_t(it - cycle.begin()) + 1) % cycle.size()]);
+          Changed();
+        } else if (k == 3) {
+          close = true;
+        }
+      }
+    }
+    ImGui::PopItemFlag();
+  }
+
+  // X: a favorite; Y: its own darkening; B: closed unchanged.
+  if (!first && shown && is_picture) {
+    if (ButtonPressed(PadButton::kX)) {
+      ToggleHighwayFavorite(own_, tile);
+      Changed();
+    }
+    if (ButtonPressed(PadButton::kY)) {
+      const std::string current = HighwayImageDim(own_, tile);
+      std::vector<std::string> cycle = {""};
+      for (const char* value : kHighwayDims) cycle.push_back(value);
+      auto it = std::find(cycle.begin(), cycle.end(), current);
+      SetHighwayImageDim(own_, tile, cycle[it == cycle.end() ? 0 : (size_t(it - cycle.begin()) + 1) % cycle.size()]);
+      Changed();
+    }
+  }
+  if (!first && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) {
+    close = true;
+  }
+  if (close) {
+    gallery_ = HighwayGalleryState{.rect = gallery_.rect};
+    ImGui::CloseCurrentPopup();
     if (settings_row_focus_) RequestFocus(settings_row_focus_, gamepad_used_ || SDL_HasGamepad());
   }
   ImGui::EndPopup();

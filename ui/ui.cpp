@@ -192,6 +192,12 @@ constexpr const char* kIconBodies[int(Icon::kCount)] = {
     "<path d='M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416"
     "a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z'/><path d='M16 9a5 5 0 0 1 0 6'/>"
     "<path d='M19.364 18.364a9 9 0 0 0 0-12.728'/>",
+    /* kHighway */
+    "<path d='M8 3L4 21'/><path d='M16 3l4 18'/><path d='M12 4v3M12 11v3M12 18v2'/>",
+    /* kBolt */
+    "<path d='M13 2L4 14h7l-1 8 9-12h-7z'/>",
+    /* kVenue */
+    "<path d='M3 10l9-6 9 6'/><path d='M5 10v10h14V10'/><path d='M10 20v-5h4v5'/>",
 };
 
 struct Picture {

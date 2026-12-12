@@ -119,6 +119,7 @@ function(recomp_launcher_add target)
       "${dir}/page_dlc_install.cpp"
       "${dir}/dlc.cpp"
       "${dir}/page_mod_packs.cpp"
+      "${dir}/page_mod_packs_board.cpp"
       "${dir}/mod_packs.cpp"
       "${dir}/page_pipelines.cpp"
       "${dir}/pipelines.cpp"

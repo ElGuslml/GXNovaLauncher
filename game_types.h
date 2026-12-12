@@ -49,7 +49,9 @@ struct Language {
 //   Warriors of Rock's infinite front-end and sustain drop leniency), shown where the game has rows in it.
 enum class ToggleGroup {
   kGame, kScreenEffects, kStart, kSmoothness, kUpscaling, kModsSound, kModsTools, kModsHighway, kModsStage,
-  kModsHighwayLook, kModsNoteEffects, kModsVenues, kModsGameplay
+  kModsHighwayLook, kModsNoteEffects, kModsVenues, kModsGameplay,
+  // GXNova: what applies to every imported venue (the module's DLC > Import, a game's venues).
+  kImportedVenues
 };
 
 // When a switch under Upscaling is shown (it is ignored otherwise; its value is kept): always, while something enlarges

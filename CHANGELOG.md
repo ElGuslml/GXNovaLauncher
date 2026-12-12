@@ -60,6 +60,15 @@ GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_lau
   instruments, venues (active and **each its encore stage**, `imported_venue_encores_off`; the brightness) and highways
   (pictures, **each switched off**: `HighwayGallery::hidden_cvar`, left out of the gallery and of Random). **Each
   imported song switched off**: `imported_songs_off`. DLC > Custom says coming soon.
+- Customize in the redesign (WoR-Personalizar-*): Highway, Gameplay (with Sound's rows), Stage and Packs at the left
+  (LT and RT), on Settings' board (`App::ModsSections`). Highway: the rows, the module's preview card and a short panel
+  under it (its help in whole sentences, A's action, X reset, the default); the gallery as a page of its own over them
+  (`Module::BoardOverlay`: All / Favorites / Recent on LB and RB, six tiles a row with the game of an imported picture,
+  a favorite's star and "In use", its panel the picture and the highway with it). Packs (page_mod_packs_board.cpp):
+  the Mods folder's card, a row per pack with its switch and Delete, its panel (state, files it replaces, size,
+  `ModPack::bytes`). The older sections' new homes: Import, Characters and Instruments are DLC > Import's, Sound is
+  Gameplay's, Tools (the debug menu, the debug keys) Settings > General's, and the imported venues' encore animation
+  (`ToggleGroup::kImportedVenues`) a game's venues' page.
 - `game::Choice::off_switch` (game_types.h): the cvar of a switch a row with several values replaced, whose first value
   is that switch off; an options file with the switch false reads as that value. GH Warriors of Rock's Effects: the
   depth of field's and the motion blur's strength rows, with 0 % (off), in place of their switches.

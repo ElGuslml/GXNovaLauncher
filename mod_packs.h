@@ -58,6 +58,7 @@ struct ModPack {
   // replace the same file.
   std::vector<std::string> files;
   uint64_t prepare_bytes = 0;  // the results still to write (saturating)
+  uint64_t bytes = 0;          // its files\ (GXNova's panel)
   bool on = false;             // in enabled.txt
 };
 

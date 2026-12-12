@@ -42,6 +42,7 @@ bool HasPage(const Module& module, Page page) {
 
 bool App::IsBoardPage(Page page) {
   return page == Page::kPlay || page == Page::kAchievements || page == Page::kControls || IsSettingsPage(page) ||
+         IsModsPage(page) ||
          (page >= Page::kProfiles && page < Page::kCount && !IsDlcPage(page)) ||
          (IsDlcPage(page) && game::kDlcMode == game::DlcMode::kFolder);
 }
