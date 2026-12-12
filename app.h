@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "achievements.h"
+#include "control_rows.h"
 #include "dlc.h"
 #include "install.h"
 #include "mod_packs.h"
@@ -246,7 +247,8 @@ class App {
   void BoardPage(ImVec2 size);
   // A page in GXNova's design; the others are shell.cpp's.
   static bool IsBoardPage(Page page) {
-    return page == Page::kPlay || page == Page::kAchievements || page >= Page::kProfiles || IsSettingsPage(page);
+    return page == Page::kPlay || page == Page::kAchievements || page == Page::kControls || page >= Page::kProfiles ||
+           IsSettingsPage(page);
   }
   // The tab a page is under: the settings' categories are one; the profile's pages none (kCount).
   static Page TabOf(Page page);
@@ -307,6 +309,47 @@ class App {
   const std::string& PadKey(SDL_JoystickID id);
   void UpdateMicMeter();
   void CloseMicMeter();
+  // GXNova's Controls (page_controls_board.cpp, Gustavo's 2026-12-11 design, WoR-Controles-*): the devices
+  // (page_controls.cpp; the chosen one marked), choosing one, a device's rows as data (a controller's, the keyboard's,
+  // the microphone's: each in its page's file), its reset, its tips (Y), and the page.
+  std::vector<ControlDevice> ControlDevices();
+  void ChooseControlDevice(const ControlDevice& device);
+  void PadControlRows(const ControlDevice& pad, std::vector<ControlRow>& rows);
+  void KeyControlRows(std::vector<ControlRow>& rows);
+  void MicControlRows(std::vector<ControlRow>& rows);
+  void ResetControlDevice(const ControlDevice& device);
+  void OpenControlTips(const ControlDevice& device);
+  void ControlsBoard(const ImRect& window);
+  std::string controls_board_row_;  // the chosen row, by its id
+  int controls_board_slot_ = 0;     // and its slot
+  bool controls_in_rows_ = false;   // the focus was last in the rows, not in the devices
+  // The footer's hints (shell.cpp's PageHints): 0 the devices, 1 a row with buttons, 2 one with values, 3 a sensor,
+  // 4 a fixed one, 5 waiting for a button or a key, 6 calibrating.
+  int controls_hints_ = 0;
+  ImGuiID editing_at_start_ = 0;  // ui::EditingRowId() as the frame began (B ends a row's change)
+  // A controller's control, or a control of the song, waiting for a button: from now, for kListenTimeout.
+  void StartPadListen(SDL_JoystickID id, int control);
+  // `set`: Guitar Hero III's layout's buttons (0), strummed as a guitar (1), a drum kit's (2).
+  void StartSongListen(SDL_JoystickID id, int action, int slot, int set = 0);
+  int song_listen_set_ = 0;
+  std::string& SongBindsText(int set);
+  // A whammy bar's or a tilt's state (AxisRow's, kept up to date by it): its position (0-1), its assignment, the
+  // calibration's step, the axes' values now (a calibration starts from them).
+  struct AxisState {
+    float position = 0.0f;
+    bool assigned = false;
+    int axis = -1;     // assigned: what it is on (kAxisNames)
+    std::string axis_label;
+    bool calibrating = false;
+    bool holding = false;  // the calibration's first step
+    bool failed = false;
+    bool done = false;
+    float seconds_left = 0.0f;
+    std::array<int, 10> axes{};
+  };
+  AxisState UpdateAxis(SDL_JoystickID id, SDL_JoystickType kind, bool tilt);
+  void StartCalibration(SDL_JoystickID id, bool tilt, const AxisState& state);
+  void ClearCalibration(SDL_JoystickID id, bool tilt);
   // The Settings tab's categories (launcher 3.28): Display, Graphics, Effects, Audio, Game, Mods and Online (pages
   // kDisplay to kOnline).
   void SettingsPage(const ImRect& rect);
@@ -352,6 +395,10 @@ class App {
   // gamepad_song_binds ("north", "dpup", "lt", "lstick"...).
   void AssignSong(const std::string& token);
   void StartListening(int bind, int slot);
+  // A key's assignment target past the menus' Binds: a song key, a drum key (GXNova's Controls).
+  static constexpr int kSongKeyBase = 100;
+  static constexpr int kDrumKeyBase = 200;
+  std::string& ListenKeys(int target);
   void StopListening();
   void Assign(std::string token);
   // A Bind's name: the game's function on it (game.h, GameControlsFor), else the Xbox 360 control's.

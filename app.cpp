@@ -437,6 +437,7 @@ void App::BoardPage(ImVec2 size) {
       break;
     default:
       if (IsSettingsPage(page_)) SettingsBoard(window);
+      if (page_ == Page::kControls) ControlsBoard(window);
       break;
   }
   TopBar(window);
@@ -456,6 +457,9 @@ void App::Frame(ImVec2 size) {
 }
 
 void App::FrameContents(ImVec2 size) {
+  // The row being changed as the frame begins: drawn, a row that lost the focus to ImGui's own cancel (B, before the
+  // launcher reads B below) stops being changed.
+  editing_at_start_ = EditingRowId();
   if (focus_next_frame_) {
     focus_next_frame_ = false;
     focus_page_ = true;
@@ -577,7 +581,11 @@ void App::FrameContents(ImVec2 size) {
       DlcPage(main);
       break;
     case Page::kControls:
-      ControlsPage(main);
+      if (old_pages_) {
+        ControlsPage(main);
+      } else {
+        BoardPage(size);
+      }
       break;
     case Page::kModsImport:
     case Page::kModsHighway:
@@ -668,8 +676,10 @@ void App::FrameContents(ImVec2 size) {
       // As Play on Home: the page's first control, while none shows the focus.
       ImGui::ActivateItemByID(last_page_focus_);
     } else if (Pressed(PadButton::kB)) {
-      if (AnyRowEditing()) {
-        SetRowEditing(0);  // B ends a row's change (Settings, the microphone, a controller's part)
+      if (const ImGuiID editing = editing_at_start_) {
+        // B ends a row's change (Settings, the microphone, a controller's part), the focus kept on it.
+        SetRowEditing(0);
+        RequestFocus(editing);
       } else if (back_focus_ && g.NavId != back_focus_) {
         // From a page's list back to its first column (the Settings tab's categories).
         RequestFocus(back_focus_);

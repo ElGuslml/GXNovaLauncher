@@ -965,6 +965,8 @@ void SetRowEditing(ImGuiID id) { g_editing_row = id; }
 
 bool AnyRowEditing() { return RowEditing(g_editing_row); }
 
+ImGuiID EditingRowId() { return g_editing_row; }
+
 int EditingStep(ImGuiID id) {
   ImGuiContext& g = *GImGui;
   if (!RowEditing(id) || !g.NavMoveSubmitted) return 0;

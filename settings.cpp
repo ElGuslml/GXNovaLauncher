@@ -458,6 +458,39 @@ bool KeyboardFourLanes(const Options& o) {
   return KeyboardDrums(o) && FourLanes(o.device_subtypes, kKeyboardKey);
 }
 
+namespace {
+// Each song key's control in the menus: a guitar's (kSongKeyNames) and a drum kit's (kDrumKeyNames).
+constexpr Bind kSongKeyControl[kSongKeys] = {Bind::kA,    Bind::kB,      Bind::kY,      Bind::kX,
+                                             Bind::kLeftShoulder, Bind::kRightShoulder, Bind::kBack, Bind::kRStickRight,
+                                             Bind::kDpadUp, Bind::kDpadDown, Bind::kCount};
+constexpr Bind kDrumKeyControl[kDrumKeys] = {Bind::kB, Bind::kY,     Bind::kX,           Bind::kRightShoulder,
+                                             Bind::kA, Bind::kLeftShoulder, Bind::kBack};
+}  // namespace
+
+void SongKeysFromMenus(Options& o) {
+  for (int i = 0; i < kSongKeys; ++i) {
+    const Bind control = kSongKeyControl[i];
+    o.song_keys[size_t(i)] = control == Bind::kCount ? std::string() : o.binds[size_t(control)];
+  }
+  // The whammy bar: any of the right stick's keys.
+  std::string whammy;
+  for (Bind b : {Bind::kRStickLeft, Bind::kRStickRight, Bind::kRStickUp, Bind::kRStickDown}) {
+    if (o.binds[size_t(b)].empty()) continue;
+    whammy += (whammy.empty() ? "" : ",") + o.binds[size_t(b)];
+  }
+  o.song_keys[7] = whammy;
+  for (int i = 0; i < kDrumKeys; ++i) o.drum_keys[size_t(i)] = o.drum_binds[size_t(kDrumKeyControl[i])];
+}
+
+void ResetSongKeys(Options& o) {
+  Options d;
+  ResetKeyboard(d);
+  ResetDrumKeys(d, KeyboardFourLanes(o));
+  SongKeysFromMenus(d);
+  o.song_keys = d.song_keys;
+  o.drum_keys = d.drum_keys;
+}
+
 void ResetKeyboard(Options& o) {
   for (int i = 0; i < int(Bind::kCount); ++i) {
     o.binds[i] = DefaultKeys(i);
@@ -757,16 +790,23 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
     o.binds[i] = guitar != c.end() ? guitar->second : it != c.end() ? it->second : DefaultKeys(i);
   }
   o.keyboard_tap = *game::kKeyboardTapTarget && !GetString(c, "mnk_tap_target").empty();
-  o.gamepad_tap = *game::kKeyboardTapTarget && !GetString(c, "gamepad_tap_target").empty();
+  // GXNova (2026-12-11): where controllers play on Guitar Hero III's layout, "Strum on press" is their play style, and
+  // the frets that strum as they are pressed stay the keyboard's only.
+  o.gamepad_tap = *game::kKeyboardTapTarget && !game::kHasGh3PadLayout && !GetString(c, "gamepad_tap_target").empty();
   // Guitar Hero III's layout unless the file says "guitar" (the game's own default, src/startup.cpp).
   o.gh3_pad = game::kHasGh3PadLayout && GetString(c, "gamepad_guitar_layout") != "guitar";
   // The keyboard's too unless the file says "guitar" (launcher 3.33; the game's own default, src/startup.cpp).
-  o.gh3_keyboard = game::kHasGh3PadLayout && GetString(c, "keyboard_guitar_layout") != "guitar";
+  o.gh3_keyboard = game::kHasGh3PadLayout && GetString(c, "keyboard_guitar_layout") != "guitar" &&
+                   GetString(c, "keyboard_guitar_layout") != "strum";
+  // GXNova: Auto strum off is "strum" (the SDK's buttons for songs strummed); "guitar" before it.
+  if (game::kHasGh3PadLayout && GetString(c, "gamepad_guitar_layout") == "strum") o.gh3_pad = false;
 
   o.gamepad_remap = GetString(c, "gamepad_remap");
   o.device_remap = GetEscapedString(c, "gamepad_device_remap");
   if (game::kHasGh3PadLayout) {
     o.song_binds = GetEscapedString(c, "gamepad_song_binds");
+    o.strum_song_binds = GetEscapedString(c, "gamepad_strum_song_binds");
+    o.drum_song_binds = GetEscapedString(c, "gamepad_drum_song_binds");
     o.guitar_layouts = GetEscapedString(c, "gamepad_device_guitar_layout");
   }
   if (game::kHasWhammy) {
@@ -799,6 +839,15 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   for (int i = 0; i < int(Bind::kCount); ++i) {
     auto it = c.find(std::string("launcher_pad_") + kBinds[i].cvar);
     if (it != c.end()) o.pad_binds[size_t(i)] = it->second;
+  }
+
+  // The keyboard's song keys: their own, or (an options file before GXNova) the menus' keys of their controls.
+  SongKeysFromMenus(o);
+  if (c.find("keybind_song_green") != c.end()) {
+    for (int i = 0; i < kSongKeys; ++i) o.song_keys[size_t(i)] = GetString(c, std::string("keybind_song_") + kSongKeyNames[i]);
+  }
+  if (c.find("keybind_drum_red") != c.end()) {
+    for (int i = 0; i < kDrumKeys; ++i) o.drum_keys[size_t(i)] = GetString(c, std::string("keybind_drum_") + kDrumKeyNames[i]);
   }
 
   o.any_frame_rate = GetBool(c, "launcher_any_frame_rate", false);
@@ -1442,12 +1491,23 @@ bool SaveOptions(const Settings& s) {
   const bool keyboard_drums = KeyboardDrums(o);
   if (*game::kKeyboardTapTarget) {
     // Off while the keyboard plays drums: its pads are not frets.
-    f << "mnk_tap_target = \"" << (o.keyboard_tap && !keyboard_drums ? game::kKeyboardTapTarget : "") << "\"\n";
+    // GXNova: where controllers and the keyboard play Guitar Hero III's layout, Auto strum is the game's own (its
+    // controller code), and the strum made of each fret's press is gone.
+    f << "mnk_tap_target = \""
+      << (o.keyboard_tap && !keyboard_drums && !game::kHasGh3PadLayout ? game::kKeyboardTapTarget : "") << "\"\n";
     f << "gamepad_tap_target = \"" << (o.gamepad_tap ? game::kKeyboardTapTarget : "") << "\"\n";
   }
   if (game::kHasGh3PadLayout) {
-    f << "gamepad_guitar_layout = \"" << (o.gh3_pad ? "gh3" : "guitar") << "\"\n";
-    f << "keyboard_guitar_layout = \"" << (o.gh3_keyboard ? "gh3" : "guitar") << "\"\n";
+    f << "gamepad_guitar_layout = \"" << (o.gh3_pad ? "gh3" : "strum") << "\"\n";
+    f << "keyboard_guitar_layout = \"" << (o.gh3_keyboard ? "gh3" : "strum") << "\"\n";
+    // The keyboard's keys in a song, apart from the menus' (an empty one has none).
+    f << "keybind_song_only = true\n";
+    for (int i = 0; i < kSongKeys; ++i) {
+      f << "keybind_song_" << kSongKeyNames[i] << " = \"" << o.song_keys[size_t(i)] << "\"\n";
+    }
+    for (int i = 0; i < kDrumKeys; ++i) {
+      f << "keybind_drum_" << kDrumKeyNames[i] << " = \"" << o.drum_keys[size_t(i)] << "\"\n";
+    }
   }
   {
     char text[32];
@@ -1483,6 +1543,9 @@ bool SaveOptions(const Settings& s) {
   if (game::kHasGh3PadLayout) {
     // Each controller's buttons in a song on Guitar Hero III's layout ("<GUID>:orange=north,star=back|dpup").
     f << "gamepad_song_binds = \"" << Escaped(o.song_binds) << "\"\n";
+    // And strummed as a guitar, and playing drums ("<GUID>:strum_up=dpup,kick=lb").
+    f << "gamepad_strum_song_binds = \"" << Escaped(o.strum_song_binds) << "\"\n";
+    f << "gamepad_drum_song_binds = \"" << Escaped(o.drum_song_binds) << "\"\n";
     // Each controller's play style where it is not the default's ("<GUID>=guitar": a guitar through an adapter).
     f << "gamepad_device_guitar_layout = \"" << Escaped(o.guitar_layouts) << "\"\n";
   }

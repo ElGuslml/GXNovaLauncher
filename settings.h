@@ -88,6 +88,14 @@ inline constexpr double kSharpnessCas[] = {0.0, 0.3, 0.6, 1.0};
 // The keyboard's controls: the SDK's keybind_* cvars (thirdparty/rexglue-sdk/src/input/mnk), in the Keyboard
 // page's order. Each is a comma-separated list of key names; the page edits the first two (primary and
 // secondary) and keeps any others.
+// The keyboard's song keys (GXNova, the SDK's keybind_song_* and keybind_drum_*), and each one's control in the menus
+// (its default comes from that control's keys).
+inline constexpr int kSongKeys = 11;
+inline constexpr const char* kSongKeyNames[kSongKeys] = {"green", "red",  "yellow",   "blue",       "orange", "open",
+                                                         "star",  "whammy", "strum_up", "strum_down", "tilt"};
+inline constexpr int kDrumKeys = 7;
+inline constexpr const char* kDrumKeyNames[kDrumKeys] = {"red", "yellow", "blue", "orange", "green", "kick", "star"};
+
 enum class Bind : int {
   kLStickUp,
   kLStickDown,
@@ -236,6 +244,10 @@ struct Options {
   // launcher_pad_keybind_* in the options file, written as keybind_* while the keyboard sings (the guitar's then as
   // launcher_guitar_keybind_*). The Keyboard page's Layout row fills them from kPadLayouts.
   std::array<std::string, int(Bind::kCount)> pad_binds;
+  // GXNova (2026-12-11): the keyboard's keys in a song, apart from the menus' above (the SDK's keybind_song_* and
+  // keybind_drum_*, with keybind_song_only): a guitar's (kSongKeyNames) and a drum kit's (kDrumKeyNames).
+  std::array<std::string, kSongKeys> song_keys;
+  std::array<std::string, kDrumKeys> drum_keys;
 
   // The controllers' buttons moved to other Xbox 360 controls: the SDK's gamepad_remap (recomp change 36: one layout
   // per type of controller, as launchers before 3.4 wrote them) and gamepad_device_remap (change 59: one per
@@ -247,6 +259,10 @@ struct Options {
   // menus' above: the SDK's gamepad_song_binds (recomp change 113), "controller:action=input|input,..." sections joined
   // by ';', a controller by its serial number or GUID; an action left out keeps Guitar Hero III's.
   std::string song_binds;
+  // GXNova (2026-12-11): the same for a controller strummed as a guitar (its Auto strum off) and playing drums: the SDK's
+  // gamepad_strum_song_binds and gamepad_drum_song_binds; an action left out keeps an Xbox 360 guitar's or drum kit's.
+  std::string strum_song_binds;
+  std::string drum_song_binds;
   // Each controller's own play style (game::kHasGh3PadLayout): the SDK's gamepad_device_guitar_layout, "controller=gh3"
   // or "controller=guitar" comma-separated, a controller by its serial number or GUID; one not named plays on gh3_pad's.
   std::string guitar_layouts;
@@ -323,6 +339,10 @@ void ResetModsTools(Options& o);
 void ResetAudio(Options& o);
 void ResetOnline(Options& o);
 void ResetKeyboard(Options& o);
+// The keyboard's song keys from the menus' keys of the same controls (the frets on A, B, Y, X and LB's...), and back to
+// the defaults (the default keys' own).
+void SongKeysFromMenus(Options& o);
+void ResetSongKeys(Options& o);
 // The keyboard's drum keys by default (game::kDrumKeyboardDefaults, or ...FourLanes); whether they are those.
 void ResetDrumKeys(Options& o, bool four_lanes);
 bool DrumKeysAreDefault(const Options& o, bool four_lanes);

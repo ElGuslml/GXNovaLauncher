@@ -192,6 +192,8 @@ void DrawHalo(const ImRect& rect, float rounding, float gap, float width);
 bool RowEditing(ImGuiID id);
 void SetRowEditing(ImGuiID id);
 bool AnyRowEditing();
+// The row being changed, whatever has the focus now (B's: ImGui's own cancel moves the focus out of a list first).
+ImGuiID EditingRowId();
 int EditingStep(ImGuiID id);
 void DrawFocusFrame();
 

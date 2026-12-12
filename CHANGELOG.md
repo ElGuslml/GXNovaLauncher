@@ -29,6 +29,24 @@ GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_lau
   `App::SettingsRowsOf`'s, shared with the older pages; `OptionRow` gains `default_index`, `info`, `slider`,
   `lock_note`, `affects`, `warn` and `group_note`. A row's panel shows as many of its values as fit under its help. Online play is a group of General. Updates has the design's card
   (new version, up to date, downloading with Cancel, an error) and the new version's notes in its panel.
+- Controls in the redesign (WoR-Controles-*, page_controls_board.cpp; a device's rows as data, control_rows.h, built by
+  page_controls.cpp, page_keyboard.cpp and page_microphone.cpp): the devices at the left, the chosen one's rows in the
+  middle under its name and Reset buttons, the chosen row's panel at the right (its buttons or keys, up to two, its
+  default, what a new button does to the others; its values; a sensor's live position and its calibration's steps; the
+  microphone's level). A assigns the focused slot, X clears it, Y the tips, B back to the list.
+- An assignment waits 6 s for a controller's button too (the keyboard's did already) and ends unchanged; a whammy bar's
+  or tilt's calibration shows each step's 10 s.
+- A controller and the keyboard playing guitar or drums (Gustavo, 2026-12-11): In a song (the game's groups: frets,
+  strum and effects, pads, kick) and In the menus (the Xbox 360 controller's buttons), apart; Auto strum in place of the
+  play style (on: Guitar Hero III's layout; off: strummed, "strum", with Strum up and down); the whammy bar and the
+  tilt also on an axis calibrated in a third slot. The SDK's `gamepad_strum_song_binds`, `gamepad_drum_song_binds`,
+  `keybind_song_*`, `keybind_drum_*` and `keybind_song_only` (the SDK's song binds for every instrument); the frets'
+  strum on each press (`gamepad_tap_target`, `mnk_tap_target`) written empty where a game has Guitar Hero III's layout.
+- Settings' and Controls' rows of values (Gustavo, 2026-12-11): the focused row has a white outline and left and right
+  do nothing; A starts changing it (the accent's outline and arrows), left and right (the D-pad or a stick) step it,
+  up and down stay, A or B ends it (B no longer leaves the page meanwhile: the row being changed is read as the frame
+  begins, `ui::EditingRowId`). The mouse's arrows still step it. The accent marks a row at work: a value changed, a
+  button awaited, a calibration.
 - `game::Choice::off_switch` (game_types.h): the cvar of a switch a row with several values replaced, whose first value
   is that switch off; an options file with the switch false reads as that value. GH Warriors of Rock's Effects: the
   depth of field's and the motion blur's strength rows, with 0 % (off), in place of their switches.

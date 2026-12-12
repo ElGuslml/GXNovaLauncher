@@ -282,6 +282,13 @@ std::string Join(const std::vector<std::string>& items) {
   return out;
 }
 
+// The game's own tip for the keyboard on Guitar Hero III's layout, where its GameTexts declares one (page_controls.cpp's).
+template <typename T>
+const char* OwnGh3KeyboardTip(const T& own) {
+  if constexpr (requires { own.gh3_keyboard_tip; }) return own.gh3_keyboard_tip;
+  return nullptr;
+}
+
 // A, B, X and Y's colors for their rows' swatch; 0 (an empty ring) for the other controls.
 ImU32 SwatchOf(Bind bind) {
   switch (bind) {
@@ -319,8 +326,16 @@ void App::StopListening() {
   modifier_first_ = SDL_SCANCODE_UNKNOWN;
 }
 
+// The keys a key being assigned goes into: a menus' control's (Bind), a song key's (kSongKeyBase + its index), a drum
+// key's (kDrumKeyBase + its index).
+std::string& App::ListenKeys(int target) {
+  if (target >= kDrumKeyBase) return settings_.o.drum_keys[size_t(target - kDrumKeyBase)];
+  if (target >= kSongKeyBase) return settings_.o.song_keys[size_t(target - kSongKeyBase)];
+  return KeyBinds()[size_t(target)];
+}
+
 void App::Assign(std::string token) {
-  std::string& list = KeyBinds()[size_t(listen_bind_)];
+  std::string& list = ListenKeys(listen_bind_);
   std::vector<std::string> alternatives = Alternatives(list);
   while (int(alternatives.size()) <= listen_slot_) {
     alternatives.emplace_back();
@@ -678,6 +693,310 @@ float App::KeyRows(ImVec2 origin, float width) {
     Changed();
   }
   return y - origin.y;
+}
+
+void App::KeyControlRows(std::vector<ControlRow>& rows) {
+  Options& o = settings_.o;
+  const Options defaults{};
+  const game::GameTexts& own = game::GameTextsFor(language_);
+  std::string section;
+  std::string group;
+  std::string group_note;
+  auto start_section = [&](const std::string& title) { section = title; };
+  auto start_group = [&](const std::string& title, const std::string& note = std::string()) {
+    group = title;
+    group_note = note;
+  };
+  auto push = [&](ControlRow&& row) {
+    if (!section.empty()) {
+      row.section = section;
+      section.clear();
+    }
+    if (!group.empty()) {
+      row.group = group;
+      row.group_note = group_note;
+      group.clear();
+      group_note.clear();
+    }
+    rows.push_back(std::move(row));
+  };
+  auto switch_row = [&](const char* id, const char* label, const char* desc, bool* value, bool default_value) {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = id;
+    row.label = label;
+    row.desc = desc ? desc : "";
+    row.values = {t_.on, t_.off};
+    row.index = *value ? 0 : 1;
+    row.default_index = default_value ? 0 : 1;
+    row.apply = [this, value](int index) {
+      *value = index == 0;
+      Changed();
+    };
+    push(std::move(row));
+  };
+  switch_row("mnk", t_.mnk, t_.mnk_hint, &o.mnk, defaults.mnk);
+  const bool drums = KeyboardDrums(o);
+  const bool sings = game::kHasMicrophones && Sings(kKeyboardKey);
+  const bool keyboard_guitar = !drums && !sings;
+  const bool gh3 = game::kHasGh3PadLayout && keyboard_guitar && o.gh3_keyboard;
+  // What it plays (the instrument, drums or the vocals); a drum kit's lanes.
+  if (game::kHasMicrophones || game::kHasDrums) {
+    std::vector<Part> parts = {kPartInstrument};
+    if (game::kHasDrums) parts.push_back(kPartDrums);
+    if (game::kHasMicrophones) parts.push_back(kPartVocals);
+    const Part part = PartOf(o.device_subtypes, kKeyboardKey);
+    const bool four = FourLanes(o.device_subtypes, kKeyboardKey);
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "part";
+    row.label = t_.part;
+    row.desc = t_.instrument_desc;
+    row.affects = t_.instrument_affects;
+    for (Part p : parts) {
+      row.values.push_back(p == kPartVocals  ? (own.part_vocals ? own.part_vocals : t_.part_vocals)
+                           : p == kPartDrums ? t_.part_drums
+                                             : (own.part_instrument ? own.part_instrument : t_.part_instrument));
+    }
+    row.index = int(std::find(parts.begin(), parts.end(), part) - parts.begin());
+    row.default_index = 0;
+    row.apply = [this, parts, four](int index) {
+      settings_.o.device_subtypes = WithPart(settings_.o.device_subtypes, kKeyboardKey, parts[size_t(index)], four);
+      FitDrumKeys(settings_.o);
+      Changed();
+    };
+    push(std::move(row));
+  }
+  if (drums && game::kHasFourLaneDrums) {
+    const bool four = FourLanes(o.device_subtypes, kKeyboardKey);
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "kit";
+    row.label = t_.drum_kit;
+    row.desc = t_.help_tip_drum_kit;
+    row.values = {t_.drum_kit_five, t_.drum_kit_four};
+    row.index = four ? 1 : 0;
+    row.default_index = 0;
+    row.apply = [this](int index) {
+      Options& opts = settings_.o;
+      const bool now_four = index == 1;
+      opts.device_subtypes = WithPart(opts.device_subtypes, kKeyboardKey, kPartDrums, now_four);
+      if (DrumKeysAreDefault(opts, !now_four)) ResetDrumKeys(opts, now_four);
+      Changed();
+    };
+    push(std::move(row));
+  }
+  // Auto strum (GXNova, Gustavo 2026-12-11): on, a fret key pressed plays (Guitar Hero III's controller code, in the
+  // game); off, strummed with the strum keys.
+  if (game::kHasGh3PadLayout && keyboard_guitar) {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "auto_strum";
+    row.label = t_.auto_strum;
+    row.desc = t_.auto_strum_help;
+    row.affects = t_.auto_strum_affects;
+    row.values = {t_.on, t_.off};
+    row.index = o.gh3_keyboard ? 0 : 1;
+    row.default_index = defaults.gh3_keyboard ? 0 : 1;
+    row.apply = [this](int index) {
+      settings_.o.gh3_keyboard = index == 0;
+      Changed();
+    };
+    push(std::move(row));
+  }
+  // The singer's controller: its keys from one of kPadLayouts, or the player's own.
+  if (KeyboardSings(o)) {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "pad_layout";
+    row.label = t_.pad_layout;
+    row.desc = t_.help_tip_pad_layout;
+    for (const PadLayout& layout : kPadLayouts) {
+      const std::string_view id = layout.id;
+      row.values.push_back(id == "recommended" ? t_.pad_layout_recommended
+                           : id == "menus"     ? t_.pad_layout_menus
+                           : id == "pcsx2"     ? t_.pad_layout_pcsx2
+                           : id == "retro"     ? t_.pad_layout_retro
+                           : id == "xenia"     ? t_.pad_layout_xenia
+                                               : layout.id);
+    }
+    const int current = PadLayoutOf(o);
+    if (current < 0) row.values.push_back(t_.pad_layout_custom);
+    const int layouts = int(kPadLayouts.size());
+    row.index = current < 0 ? int(row.values.size()) - 1 : current;
+    row.default_index = 0;
+    row.apply = [this, layouts](int index) {
+      if (index < layouts && index != PadLayoutOf(settings_.o)) {
+        ApplyPadLayout(settings_.o, index);
+        Changed();
+      }
+    };
+    push(std::move(row));
+  }
+
+  // A row of keys: two alternatives each, `target` its keys (ListenKeys), `defaults_text` its default keys.
+  auto key_row = [&](const std::string& id, int target, const std::string& label, ImU32 dot, const std::string& desc,
+                     const std::string& default_keys) {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kBind;
+    row.keys = true;
+    row.id = id;
+    row.label = label;
+    row.dot = dot;
+    row.desc = desc;
+    std::vector<std::string> alternatives = Alternatives(ListenKeys(target));
+    for (int slot = 0; slot < 2; ++slot) {
+      const std::string token = slot < int(alternatives.size()) ? alternatives[size_t(slot)] : std::string();
+      ControlSlot chip;
+      if (!token.empty()) {
+        KeyLabel label_of = LabelOf(token, t_);
+        chip.text = label_of.text;
+        chip.icon = label_of.icon;
+      }
+      row.slots.push_back(chip);
+    }
+    std::string def;
+    for (const std::string& token : Alternatives(default_keys)) {
+      if (token.empty()) continue;
+      KeyLabel label_of = LabelOf(token, t_);
+      def += (def.empty() ? "" : " / ") + (label_of.text.empty() ? token : label_of.text);
+    }
+    row.default_text = def.empty() ? std::string(t_.unbound) : def;
+    if (listen_bind_ == target) {
+      row.listening = listen_slot_;
+      if (held_modifiers_) {
+        std::string text;
+        if (held_modifiers_ & kShift) text += std::string(t_.key_shift) + " + ";
+        if (held_modifiers_ & kCtrl) text += std::string(t_.key_ctrl) + " + ";
+        if (held_modifiers_ & kAlt) text += std::string(t_.key_alt) + " + ";
+        row.listen_text = text + "\xE2\x80\xA6";
+      }
+    }
+    row.listen = [this, target](int slot) { StartListening(target, slot); };
+    row.clear = [this, target](int slot) {
+      std::string& keys = ListenKeys(target);
+      std::vector<std::string> list = Alternatives(keys);
+      list.resize(std::max<size_t>(list.size(), 2));
+      list[size_t(slot)].clear();
+      keys = Join(list);
+      Changed();
+    };
+    push(std::move(row));
+  };
+  auto describe = [&](const std::string& name) {
+    char desc[256];
+    std::snprintf(desc, sizeof(desc), t_.bind_desc_key, name.c_str());
+    return std::string(desc);
+  };
+
+  // In a song (not the singer's): the song's keys in the game's groups, each by the control its function is on.
+  Options d = o;
+  ResetSongKeys(d);
+  if (!sings) {
+    start_section(t_.section_song);
+    const std::vector<game::GameControlGroup>& functions =
+        drums ? game::GameDrumControlsFor(language_, KeyboardFourLanes(o)) : KeyboardControls(language_);
+    auto song_index = [&](int bind) {
+      if (drums) {  // kDrumKeyNames: red yellow blue orange green kick star
+        switch (Bind(bind)) {
+          case Bind::kB: return 0;
+          case Bind::kY: return 1;
+          case Bind::kX: return 2;
+          case Bind::kRightShoulder: return 3;
+          case Bind::kA: return 4;
+          case Bind::kLeftShoulder: return 5;
+          case Bind::kBack: return 6;
+          default: return -1;
+        }
+      }
+      switch (Bind(bind)) {  // kSongKeyNames: green red yellow blue orange open star whammy strum_up strum_down tilt
+        case Bind::kA: return 0;
+        case Bind::kB: return 1;
+        case Bind::kY: return 2;
+        case Bind::kX: return 3;
+        case Bind::kLeftShoulder: return 4;
+        case Bind::kBack: return 6;
+        case Bind::kRStickRight: return 7;
+        case Bind::kDpadUp: return 8;
+        case Bind::kDpadDown: return 9;
+        default: return -1;
+      }
+    };
+    for (const game::GameControlGroup& function_group : functions) {
+      bool started = false;
+      for (const game::GameControl& control : function_group.controls) {
+        const int index = song_index(control.bind);
+        if (index < 0) continue;
+        if (!drums && (index == 8 || index == 9) && gh3) continue;  // no strum: a fret plays
+        if (!started) {
+          start_group(function_group.title);
+          started = true;
+        }
+        const int target = (drums ? kDrumKeyBase : kSongKeyBase) + index;
+        const std::string& default_keys = drums ? d.drum_keys[size_t(index)] : d.song_keys[size_t(index)];
+        key_row(std::string(drums ? "drum:" : "song:") + std::to_string(index), target, control.name,
+                *control.chip ? 0 : Hex(control.chip_color), describe(control.name), default_keys);
+        if (!drums && index == 4 && gh3 && game::kHasOpenNote) {
+          key_row("song:open", kSongKeyBase + 5, t_.song_actions[5], Hex(0x9B6BD6), describe(t_.song_actions[5]),
+                  d.song_keys[5]);
+        }
+        if (!drums && index == 7) {
+          key_row("song:tilt", kSongKeyBase + 10, t_.tilt_name, 0, t_.tilt_key_desc, d.song_keys[10]);
+        }
+      }
+    }
+  }
+
+  // In the menus (or the singer's whole controller): the Xbox 360 controls' keys in their groups.
+  if (!sings) start_section(t_.section_menus);
+  Options menus_defaults = o;
+  if (KeyboardDrums(menus_defaults)) {
+    ResetDrumKeys(menus_defaults, KeyboardFourLanes(menus_defaults));
+  } else if (KeyboardSings(menus_defaults)) {
+    ApplyPadLayout(menus_defaults, 0);
+  } else {
+    ResetKeyboard(menus_defaults);
+  }
+  const std::array<std::string, int(Bind::kCount)>& default_binds =
+      KeyboardDrums(menus_defaults) ? menus_defaults.drum_binds
+      : KeyboardSings(menus_defaults) ? menus_defaults.pad_binds
+                                      : menus_defaults.binds;
+  auto range = [&](const char* title, Bind first, Bind last, const char* note) {
+    start_group(title, note ? note : "");
+    for (int b = int(first); b <= int(last); ++b) {
+      key_row("key:" + std::to_string(b), b, t_.binds[b], SwatchOf(Bind(b)), describe(t_.binds[b]),
+              default_binds[size_t(b)]);
+    }
+  };
+  range(t_.group_buttons, Bind::kA, Bind::kRightTrigger, sings ? nullptr : t_.nav_note);
+  range(t_.group_dpad, Bind::kDpadUp, Bind::kBack, nullptr);
+  range(t_.group_movement, Bind::kLStickUp, Bind::kLStickPress, nullptr);
+  range(t_.group_camera, Bind::kRStickUp, Bind::kRStickPress, nullptr);
+
+  // The mouse: its camera, and how fast it turns.
+  start_group(t_.group_mouse);
+  switch_row("mouse", t_.mouse_camera, t_.mouse_camera, &o.mnk_mouse, defaults.mnk_mouse);
+  {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "sensitivity";
+    row.label = t_.mouse_sensitivity;
+    row.desc = t_.mouse_sensitivity;
+    row.wrap = false;
+    row.locked = !o.mnk_mouse;
+    for (int v = 1; v <= 50; ++v) {
+      char value[16];
+      std::snprintf(value, sizeof(value), "%.1f\xC3\x97", v / 10.0);
+      row.values.push_back(value);
+    }
+    row.index = std::clamp(int(std::lround(o.mnk_sensitivity * 10.0f)) - 1, 0, 49);
+    row.default_index = std::clamp(int(std::lround(defaults.mnk_sensitivity * 10.0f)) - 1, 0, 49);
+    row.apply = [this](int index) {
+      settings_.o.mnk_sensitivity = float(index + 1) / 10.0f;
+      Changed();
+    };
+    push(std::move(row));
+  }
 }
 
 }  // namespace launcher

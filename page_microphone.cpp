@@ -584,4 +584,111 @@ float App::MicRows(ImVec2 origin, float width) {
   return y - origin.y;
 }
 
+void App::MicControlRows(std::vector<ControlRow>& rows) {
+  Options& o = settings_.o;
+  if (!EnsureAudio()) return;
+  UpdateMicMeter();
+  std::vector<Recorder> recorders = Recorders();
+  // The device: none, the system's default, each device the system has. A device chosen before and not connected now
+  // stays chosen, marked.
+  std::string& device = o.microphones[0];
+  std::vector<std::string> values = {"", kSystemMicrophone};
+  for (const Recorder& recorder : recorders) values.push_back(recorder.name);
+  auto current = std::find(values.begin(), values.end(), device);
+  const bool missing = current == values.end();
+  {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "mic_device";
+    row.label = t_.microphone_device;
+    row.desc = t_.help_mic_text;
+    for (const std::string& value : values) {
+      row.values.push_back(value.empty() ? std::string(t_.microphone_none)
+                           : value == kSystemMicrophone ? std::string(t_.microphone_system)
+                                                        : value);
+    }
+    if (missing) {
+      char text[512];
+      std::snprintf(text, sizeof(text), t_.microphone_missing, device.c_str());
+      values.push_back(device);
+      row.values.push_back(text);
+    }
+    row.index = missing ? int(values.size()) - 1 : int(current - values.begin());
+    row.default_index = 0;
+    row.apply = [this, values](int index) {
+      settings_.o.microphones[0] = values[size_t(index)];
+      settings_.o.microphone_channels[0] = 0;
+      Changed();
+    };
+    rows.push_back(std::move(row));
+  }
+  int channels = 0;  // the chosen device's, 0 when there is none
+  if (!device.empty() && !missing) {
+    channels = device == kSystemMicrophone ? ChannelsOf(SDL_AUDIO_DEVICE_DEFAULT_RECORDING)
+                                           : recorders[size_t(current - values.begin()) - 2].channels;
+  }
+  // The channel: all of them mixed, or one (an interface's input); a mono device has only its own.
+  {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "mic_channel";
+    row.label = t_.microphone_channel;
+    row.desc = t_.help_mic_tip_channel;
+    if (channels <= 1) {
+      row.values = {channels == 1 ? std::string(t_.microphone_mono) : std::string("\xE2\x80\x94")};
+      row.locked = true;
+    } else {
+      row.values.push_back(t_.microphone_all_channels);
+      for (int c = 1; c <= channels; ++c) {
+        char text[64];
+        std::snprintf(text, sizeof(text), t_.microphone_channel_n, c);
+        row.values.push_back(text);
+      }
+      const int channel = o.microphone_channels[0];
+      row.index = channel > channels ? 0 : channel;
+      row.default_index = 0;
+      row.apply = [this](int index) {
+        settings_.o.microphone_channels[0] = index;
+        Changed();
+      };
+    }
+    rows.push_back(std::move(row));
+  }
+  // The gain: steps of 6 dB.
+  {
+    static constexpr int kGains[] = {-24, -18, -12, -6, 0, 6};
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "mic_gain";
+    row.label = t_.microphone_gain;
+    row.desc = t_.help_mic_tip_level;
+    row.wrap = false;
+    row.locked = device.empty();
+    for (int gain : kGains) {
+      char text[32];
+      std::snprintf(text, sizeof(text), gain > 0 ? "+%d dB" : gain < 0 ? "\xE2\x88\x92%d dB" : "%d dB", std::abs(gain));
+      row.values.push_back(text);
+    }
+    const int* at = std::find(std::begin(kGains), std::end(kGains), o.microphone_gains[0]);
+    row.index = at == std::end(kGains) ? 4 : int(at - std::begin(kGains));
+    const int* def = std::find(std::begin(kGains), std::end(kGains), game::kMicrophoneGainDefault);
+    row.default_index = def == std::end(kGains) ? -1 : int(def - std::begin(kGains));
+    row.apply = [this](int index) {
+      settings_.o.microphone_gains[0] = kGains[index];
+      Changed();
+    };
+    rows.push_back(std::move(row));
+  }
+  // The level: what the game hears.
+  {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kLevel;
+    row.id = "mic_level";
+    row.label = t_.microphone_level;
+    row.desc = t_.help_mic_tip_level;
+    row.db = mic_meter_.peak > 0.0f ? 20.0f * std::log10(mic_meter_.peak) : -100.0f;
+    rows.push_back(std::move(row));
+  }
+}
+
 }  // namespace launcher

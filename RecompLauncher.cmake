@@ -106,6 +106,7 @@ function(recomp_launcher_add target)
       "${dir}/page_settings.cpp"
       "${dir}/page_settings_board.cpp"
       "${dir}/page_controls.cpp"
+      "${dir}/page_controls_board.cpp"
       "${dir}/controllers.cpp"
       "${dir}/page_keyboard.cpp"
       "${dir}/page_microphone.cpp"

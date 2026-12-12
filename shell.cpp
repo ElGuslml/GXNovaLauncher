@@ -521,7 +521,9 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kGame:
     case Page::kOnline:
       // GXNova's Settings: up and down, left and right change, X resets the row, B back to Home.
-      return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kArrows, t_.hint_edit}, {HintKey::kX, t_.hint_reset},
+      // A row's value being changed (A started it): left and right, A or B to end.
+      if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
+      return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_edit}, {HintKey::kX, t_.hint_reset},
               {HintKey::kB, t_.hint_back}};
     case Page::kUpdates:
       return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_choose}, {HintKey::kY, t_.release_notes_title},
@@ -557,6 +559,31 @@ std::vector<App::Hint> App::PageHints() const {
       return {{HintKey::kA, edit_id_.empty() ? t_.create_profile : t_.save}, {HintKey::kArrows, t_.hint_choose},
               {HintKey::kB, t_.cancel}};
     case Page::kControls:
+      if (!old_pages_) {
+        // GXNova's (page_controls_board.cpp's controls_hints_): the devices, a row with buttons, one with values, a
+        // sensor, a fixed one, waiting for a button, calibrating.
+        switch (controls_hints_) {
+          case 1:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_assign}, {HintKey::kX, t_.hint_clear},
+                    {HintKey::kY, t_.tips}, {HintKey::kB, t_.hint_back_list}};
+          case 2:
+            if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_edit}, {HintKey::kY, t_.tips},
+                    {HintKey::kB, t_.hint_back_list}};
+          case 3:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_calibrate}, {HintKey::kY, t_.tips},
+                    {HintKey::kB, t_.hint_back_list}};
+          case 4:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kY, t_.tips}, {HintKey::kB, t_.hint_back_list}};
+          case 5:
+            return {};  // B and Escape can be what is assigned: waiting cancels (the countdown)
+          case 6:
+            return {{HintKey::kB, t_.cancel}};
+          default:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_choose}, {HintKey::kY, t_.tips},
+                    {HintKey::kB, t_.hint_back}};
+        }
+      }
       if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
       if (game::kHasMicrophones && microphone_selected_) {
         return {{HintKey::kA, t_.hint_change}, {HintKey::kX, t_.hint_clear}, {HintKey::kY, t_.tips},

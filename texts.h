@@ -989,6 +989,64 @@ struct Texts {
   const char* whats_new_kicker;  // %s: the version
   const char* whats_new_title;
   const char* full_notes;
+  // GXNova's Controls (page_controls_board.cpp).
+  const char* controls_kicker;
+  const char* devices_title;
+  const char* saved_at_once;
+  const char* reset_buttons;
+  const char* plays_guitar;
+  const char* device_connected;
+  const char* calibrating_whammy;
+  const char* calibrating_tilt;
+  const char* instrument_desc;
+  const char* instrument_affects;
+  const char* group_sensors;
+  const char* sensors_note;
+  const char* whammy_desc;
+  const char* tilt_desc;
+  const char* step_saved;
+  const char* step_time;  // %s: whammy_failed
+  const char* live_position;
+  const char* axis_of;  // %s: RX, LT...
+  const char* auto_strum;
+  const char* auto_strum_help;
+  const char* auto_strum_affects;
+  const char* section_song;
+  const char* section_menus;
+  const char* tilt_key_desc;
+  const char* whammy_song_desc;
+  const char* tilt_song_desc;
+  const char* axis_slot;
+  const char* tilt_sensor;
+  const char* whammy_min;
+  const char* whammy_max;
+  const char* tilt_min;
+  const char* tilt_max;
+  const char* swap_nav;
+  const char* swap_song;
+  const char* bind_desc_nav;  // %s: a controller's button
+  const char* bind_desc_button;  // %s: a game function
+  const char* bind_desc_key;  // %s: a game function
+  const char* dpad_fixed_desc;
+  const char* song_note;
+  const char* nav_note;
+  const char* group_fixed;
+  const char* fixed_note;
+  const char* fixed_chip;
+  const char* fixed_panel;  // followed by its button's name
+  const char* help_tip_assign;
+  const char* slots_two;
+  const char* slot_one;
+  const char* keys_two;
+  const char* key_one;
+  const char* slot_primary;
+  const char* slot_secondary;
+  const char* default_is;  // %s: the default buttons
+  const char* hint_assign;
+  const char* hint_back_list;
+  const char* hint_calibrate;
+  const char* calibrating;
+  const char* hint_automatic;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

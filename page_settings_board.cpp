@@ -329,24 +329,33 @@ void App::SettingsBoard(const ImRect& window) {
       RequestFocus(id, false);
     }
     const bool on = selected == i;
+    // A row's value is changed after A (Gustavo, 2026-12-11): A starts it, then left and right (the D-pad or a stick)
+    // step it and up and down stay, until A or B (App::Frame). Without it left and right do nothing.
+    const bool editing = changeable(row) && RowEditing(id);
     if (state.pressed) {
       selected = i;
       if (row.activate) {
         row.activate();
-      } else if (PressedByNav()) {
-        step(i, 1);
+      } else if (PressedByNav() && changeable(row)) {
+        SetRowEditing(editing ? 0 : id);
       }
     }
-    // Left and right step the chosen row's value (they leave the rows for nothing else).
-    if (g.NavId == id && g.NavMoveSubmitted && (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right)) {
-      step(i, g.NavMoveDir == ImGuiDir_Left ? -1 : 1);
-      ImGui::NavMoveRequestCancel();
+    if (g.NavId == id && g.NavMoveSubmitted) {
+      if (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right) {
+        if (editing) step(i, g.NavMoveDir == ImGuiDir_Left ? -1 : 1);
+        ImGui::NavMoveRequestCancel();
+      } else if (editing) {
+        ImGui::NavMoveRequestCancel();
+      }
     }
 
-    if (on) {
+    if (on && editing) {
       DrawShadow(r, 14.0f, 10.0f, 30.0f, Fade(col::kAccent, 0.15f));
       FillRect(r, Fade(col::kAccent, 0.14f), 14.0f);
       StrokeRect(r, col::kAccent, 14.0f, 2.0f);
+    } else if (on) {
+      FillRect(r, Hex(0xFFFFFF, 14), 14.0f);
+      StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
     } else if (state.hovered) {
       FillRect(r, Hex(0xFFFFFF, 8), 14.0f);
     }
@@ -383,7 +392,9 @@ void App::SettingsBoard(const ImRect& window) {
     } else {
       const Type& value_type = on ? kValueOn : kValueIdle;
       const float gap = Px(on ? 14.0f : 12.0f);
-      const bool arrows = on && changeable(row);
+      // The arrows: the accent's while the row is changed, faint for the mouse's clicks otherwise.
+      const bool arrows = on && changeable(row) && (editing || !g.NavCursorVisible);
+      const ImU32 arrow_color = editing ? col::kAccent : Hex(0xFFFFFF, 150);
       constexpr Type kArrow{Font::kUiBold, 22};
       if (arrows) {
         // "‹ value ›": each arrow a step, by its own click.
@@ -392,7 +403,7 @@ void App::SettingsBoard(const ImRect& window) {
         ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
         if (Item("##next", next).pressed) step(i, 1);
         ImGui::PopItemFlag();
-        LabelMid(kArrow, x - aw, cy - Px(1.0f), col::kAccent, "\xE2\x80\xBA");
+        LabelMid(kArrow, x - aw, cy - Px(1.0f), arrow_color, "\xE2\x80\xBA");
         x -= aw + gap;
       }
       std::string value = Ellipsize(value_type, row.Value(), r.GetWidth() * 0.42f);
@@ -410,7 +421,7 @@ void App::SettingsBoard(const ImRect& window) {
         ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
         if (Item("##prev", prev).pressed) step(i, -1);
         ImGui::PopItemFlag();
-        LabelMid(kArrow, x, cy - Px(1.0f), col::kAccent, "\xE2\x80\xB9");
+        LabelMid(kArrow, x, cy - Px(1.0f), arrow_color, "\xE2\x80\xB9");
       }
       if (modified(size_t(i))) {
         x -= gap + Px(8.0f);

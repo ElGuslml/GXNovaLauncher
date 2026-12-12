@@ -189,10 +189,8 @@ void App::TopBar(const ImRect& window) {
     const float w = Px(18.0f + 10.0f + 10.0f) + MeasureText(kText, name).x + Px(18.0f);
     ImRect r(ImVec2(x - w, cy - Px(24.0f)), ImVec2(x, cy + Px(24.0f)));
     ItemState state;
-    if (old_pages_) {
-      state = Item("##device", r);
-      if (state.pressed) Navigate(Page::kControls, PressedByNav());
-    }
+    state = Item("##device", r);
+    if (state.pressed) Navigate(Page::kControls, PressedByNav());
     FillRect(r, col::kGlass, kPill);
     StrokeRect(r, Hex(0xFFFFFF, state.hovered ? 64 : 20), kPill);
     draw->AddCircleFilled(ImVec2(r.Min.x + Px(23.0f), cy), Px(5.0f), device.connected ? ink::kGreen : ink::kFaint, 24);
