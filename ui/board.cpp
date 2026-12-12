@@ -428,12 +428,18 @@ float PanelFact(const ImRect& area, float y, std::string_view name, std::string_
   const Type& type = path ? kPath : kValue;
   if (path) {
     // The path's end: "…\DLC\Packs\pack02".
-    while (shown.size() > 1 && MeasureText(type, shown).x > room) {
+    // The ellipsis is put in front of what is left, so each turn first sets it aside and then drops one
+    // character of the path itself (dropping the ellipsis and putting it back never ended).
+    constexpr char kEllipsis[] = "\xE2\x80\xA6";
+    std::string rest(value);
+    bool cut_any = false;
+    while (!rest.empty() && MeasureText(type, cut_any ? kEllipsis + rest : rest).x > room) {
       size_t cut = 1;
-      while (cut < shown.size() && (uint8_t(shown[cut]) & 0xC0) == 0x80) ++cut;
-      shown = shown.substr(cut);
-      if (shown.rfind("\xE2\x80\xA6", 0) != 0) shown = "\xE2\x80\xA6" + shown;
+      while (cut < rest.size() && (uint8_t(rest[cut]) & 0xC0) == 0x80) ++cut;
+      rest.erase(0, cut);
+      cut_any = true;
     }
+    shown = cut_any ? kEllipsis + rest : rest;
   } else {
     shown = Ellipsize(type, shown, room);
   }
