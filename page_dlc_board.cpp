@@ -107,13 +107,17 @@ void App::DlcSections(const ImRect& window) {
     DrawKey(PadButton::kRT, x, cy, KeyStyle::kHint);
   }
   float y = top + Px(46.0f);
-  ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+  side_ids_.clear();
+  side_active_id_ = 0;
+  // The sections are reachable with the D-pad too (left from the content, A to open one); LT / RT still step through them.
   for (const Section& section : sections) {
     const ImRect r(ImVec2(window.Min.x + Px(kSideLeft), y), ImVec2(window.Min.x + Px(kSideLeft + kSideWidth), y + Px(60.0f)));
     ImGui::PushID(int(section.page));
     const ItemState state = Item("##dlc_section", r);
     ImGui::PopID();
     const bool on = page_ == section.page;
+    side_ids_.push_back(ImGui::GetItemID());
+    if (on) side_active_id_ = ImGui::GetItemID();
     if (on) {
       FillRect(r, Fade(col::kAccent, 0.16f), 14.0f);
     } else if (state.hovered) {
@@ -123,10 +127,10 @@ void App::DlcSections(const ImRect& window) {
              on ? col::kAccent : state.hovered ? col::kText : ink::kWarmQuiet, 1.8f);
     LabelMid(on ? Type{Font::kUiBold, 19} : Type{Font::kUiSemiBold, 19}, r.Min.x + Px(56.0f), r.GetCenter().y,
              on ? col::kText : state.hovered ? col::kText : ink::kWarmQuiet, section.label);
-    if (state.pressed && !on) Navigate(section.page, false);
+    if (state.focused) FocusRow(r, 14.0f);
+    if (state.pressed && !on) Navigate(section.page, GImGui->NavCursorVisible);
     y += Px(66.0f);
   }
-  ImGui::PopItemFlag();
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || confirm_.open || info_.open ||
                      text_sheet_.open || game_running_;
   if (!popup && !AnyRowEditing()) {
@@ -144,12 +148,18 @@ void App::DlcBoard(const ImRect& window) {
     if (!module_->DrawBoard(page_, window)) Navigate(Page::kDlcImport, false);
     return;
   }
+  // The Custom section's Characters page draws its own column too.
+  if (page_ == Page::kDlcCustomCharacters) {
+    if (!module_->DrawBoard(page_, window)) Navigate(Page::kDlcCustom, false);
+    return;
+  }
   DlcSections(window);
   if (page_ == Page::kDlc) {
     OfficialDlcBoard(window);
   } else if (!module_->DrawBoard(page_, window)) {
     Navigate(Page::kDlc, false);
   }
+  SideColumnNav();
 }
 
 void App::OfficialDlcBoard(const ImRect& window) {

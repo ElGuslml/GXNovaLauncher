@@ -31,6 +31,7 @@
 #include "ui/backdrop.h"
 #include "ui/board.h"
 #include "venue_import.h"
+#include "board_widgets.h"
 
 namespace launcher {
 
@@ -48,8 +49,6 @@ constexpr float kPanelWidth = 550.0f;
 constexpr float kMargin = 72.0f;
 constexpr float kPanelGap = 40.0f;
 
-constexpr ImU32 kPanelText = Hex(0xD8CEC8);
-constexpr ImU32 kRowText = Hex(0xE9E1DC);
 constexpr ImU32 kChildMark = Hex(0x7F736D);
 
 enum Part { kSongs, kCharacters, kInstruments, kVenues, kHighways, kParts };
@@ -136,79 +135,9 @@ struct Chooser {
   }
 };
 
-// A row's look: chosen with the controller a white border (the accent while its value changes), chosen or under the
-// mouse a light fill.
-void RowLook(const ImRect& r, bool chosen, bool hovered, bool editing = false) {
-  const ImGuiContext& g = *GImGui;
-  if (chosen && editing) {
-    DrawShadow(r, 14.0f, 8.0f, 24.0f, Fade(col::kAccent, 0.15f));
-    FillRect(r, Fade(col::kAccent, 0.14f), 14.0f);
-    StrokeRect(r, col::kAccent, 14.0f, 2.0f);
-  } else if (chosen && g.NavCursorVisible) {
-    FillRect(r, Hex(0xFFFFFF, 14), 14.0f);
-    StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
-  } else if (chosen || hovered) {
-    FillRect(r, Hex(0xFFFFFF, chosen ? 12 : 8), 14.0f);
-  }
-}
-
 // A group's small capitals, its note after it, and at the right a count and a switch (or none).
 constexpr Type kGroupType{Font::kMonoBold, 13, 0.16f};
 constexpr Type kGroupNote{Font::kMonoMedium, 13, 0.06f};
-
-// The panel's heading: its kicker, its title and its paragraph; where it ends.
-struct PanelWriter {
-  ImRect inner;
-  float y;
-  void Kicker(const std::string& text) {
-    constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
-    DrawLabel(kKicker, ImVec2(inner.Min.x, y), col::kAccent, Ellipsize(kKicker, Upper(text), inner.GetWidth()));
-    y += LineHeight(kKicker) + Px(12.0f);
-  }
-  void Title(const std::string& text, float size = 32.0f) {
-    const Type type{Font::kTitle, size, -0.01f};
-    y += DrawParagraph(type, ImVec2(inner.Min.x, y), inner.GetWidth(), 1.15f, col::kText, text);
-    y += Px(12.0f);
-  }
-  void Text(const std::string& text, ImU32 color = kPanelText, float size = 20.0f) {
-    if (text.empty()) return;
-    const Type type{Font::kUiRegular, size};
-    y += DrawParagraph(type, ImVec2(inner.Min.x, y), inner.GetWidth(), 1.45f, color, text);
-    y += Px(18.0f);
-  }
-  void SmallCaps(const std::string& text) {
-    constexpr Type kSmall{Font::kMono, 12, 0.16f};
-    DrawLabel(kSmall, ImVec2(inner.Min.x, y), ink::kWarmNote, Upper(text));
-    y += LineHeight(kSmall) + Px(10.0f);
-  }
-  void Fact(const std::string& name, const std::string& value) { y += PanelFact(inner, y, name, value); }
-  // A note in the accent's tint (what it changes), or a quiet one; left out where it would reach `limit`.
-  void Note(const std::string& text, bool accent, float limit) {
-    if (text.empty()) return;
-    const ImU32 icon = accent ? col::kAccent : ink::kWarmNote;
-    const ImU32 fill = accent ? Fade(col::kAccent, 0.1f) : Hex(0xFFFFFF, 12);
-    const float h = PanelNote(inner, y, Icon::kInfo, icon, fill, kRowText, text, false);
-    if (y + h > limit) return;
-    PanelNote(inner, y, Icon::kInfo, icon, fill, kRowText, text);
-    y += h + Px(12.0f);
-  }
-};
-
-// The panel's foot: a hairline and its keys with their words ("A Change  X All"); the top of it.
-float PanelKeys(const ImRect& inner, std::initializer_list<std::pair<PadButton, const char*>> keys) {
-  constexpr Type kKey{Font::kUiSemiBold, 18};
-  const float cy = inner.Max.y - Px(18.0f);
-  const float top = cy - Px(22.0f) - Px(18.0f);
-  FillRect(ImRect(ImVec2(inner.Min.x, top), ImVec2(inner.Max.x, top + Snap(Px(1.0f)))), Hex(0xFFFFFF, 20));
-  float x = inner.Min.x;
-  for (const auto& [key, label] : keys) {
-    DrawKey(key, x, cy, KeyStyle::kHint, 30.0f);
-    x += KeyWidth(key, KeyStyle::kHint, 30.0f) + Px(10.0f);
-    LabelMid(kKey, x, cy, col::kText, label);
-    x += MeasureText(kKey, label).x + Px(26.0f);
-  }
-  return top;
-}
 
 // A music note, a person, a guitar, a hall and a highway (the design's icons).
 void DrawPartIcon(int part, ImVec2 pos, float size, ImU32 color) {
@@ -318,6 +247,9 @@ bool GuitarHero::DrawBoard(Page page, const ImRect& window) {
       return true;
     case Page::kDlcCustom:
       CustomBoard(window);
+      return true;
+    case Page::kDlcCustomCharacters:
+      CustomCharactersBoard(window);
       return true;
     default:
       return false;
@@ -672,6 +604,7 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
                                     : inner.Max.y + Px(8.0f);
     const float buttons_y = keys_top - Px(20.0f) - Px(46.0f);
     float bx = inner.Min.x;
+    std::vector<ImGuiID> pill_ids;
     auto pill = [&](const char* id, const char* label, PillLook look, Icon icon, bool enabled) {
       PillSpec spec = SoftPill(PadButton::kA);
       spec.look = look;
@@ -681,7 +614,10 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
       spec.font = 17.0f;
       spec.pad = 20.0f;
       const ItemState state = PillButton(id, ImVec2(bx, buttons_y), spec, label, enabled);
-      if (enabled) panel_ids.push_back(ImGui::GetItemID());
+      if (enabled) {
+        panel_ids.push_back(ImGui::GetItemID());
+        pill_ids.push_back(ImGui::GetItemID());
+      }
       bx += PillWidth(spec, label) + Px(12.0f);
       return state.pressed;
     };
@@ -704,6 +640,15 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
     if (!panel_ids.empty() && choose.chosen_id && g.NavId == choose.chosen_id && g.NavMoveSubmitted &&
         g.NavMoveDir == ImGuiDir_Right) {
       RequestFocus(panel_ids.front());
+      ImGui::NavMoveRequestCancel();
+    }
+    // Left from the panel's ticks and its first button back to the card (the buttons beside each other step by
+    // themselves).
+    if (choose.chosen_id && g.NavMoveSubmitted && g.NavMoveDir == ImGuiDir_Left &&
+        std::find(panel_ids.begin(), panel_ids.end(), g.NavId) != panel_ids.end() &&
+        (pill_ids.empty() || g.NavId == pill_ids.front() ||
+         std::find(pill_ids.begin(), pill_ids.end(), g.NavId) == pill_ids.end())) {
+      RequestFocus(choose.chosen_id);
       ImGui::NavMoveRequestCancel();
     }
     if (std::find(panel_ids.begin(), panel_ids.end(), g.NavId) != panel_ids.end()) {
@@ -861,14 +806,20 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     float y = card.Max.y + Px(30.0f);
     LabelMid(kLabel, x + Px(8.0f), y + Px(8.0f), ink::kWarmNote, Upper(gt().gx_what_it_brings_short));
     y += Px(28.0f);
-    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    // The parts are reachable with the D-pad (left from the rows, A shows one); LT / RT step through them.
+    app_.side_ids_.clear();
+    app_.side_active_id_ = 0;
     for (const PartRow& p : parts) {
       const ImRect r(ImVec2(x, y), ImVec2(x + w, y + Px(60.0f)));
       const bool can = usable(p);
       ImGui::PushID(p.part);
       const ItemState state = Item("##part", r, can);
+      const ImGuiID part_id = ImGui::GetItemID();
       ImGui::PopID();
+      if (can) app_.side_ids_.push_back(part_id);
       const bool on = import_part_ == p.part;
+      if (on && can) app_.side_active_id_ = part_id;
+      if (state.focused) FocusRow(r, 14.0f);
       if (on) {
         FillRect(r, Fade(col::kAccent, 0.16f), 14.0f);
       } else if (state.hovered) {
@@ -883,10 +834,11 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
                                                                          : Fmt(gt().gx_count_of, p.on, p.total);
       const Type ct = can ? Type{Font::kUiSemiBold, 15} : Type{Font::kUiRegular, 14};
       LabelMid(ct, r.Max.x - Px(18.0f) - MeasureText(ct, count).x, r.GetCenter().y, can ? col::kText : ink::kWarmOff, count);
-      if (state.pressed && can && !on) import_part_ = p.part;
+      if (state.pressed && can && !on) {
+        import_part_ = p.part;
+      }
       y += Px(66.0f);
     }
-    ImGui::PopItemFlag();
     constexpr Type kFoot{Font::kUiRegular, 15};
     DrawParagraph(kFoot, ImVec2(x + Px(8.0f), bottom - Px(24.0f)), w, 1.4f, ink::kWarmNote, gt().gx_changes_on_start);
     // LT and RT: the part before or after.
@@ -970,14 +922,15 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     int step = 0;
     if (g.NavId == id && g.NavMoveSubmitted) {
       if (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right) {
+        // Left, not changing the row: the side column's (SideColumnNav).
         if (editing) step = g.NavMoveDir == ImGuiDir_Left ? -1 : 1;
-        ImGui::NavMoveRequestCancel();
+        if (editing || g.NavMoveDir == ImGuiDir_Right) ImGui::NavMoveRequestCancel();
       } else if (editing) {
         ImGui::NavMoveRequestCancel();
       }
     }
     if (state.focused) import_board_hints_ = 3;
-    RowLook(r, on, state.hovered, editing);
+    RowLook(r, on, state.hovered, editing, state.focused);
     const float cy = r.GetCenter().y;
     constexpr Type kValue{Font::kUiBold, 19};
     constexpr Type kArrow{Font::kUiBold, 22};
@@ -1031,7 +984,7 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     if (enabled) nav.push_back({id, id});
     choose(key, state, id);
     const bool on = chosen == key;
-    RowLook(r, on, state.hovered);
+    RowLook(r, on, state.hovered, false, state.focused);
     DrawToggle(ImVec2(r.Max.x - Px(20.0f) - Px(52.0f), r.GetCenter().y - Px(15.0f)), value, enabled, false, state.hovered);
     if (state.focused) import_board_hints_ = 2;
     return std::pair<bool, bool>{on, state.pressed && enabled};
@@ -1206,7 +1159,7 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
       nav.push_back({id, id});
       choose(fold_key, state, id);
       const bool on = chosen == fold_key;
-      RowLook(r, on, state.hovered);
+      RowLook(r, on, state.hovered, false, state.focused);
       if (state.focused) import_board_hints_ = 5;
       if (state.pressed) row_group_open_[fold_key] = !open;
       bool all = on_count == int(looks.size());
@@ -1382,12 +1335,14 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
       const std::string key = "venue:" + v.id;
       choose(key, state, id);
       const bool on = chosen == key;
-      RowLook(r, on, state.hovered);
+      RowLook(r, on, state.hovered, false, state.focused);
       if (state.focused) import_board_hints_ = 6;
       // Left and right: the encore's switch or the venue's.
       if (g.NavId == id && g.NavMoveSubmitted && (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right)) {
+        // Left from the encore's switch (or a venue without one) leaves for the side column (SideColumnNav).
+        const bool leave = g.NavMoveDir == ImGuiDir_Left && (!v.encore || import_venue_column_ == 1);
         if (v.encore) import_venue_column_ = g.NavMoveDir == ImGuiDir_Left ? 1 : 0;
-        ImGui::NavMoveRequestCancel();
+        if (!leave) ImGui::NavMoveRequestCancel();
       }
       const int column = v.encore ? import_venue_column_ : 0;
       const ImVec2 active_pos(r.Max.x - Px(20.0f) - Px(52.0f), r.GetCenter().y - Px(15.0f));
@@ -1536,6 +1491,7 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     page_focus_ = nav.front()[0];
   }
   back_focus_ = 0;  // B: back to Import
+  app_.SideColumnNav();
 
   // --- The panel: the chosen row ---
   ui::DrawPanel(panel, 24.0f);
@@ -1806,8 +1762,22 @@ void GuitarHero::CustomBoard(const ImRect& window) {
   const float w = (right - left - gap) * 0.5f;
   for (int i = 0; i < 2; ++i) {
     const ImRect card(ImVec2(left + float(i) * (w + gap), y), ImVec2(left + float(i) * (w + gap) + w, y + Px(220.0f)));
-    FillRect(card, Hex(0xFFFFFF, 8), 20.0f);
-    DashedRect(card, Hex(0xFFFFFF, 50), 20.0f, 6.0f, 4.0f);
+    // Characters is a page now (GHWT:DE's mods, the preview and the lists); Songs waits.
+    if (i == 0) {
+      const ItemState state = Item("##custom_characters", card);
+      const ImGuiID id = ImGui::GetItemID();
+      page_focus_ = id;
+      FillRect(card, Hex(0xFFFFFF, state.hovered || state.focused ? 13 : 8), 20.0f);
+      if (state.focused) {
+        StrokeRect(card, Hex(0xFFFFFF, 220), 20.0f, 2.0f);
+      } else {
+        StrokeRect(card, Hex(0xFFFFFF, state.hovered ? 60 : 30), 20.0f);
+      }
+      if (state.pressed) Navigate(Page::kDlcCustomCharacters, PressedByNav());
+    } else {
+      FillRect(card, Hex(0xFFFFFF, 8), 20.0f);
+      DashedRect(card, Hex(0xFFFFFF, 50), 20.0f, 6.0f, 4.0f);
+    }
     DrawPartIcon(i == 0 ? kCharacters : kSongs, ImVec2(card.Min.x + Px(30.0f), card.Min.y + Px(30.0f)), 32.0f, ink::kWarm);
     constexpr Type kName{Font::kUiBold, 24};
     constexpr Type kText{Font::kUiRegular, 18};
@@ -1818,7 +1788,11 @@ void GuitarHero::CustomBoard(const ImRect& window) {
     constexpr Type kChip{Font::kMonoBold, 12, 0.1f};
     const std::string soon = Upper(t_.gx_soon);
     const float cw = MeasureText(kChip, soon).x + Px(16.0f);
-    OutlineChip(kChip, card.Max.x - Px(24.0f) - cw, card.Min.y + Px(40.0f), soon, 0, Hex(0x1A1206), Hex(0xF5CF5B));
+    if (i == 1) {
+      OutlineChip(kChip, card.Max.x - Px(24.0f) - cw, card.Min.y + Px(40.0f), soon, 0, Hex(0x1A1206), Hex(0xF5CF5B));
+    } else {
+      DrawIcon(Icon::kChevronRight, ImVec2(card.Max.x - Px(24.0f) - Px(24.0f), card.Min.y + Px(36.0f)), 24.0f, ink::kWarm, 2.0f);
+    }
   }
   (void)bottom;
 }

@@ -239,6 +239,7 @@ class App {
   // stays. ImGui's own choice would take the nearest control, which can be the next column's (a list in a child
   // window). True when the focus was in the column and a move was taken.
   bool ColumnNav(std::span<const std::array<ImGuiID, 2>> rows);
+  void SideColumnNav();
   void Donate();
 
   // Pages, each in its own file (page_*.cpp). `rect` is the area right of the sidebar.
@@ -634,6 +635,10 @@ class App {
   // Launcher 3.18: what the focus is on in the list, for the footer's hints: 0 another control, 1 a group (all of it
   // on: dlc_focus_all_on_), 2 a package of the folder, 3 an extracted one.
   int dlc_focus_kind_ = 0;
+  // A page's side column (the sections, a game's parts, the views), drawn each frame by the page that has one: left
+  // from its content goes to the active entry, right from an entry back to the page's last row (SideColumnNav).
+  std::vector<ImGuiID> side_ids_;
+  ImGuiID side_active_id_ = 0;
   bool dlc_focus_all_on_ = false;
   ImGuiID dlc_list_entry_ = 0;  // where right from the folder's column enters the list: its row in focus last, or its first
   std::future<std::vector<InstalledDlc>> dlc_listing_;

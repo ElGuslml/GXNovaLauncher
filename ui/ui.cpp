@@ -733,6 +733,14 @@ bool TextField(const char* id, const ImRect& rect, std::string* value, size_t ma
   std::string hint_text(hint);
   bool changed = ImGui::InputTextWithHint(id, hint_text.c_str(), buffer, sizeof(buffer),
                                           ImGuiInputTextFlags_CallbackEdit, LimitField, &limit);
+  // A focus asked for this field (RequestFocus, from a column's up and down): given as Item() does; the field is an
+  // item of Dear ImGui's own, which that does not see.
+  if (g_focus_request == item && (GImGui->ActiveId == 0 || GImGui->ActiveId == item)) {
+    g_focus_request = 0;
+    ImGui::SetFocusID(item, ImGui::GetCurrentWindow());
+    if (g_focus_request_show) ImGui::SetNavCursorVisible(true);
+    ImGui::ScrollToBringRectIntoView(ImGui::GetCurrentWindow(), rect);
+  }
   bool focused = ImGui::IsItemFocused() && GImGui->NavCursorVisible;
   ImGui::PopStyleColor(7);
   ImGui::PopStyleVar();

@@ -71,6 +71,7 @@ Page App::TabOf(Page page) {
     case Page::kDlcImport:
     case Page::kDlcImportGame:
     case Page::kDlcCustom:
+    case Page::kDlcCustomCharacters:
       return Page::kDlc;
     case Page::kProfiles:
     case Page::kProfile:
@@ -171,6 +172,37 @@ bool App::ColumnNav(std::span<const std::array<ImGuiID, 2>> rows) {
   return false;
 }
 
+void App::SideColumnNav() {
+  // Left from the content: the side column's active entry. Dear ImGui may name another entry of the column (the one
+  // beside the row) or none at all (a row lower than every entry); a target inside the content stays its own move.
+  // Right from an entry: the row the content had last.
+  ImGuiContext& g = *GImGui;
+  const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || confirm_.open || info_.open ||
+                     text_sheet_.open || game_running_;
+  if (popup || side_ids_.empty() || !g.NavMoveSubmitted) return;
+  auto in_column = [&](ImGuiID id) { return std::find(side_ids_.begin(), side_ids_.end(), id) != side_ids_.end(); };
+  const bool here = in_column(g.NavId);
+  if (here && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down)) {
+    // Up and down stay in the column (the last entry has nothing below it, not a row of the content).
+    std::vector<std::array<ImGuiID, 2>> rows;
+    for (ImGuiID id : side_ids_) rows.push_back({id, id});
+    ColumnNav(rows);
+    return;
+  }
+  if (g.NavMoveDir == ImGuiDir_Left && !here && side_active_id_) {
+    const ImGuiID target = g.NavMoveResultLocalVisible.ID ? g.NavMoveResultLocalVisible.ID
+                           : g.NavMoveResultOther.ID      ? g.NavMoveResultOther.ID
+                                                          : g.NavMoveResultLocal.ID;
+    if (!target || in_column(target)) {
+      RequestFocus(side_active_id_);
+      ImGui::NavMoveRequestCancel();
+    }
+  } else if (g.NavMoveDir == ImGuiDir_Right && here && page_focus_ && !in_column(page_focus_)) {
+    RequestFocus(page_focus_);
+    ImGui::NavMoveRequestCancel();
+  }
+}
+
 Page App::BackPage() const {
   switch (page_) {
     case Page::kProfile:
@@ -181,6 +213,8 @@ Page App::BackPage() const {
       return edit_back_;
     case Page::kDlcImportGame:
       return Page::kDlcImport;
+    case Page::kDlcCustomCharacters:
+      return Page::kDlcCustom;
     default:
       return Page::kPlay;
   }

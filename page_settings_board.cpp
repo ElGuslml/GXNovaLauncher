@@ -132,13 +132,18 @@ void App::SettingsBoard(const ImRect& window) {
     DrawKey(PadButton::kRT, x, cy, KeyStyle::kHint);
 
     float y = top + Px(46.0f);
-    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    // The sections are reachable with the D-pad too (left from the rows, A opens one); LT / RT still step through them.
+    side_ids_.clear();
+    side_active_id_ = 0;
     for (const SettingsSection& section : sections) {
       const ImRect r(ImVec2(window.Min.x + Px(kSideLeft), y), ImVec2(window.Min.x + Px(kSideLeft + kSideWidth), y + Px(60.0f)));
       ImGui::PushID(int(section.page));
       const ItemState state = Item("##settings_section", r);
       ImGui::PopID();
       const bool on = page_ == section.page;
+      side_ids_.push_back(ImGui::GetItemID());
+      if (on) side_active_id_ = ImGui::GetItemID();
+      if (state.focused) FocusRow(r, 14.0f);
       if (on) {
         FillRect(r, Fade(col::kAccent, 0.16f), 14.0f);
       } else if (state.hovered) {
@@ -151,10 +156,9 @@ void App::SettingsBoard(const ImRect& window) {
       if (section.page == Page::kUpdates && NewerRelease()) {
         draw->AddCircleFilled(ImVec2(r.Max.x - Px(25.0f), r.GetCenter().y), Px(5.0f), kChipYellow, 24);
       }
-      if (state.pressed && !on) Navigate(section.page, false);
+      if (state.pressed && !on) Navigate(section.page, GImGui->NavCursorVisible);
       y += Px(66.0f);
     }
-    ImGui::PopItemFlag();
     // LT and RT: the section before or after (not while a dialog or a sheet is open).
     if (!popup) {
       const int count = int(sections.size());
@@ -170,6 +174,7 @@ void App::SettingsBoard(const ImRect& window) {
   // Customize > Packs: a page of its own beside the same sections (page_mod_packs_board.cpp).
   if (page_ == Page::kModsPacks) {
     ModPacksBoard(window);
+    SideColumnNav();
     return;
   }
   const float list_left = window.Min.x + Px(kListLeft);
@@ -277,6 +282,7 @@ void App::SettingsBoard(const ImRect& window) {
   // Settings > Updates: its own card and rows (page_updates.cpp).
   if (page_ == Page::kUpdates) {
     UpdatesBoard(window, ImRect(ImVec2(list_left, header_bottom), ImVec2(list_right, bottom)), panel);
+    SideColumnNav();
     return;
   }
 
@@ -373,8 +379,9 @@ void App::SettingsBoard(const ImRect& window) {
     }
     if (g.NavId == id && g.NavMoveSubmitted) {
       if (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right) {
+        // Not changing the row: left goes on to the sections (SideColumnNav below), right stays.
         if (editing) step(i, g.NavMoveDir == ImGuiDir_Left ? -1 : 1);
-        ImGui::NavMoveRequestCancel();
+        if (editing || g.NavMoveDir == ImGuiDir_Right) ImGui::NavMoveRequestCancel();
       } else if (editing) {
         ImGui::NavMoveRequestCancel();
       }
@@ -386,7 +393,8 @@ void App::SettingsBoard(const ImRect& window) {
       StrokeRect(r, col::kAccent, 14.0f, 2.0f);
     } else if (on) {
       FillRect(r, Hex(0xFFFFFF, 14), 14.0f);
-      StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
+      // The ring only while the focus is on the row (or the mouse drives it), not once it moved to the sections.
+      if (state.focused || !g.NavCursorVisible) StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
     } else if (state.hovered) {
       FillRect(r, Hex(0xFFFFFF, 8), 14.0f);
     }
@@ -571,6 +579,7 @@ void App::SettingsBoard(const ImRect& window) {
       }
     }
     if (changed) Changed();
+    SideColumnNav();
     return;
   }
 
@@ -769,6 +778,7 @@ void App::SettingsBoard(const ImRect& window) {
     }
   }
 
+  SideColumnNav();
   if (changed) {
     // The launcher's language: its texts change from the next frame.
     if (uint32_t language = TextsLanguage(o.launcher_language); language != language_) SetLanguage(language);

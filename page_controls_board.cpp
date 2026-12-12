@@ -181,7 +181,7 @@ void App::ControlsBoard(const ImRect& window) {
       } else {
         FillRect(r, state.hovered ? Hex(0xFFFFFF, 16) : Hex(0xFFFFFF, 9), 14.0f);
       }
-      if (state.focused && !on) FocusHalo(r, 14.0f, 3.0f, 2.0f);
+      if (state.focused) FocusHalo(r, 14.0f, on ? 5.0f : 3.0f, 2.0f);
       const ImRect tile(ImVec2(r.Min.x + Px(15.0f), r.GetCenter().y - Px(23.0f)), ImVec2(r.Min.x + Px(61.0f), r.GetCenter().y + Px(23.0f)));
       FillRect(tile, on ? col::kAccent : Hex(0xFFFFFF, 16), 10.0f);
       DrawIcon(d.icon, ImVec2(tile.GetCenter().x - Px(12.0f), tile.GetCenter().y - Px(12.0f)), 24.0f,
@@ -416,6 +416,11 @@ void App::ControlsBoard(const ImRect& window) {
       RequestFocus(first_id, false);
     }
     const bool on = selected == i;
+    // The ring only while the focus is in this row (or the mouse drives it): moving to the devices or the sections
+    // leaves the chosen row with its fill, not a second ring.
+    bool row_focused = row_state.focused;
+    for (const ItemState& ss : slot_states) row_focused = row_focused || ss.focused;
+    const bool lit = on && (row_focused || !g.NavCursorVisible);
 
     // Pressed: a slot assigns (again: stops waiting); a value steps; a sensor calibrates.
     for (size_t s = 0; s < slot_states.size(); ++s) {
@@ -474,7 +479,7 @@ void App::ControlsBoard(const ImRect& window) {
       StrokeRect(r, col::kAccent, 14.0f, 2.0f);
     } else if (on) {
       FillRect(r, Hex(0xFFFFFF, 14), 14.0f);
-      StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
+      if (lit) StrokeRect(r, Hex(0xFFFFFF, 220), 14.0f, 2.0f);
     } else if (hovered) {
       FillRect(r, Hex(0xFFFFFF, 8), 14.0f);
     }
@@ -496,7 +501,7 @@ void App::ControlsBoard(const ImRect& window) {
           const ImRect& sr = slot_rects[s];
           if (s == row.slots.size()) {
             // The axis: calibrated ("Axis RX"), being calibrated, or to calibrate; its position live under it.
-            const bool focus_here = on && slot_selected == int(s) && g.NavCursorVisible;
+            const bool focus_here = lit && slot_selected == int(s) && g.NavCursorVisible;
             if (row.calibrating) {
               FillRect(sr, Fade(col::kAccent, 0.16f), 10.0f);
               StrokeRect(sr, col::kAccent, 10.0f, 2.0f);
@@ -535,14 +540,14 @@ void App::ControlsBoard(const ImRect& window) {
                                    sr.Max.y - Px(3.0f))),
                      col::kAccent, 1.0f);
           } else if (slot.empty()) {
-            DashedRect(sr, slot_states[s].hovered || (on && slot_selected == int(s)) ? Hex(0xFFFFFF, 90) : Hex(0xFFFFFF, 50), 10.0f);
+            DashedRect(sr, slot_states[s].hovered || (lit && slot_selected == int(s)) ? Hex(0xFFFFFF, 90) : Hex(0xFFFFFF, 50), 10.0f);
             LabelMid(Type{Font::kUiSemiBold, 20}, sr.GetCenter().x - Px(5.0f), cy, ink::kWarmNote, "+");
           } else {
             FillRect(sr, slot_states[s].hovered ? Hex(0xFFFFFF, 26) : Hex(0xFFFFFF, 16), 10.0f);
             StrokeRect(sr, Hex(0xFFFFFF, 22), 10.0f);
             SlotLabel(sr, slot, kSlotType, false);
           }
-          if (on && slot_selected == int(s) && !waiting && g.NavCursorVisible) StrokeRect(sr, col::kText, 10.0f, 2.0f);
+          if (lit && slot_selected == int(s) && !waiting && g.NavCursorVisible) StrokeRect(sr, col::kText, 10.0f, 2.0f);
         }
         x = slot_rects.front().Min.x - Px(16.0f);
         break;
