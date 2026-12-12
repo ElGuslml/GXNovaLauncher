@@ -648,10 +648,12 @@ void GuitarHero::AskCustomListName(int list, std::string group) {
                     }
                     Log("characters: list %s renamed %s", old_name.c_str(), name.c_str());
                     custom_reveal_ = "list:" + name;
+                    if (custom_view_ == "list:" + old_name) custom_view_ = "list:" + name;
                   } else {
                     for (GuitarHeroOptions::CustomList& l : lists) std::erase(l.groups, group);
                     lists.push_back({name, group.empty() ? std::vector<std::string>{} : std::vector<std::string>{group}});
                     custom_reveal_ = group.empty() ? "list:" + name : group;
+                    if (group.empty()) custom_view_ = "list:" + name;  // a new list from the column: shown
                     Log("characters: list %s made%s%s", name.c_str(), group.empty() ? "" : " with ", group.c_str());
                   }
                   Changed();

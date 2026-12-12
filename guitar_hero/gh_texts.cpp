@@ -351,6 +351,14 @@ const GuitarHeroTexts kEnglish = {
     .gx_unfavorite = "Remove from favorites",
     .gx_gallery_title = "Gallery",
     .gx_only_with_random = "Only with Random",
+    .gx_cc_author = "Author",
+    .gx_cc_version = "Version",
+    .gx_cc_status = "Status",
+    .gx_cc_list = "List",
+    .gx_cc_folder_kicker = "Your GHWT:DE folder",
+    .gx_cc_all = "All characters",
+    .gx_cc_search = "Search by name or author",
+    .gx_cc_no_match = "No character matches. Try another search or choose another list.",
 };
 
 const GuitarHeroTexts kGerman = {
@@ -697,6 +705,14 @@ const GuitarHeroTexts kGerman = {
     .gx_unfavorite = "Aus Favoriten entfernen",
     .gx_gallery_title = "Galerie",
     .gx_only_with_random = "Nur mit Zufall",
+    .gx_cc_author = "Autor",
+    .gx_cc_version = "Version",
+    .gx_cc_status = "Status",
+    .gx_cc_list = "Liste",
+    .gx_cc_folder_kicker = "Dein GHWT:DE-Ordner",
+    .gx_cc_all = "Alle Charaktere",
+    .gx_cc_search = "Nach Name oder Autor suchen",
+    .gx_cc_no_match = "Kein Charakter passt. Versuche eine andere Suche oder wähle eine andere Liste.",
 };
 
 const GuitarHeroTexts kFrench = {
@@ -1043,6 +1059,14 @@ const GuitarHeroTexts kFrench = {
     .gx_unfavorite = "Retirer des favorites",
     .gx_gallery_title = "Galerie",
     .gx_only_with_random = "Seulement avec Aléatoire",
+    .gx_cc_author = "Auteur",
+    .gx_cc_version = "Version",
+    .gx_cc_status = "État",
+    .gx_cc_list = "Liste",
+    .gx_cc_folder_kicker = "Ton dossier GHWT:DE",
+    .gx_cc_all = "Tous les personnages",
+    .gx_cc_search = "Chercher par nom ou auteur",
+    .gx_cc_no_match = "Aucun personnage ne correspond. Essaie une autre recherche ou choisis une autre liste.",
 };
 
 const GuitarHeroTexts kSpanish = {
@@ -1389,6 +1413,14 @@ const GuitarHeroTexts kSpanish = {
     .gx_unfavorite = "Quitar de favoritas",
     .gx_gallery_title = "Galería",
     .gx_only_with_random = "Solo con Aleatorio",
+    .gx_cc_author = "Autor",
+    .gx_cc_version = "Versión",
+    .gx_cc_status = "Estado",
+    .gx_cc_list = "Lista",
+    .gx_cc_folder_kicker = "Tu carpeta de GHWT:DE",
+    .gx_cc_all = "Todos los personajes",
+    .gx_cc_search = "Buscar por nombre o autor",
+    .gx_cc_no_match = "Ningún personaje coincide. Prueba otra búsqueda o elige otra lista.",
 };
 
 const GuitarHeroTexts kItalian = {
@@ -1735,6 +1767,14 @@ const GuitarHeroTexts kItalian = {
     .gx_unfavorite = "Togli dalle preferite",
     .gx_gallery_title = "Galleria",
     .gx_only_with_random = "Solo con Casuale",
+    .gx_cc_author = "Autore",
+    .gx_cc_version = "Versione",
+    .gx_cc_status = "Stato",
+    .gx_cc_list = "Elenco",
+    .gx_cc_folder_kicker = "La tua cartella GHWT:DE",
+    .gx_cc_all = "Tutti i personaggi",
+    .gx_cc_search = "Cerca per nome o autore",
+    .gx_cc_no_match = "Nessun personaggio corrisponde. Prova un'altra ricerca o scegli un altro elenco.",
 };
 
 }  // namespace

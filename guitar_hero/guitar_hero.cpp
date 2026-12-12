@@ -70,7 +70,7 @@ std::vector<const char*> GuitarHero::BusyWith() const {
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
   if (songs_job_ || songs_art_loading_.valid()) busy.push_back("Clone Hero's songs");
   if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
-  if (preview_shown_ && page_ == Page::kCustomCharacters) busy.push_back("a character's preview");
+  if (preview_shown_ && (page_ == Page::kCustomCharacters || page_ == Page::kDlcCustomCharacters)) busy.push_back("a character's preview");
   return busy;
 }
 
@@ -118,6 +118,7 @@ bool GuitarHero::HasPage(Page page) const {
     case Page::kDlcImport:
     case Page::kDlcImportGame:
     case Page::kDlcCustom:
+    case Page::kDlcCustomCharacters:
       return kImports;
     default:
       return false;
@@ -440,7 +441,7 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
                      {HintKey::kB, t_.hint_back}};
     }
   }
-  if (page == Page::kDlcCustom) return Hints{{HintKey::kB, t_.hint_back}};
+  if (page == Page::kDlcCustom) return Hints{{HintKey::kA, gt().gx_open}, {HintKey::kB, t_.hint_back}};
   switch (page) {
     case Page::kModsHighway:
     case Page::kModsStage:
@@ -463,6 +464,7 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
               {HintKey::kY, t_.more_info},
               {HintKey::kB, t_.hint_back}};
     case Page::kCustomCharacters:
+    case Page::kDlcCustomCharacters:
       // GHWoRRecomp 2026-12-10: a button, a character in the game (A switches it, X its list), one not imported, a
       // list (A its menu).
       if (custom_focus_kind_ == 1) {
@@ -471,6 +473,12 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
       }
       if (custom_focus_kind_ == 2) {
         return Hints{{HintKey::kX, gt().custom_list_move}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      }
+      if (custom_focus_kind_ == 5) return Hints{{HintKey::kA, t_.hint_edit}, {HintKey::kB, t_.hint_back}};  // the search
+      if (custom_focus_kind_ == 6) return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      if (custom_focus_kind_ == 7) {
+        return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kX, gt().custom_list_options}, {HintKey::kY, t_.more_info},
+                     {HintKey::kB, t_.hint_back}};
       }
       if (custom_focus_kind_ == 4) return Hints{{HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};  // not compatible
       if (custom_focus_kind_ == 3) {

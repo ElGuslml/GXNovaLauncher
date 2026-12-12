@@ -219,6 +219,7 @@ class GuitarHero final : public Module {
   void ImportListBoard(const ImRect& window);
   void ImportGameBoard(const ImRect& window);
   void CustomBoard(const ImRect& window);
+  void CustomCharactersBoard(const ImRect& window);  // page_custom_board.cpp
   // Everything a source game brought on or off: its songs, looks, instruments, venues and highways (its pack switched
   // on too when it was off).
   void SetGameAllOn(SourceGame game, bool on);
@@ -279,6 +280,8 @@ class GuitarHero final : public Module {
   std::string songs_art_wanted_, songs_art_shown_ = "-";  // the song whose album picture it is
   ImTextureID songs_art_ = ImTextureID_Invalid;
   int custom_focus_kind_ = 0;  // the footer's hints: 0 a button, 1 a character in the game, 2 one not imported, 3 a list, 4 one not compatible
+  std::string custom_view_;            // the column's choice: "" all, "ghwtde" its own, "list:<name>"
+  std::string custom_search_;          // the search's text (UTF-8)
   std::string custom_selected_;        // the look shown (its id), or a mod's folder when it is not imported
   CharacterPreview preview_;
   float preview_yaw_ = 0.0f;

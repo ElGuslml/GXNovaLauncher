@@ -378,6 +378,16 @@ struct GuitarHeroTexts {
   const char* gx_unfavorite;
   const char* gx_gallery_title;
   const char* gx_only_with_random;
+  // GXNova's Custom > Characters page (page_custom_board.cpp): the panel's facts.
+  const char* gx_cc_author;
+  const char* gx_cc_version;
+  const char* gx_cc_status;
+  const char* gx_cc_list;
+  const char* gx_cc_folder_kicker;
+  // GXNova's Custom > Characters page: the column's views and the search.
+  const char* gx_cc_all;
+  const char* gx_cc_search;
+  const char* gx_cc_no_match;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.

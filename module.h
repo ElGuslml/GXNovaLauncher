@@ -41,11 +41,11 @@ enum class Page : int {
   // GXNova's DLC tab (Gustavo's 2026-12-11 design, WoR-DLC-*): kDlc the official DLC, then the module's Import (its
   // source games), a source game's page (what its import brought, switched on and off) and Custom (coming soon); under
   // the DLC tab, in GXNova's board.
-  kDlcImport, kDlcImportGame, kDlcCustom, kCount
+  kDlcImport, kDlcImportGame, kDlcCustom, kDlcCustomCharacters, kCount
 };
 // The DLC tab's sections (GXNova): the official DLC and the module's.
 inline constexpr bool IsDlcPage(Page page) {
-  return page == Page::kDlc || (page >= Page::kDlcImport && page <= Page::kDlcCustom);
+  return page == Page::kDlc || (page >= Page::kDlcImport && page <= Page::kDlcCustomCharacters);
 }
 // The Settings tab's categories, kDisplay to kUpdates.
 inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kUpdates; }
