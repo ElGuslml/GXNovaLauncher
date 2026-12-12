@@ -40,6 +40,20 @@ int SongCount(SourceGame game);
 // The content folder's name (imported-songs-<game id>).
 std::string SongFolderName(SourceGame game);
 
+// A song of an imported game's content folder (DLC > Import, a game's songs; GHWoRRecomp's imported_songs_off): its
+// name in the game (dlc451), its title and artist in the launcher's language (the folder's own texts, cdl<N>_text's
+// .qs; English where that language has none), its year, its length in seconds (its list entry's duration, else its
+// first bank's header) and whether its song pak carries animations (GH Metallica's and GH Van Halen's motion capture,
+// GH5's and Band Hero's guests' clips). `language`: an XLanguage id (1 English, 3 German, 4 French, 5 Spanish, 6
+// Italian). In the list's order; none when the folder is not there.
+struct ImportedSong {
+  std::string dlc, title, artist;
+  int year = 0;
+  int seconds = 0;
+  bool mocap = false;
+};
+std::vector<ImportedSong> ReadImportedSongs(const std::filesystem::path& folder, uint32_t language);
+
 // What the official import has that the game's disc lacks or has otherwise, per song (local_docs/120): the vocal star
 // power and band moments whole, some vocal sections whole, the instrument notes' elements to take away and to add, and
 // the lyric syllables and vocal marker lines as pieces of the disc's own (no text). Where a song has no entry its

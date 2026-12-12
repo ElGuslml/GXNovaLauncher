@@ -125,4 +125,24 @@ float TextTabsHeight(float size);
 // while it is typed in or has the focus. True when the text changed.
 bool BoardField(const char* id, const ImRect& rect, std::string* value, size_t max_chars, std::string_view hint);
 
+// A note in a panel (what something changes elsewhere, a warning): its icon and its text, 17 dp, in a tinted box
+// `area` wide from `y`. Returns its height; draws only when `draw`.
+float PanelNote(const ImRect& area, float y, Icon icon, ImU32 icon_color, ImU32 fill, ImU32 text_color,
+                std::string_view text, bool draw = true);
+// A fact of a panel: its name at the left, its value at the right (ellipsized from its start when `path`), a hairline
+// under it; the row's height (48 dp).
+float PanelFact(const ImRect& area, float y, std::string_view name, std::string_view value, bool path = false);
+// A game's square (GXNova's DLC tab): its letters ("WOR", "GH5") on its color, `rect` large. The known games' by their
+// title ID, another's from its name's capitals on grey.
+struct GameBadgeLook {
+  std::string letters;
+  ImU32 fill = 0;
+  ImU32 text = 0;
+};
+GameBadgeLook GameBadgeOf(uint32_t title_id, std::string_view name);
+void DrawGameBadge(const ImRect& rect, const GameBadgeLook& look, float rounding_dp = 10.0f);
+// An outlined chip ("WITH MOCAP"), its left edge at `x`, centred on `center_y`; its width (pixels). `fill` 0: none.
+float OutlineChip(const Type& type, float x, float center_y, std::string_view text, ImU32 border, ImU32 color,
+                  ImU32 fill = 0, float pad_dp = 8.0f);
+
 }  // namespace ui

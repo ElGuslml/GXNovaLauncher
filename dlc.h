@@ -51,6 +51,7 @@ struct LibraryDlc {
   std::string display_name;  // UTF-8; the file's name when the package has none
   uint32_t title_id = 0;     // the game it was made for (the page groups by it)
   std::string title_name;    // that game's name in the header, UTF-8 (may be empty)
+  std::string format;        // "LIVE", "PIRS" or "CON" (GXNova's panel)
   uint64_t bytes = 0;
   bool fits = true;  // the game reads it (game::kDlcRule)
   // Every song it has is among the songs imported from the player's discs (ImportedSongPaks): off by default, the

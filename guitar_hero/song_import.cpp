@@ -3088,4 +3088,155 @@ Bytes CustomSongPak(const CustomSong& song) {
   return ghqb::WritePak(out);
 }
 
+// --- the imported songs listed (DLC > Import) ------------------------------------------------------------------------
+
+namespace {
+
+// A .qs file's lines (`xxxxxxxx "text"`, UTF-16LE with its mark) as UTF-8, by key.
+std::map<uint32_t, std::string> QsLines(Span b) {
+  std::map<uint32_t, std::string> out;
+  std::u16string t(b.size() / 2, u'\0');
+  for (size_t i = 0; i < t.size(); ++i) t[i] = char16_t(b[2 * i] | b[2 * i + 1] << 8);
+  size_t at = 0;
+  while (at < t.size()) {
+    size_t end = t.find(u'\n', at);
+    if (end == std::u16string::npos) end = t.size();
+    std::u16string line = t.substr(at, end - at);
+    at = end + 1;
+    if (!line.empty() && line[0] == 0xFEFF) line.erase(0, 1);
+    if (line.size() < 11 || line[8] != u' ' || line[9] != u'"') continue;
+    uint32_t key = 0;
+    bool ok = true;
+    for (size_t k = 0; k < 8; ++k) {
+      const char16_t c = line[k];
+      const int v = c >= u'0' && c <= u'9' ? c - u'0' : c >= u'a' && c <= u'f' ? c - u'a' + 10
+                    : c >= u'A' && c <= u'F' ? c - u'A' + 10 : -1;
+      if (v < 0) ok = false;
+      key = key << 4 | uint32_t(v < 0 ? 0 : v);
+    }
+    const size_t close = line.rfind(u'"');
+    if (!ok || close <= 10) continue;
+    size_t start = 10;
+    if (line.compare(start, 2, u"\\L") == 0) start += 2;
+    std::string text;
+    for (size_t k = start; k < close; ++k) {
+      uint32_t c = line[k];
+      if (c >= 0xD800 && c < 0xDC00 && k + 1 < close && line[k + 1] >= 0xDC00 && line[k + 1] < 0xE000) {
+        c = 0x10000 + ((c - 0xD800) << 10) + (line[k + 1] - 0xDC00);
+        ++k;
+      }
+      if (c < 0x80) {
+        text += char(c);
+      } else if (c < 0x800) {
+        text += char(0xC0 | c >> 6);
+        text += char(0x80 | (c & 0x3F));
+      } else if (c < 0x10000) {
+        text += char(0xE0 | c >> 12);
+        text += char(0x80 | (c >> 6 & 0x3F));
+        text += char(0x80 | (c & 0x3F));
+      } else {
+        text += char(0xF0 | c >> 18);
+        text += char(0x80 | (c >> 12 & 0x3F));
+        text += char(0x80 | (c >> 6 & 0x3F));
+        text += char(0x80 | (c & 0x3F));
+      }
+    }
+    out[key] = std::move(text);
+  }
+  return out;
+}
+
+// The first `size` bytes of a file (fewer when it is shorter).
+Bytes ReadHead(const std::filesystem::path& p, size_t size) {
+  std::ifstream f(p, std::ios::binary);
+  Bytes b(size);
+  f.read(reinterpret_cast<char*>(b.data()), std::streamsize(size));
+  b.resize(size_t(std::max<std::streamsize>(0, f.gcount())));
+  return b;
+}
+
+// A bank's length in seconds: its first sample's in the FSB4 header, decrypted with its name's key.
+int BankSeconds(const std::filesystem::path& bank, std::string_view stem) {
+  const Bytes head = ReadHead(bank, 128);
+  const auto key = FsbKey(stem);
+  if (head.size() < 104 || key.empty()) return 0;
+  Bytes plain(head.size());
+  for (size_t i = 0; i < head.size(); ++i) plain[i] = Rev(head[i]) ^ key[i % key.size()];
+  if (std::memcmp(plain.data(), "FSB4", 4) != 0) return 0;
+  auto le = [&](size_t o) { return uint32_t(plain[o]) | uint32_t(plain[o + 1]) << 8 | uint32_t(plain[o + 2]) << 16 |
+                                   uint32_t(plain[o + 3]) << 24; };
+  const uint32_t samples = le(48 + 32), rate = le(48 + 52);
+  return rate ? int((uint64_t(samples) + rate / 2) / rate) : 0;
+}
+
+// A song pak's index holds an animation (.ska).
+bool PakHasAnims(const std::filesystem::path& pak) {
+  const Bytes head = ReadHead(pak, 256 * 1024);
+  for (size_t at = 0; at + 32 <= head.size(); at += 32) {
+    const uint32_t kind = W(head, at);
+    if (kind == ghqb::kLast) break;
+    if (kind == kSka) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+std::vector<ImportedSong> ReadImportedSongs(const std::filesystem::path& folder, uint32_t language) {
+  std::vector<ImportedSong> out;
+  std::error_code ec;
+  std::filesystem::path text_pak;
+  for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
+    const std::wstring name = entry.path().filename().wstring();
+    if (name.rfind(L"cdl", 0) == 0 && name.size() > 18 && name.find(L"_text.pak.xen") == name.size() - 13) {
+      text_pak = entry.path();
+    }
+  }
+  if (text_pak.empty()) return out;
+  try {
+    const std::vector<Entry> entries = ghqb::ReadPak(ReadFileBytes(text_pak), false);
+    const char* own = language == 3 ? ".qs.de" : language == 4 ? ".qs.fr" : language == 5 ? ".qs.es"
+                      : language == 6 ? ".qs.it" : ".qs.en";
+    std::map<uint32_t, std::string> texts, english;
+    std::vector<ghqb::OutItem> items;
+    for (const Entry& e : entries) {
+      if (e.kind == kQb && items.empty()) items = ghqb::ReadQbItems(e.data, e.full);
+      if (e.kind == gh::Key(own) && texts.empty() && e.data.size() > 16) texts = QsLines(e.data);
+      if (e.kind == gh::Key(".qs.en") && english.empty() && e.data.size() > 16) english = QsLines(e.data);
+    }
+    auto text_of = [&](uint32_t key) {
+      auto it = texts.find(key);
+      if (it != texts.end() && !it->second.empty()) return it->second;
+      it = english.find(key);
+      return it != english.end() ? it->second : std::string();
+    };
+    for (const ghqb::OutItem& item : items) {
+      if (item.type != 0x0A || !item.value) continue;
+      for (const qb::Comp& c : item.value->comps) {
+        if (c.type != 0x0A || !c.v) continue;
+        ImportedSong song;
+        int duration = 0;
+        for (const qb::Comp& f : c.v->comps) {
+          if (!f.v) continue;
+          if (f.name == K("name") && f.type == 0x03) song.dlc.assign(f.v->str.begin(), f.v->str.end());
+          if (f.name == K("title") && f.type == 0x1C) song.title = text_of(f.v->word);
+          if (f.name == K("artist") && f.type == 0x1C) song.artist = text_of(f.v->word);
+          if (f.name == K("year") && f.type == 0x01) song.year = int(f.v->word);
+          if (f.name == K("duration") && f.type == 0x01) duration = int(f.v->word);
+        }
+        while (!song.dlc.empty() && song.dlc.back() == '\0') song.dlc.pop_back();
+        if (song.dlc.empty()) continue;
+        song.seconds = duration > 0 ? duration : BankSeconds(folder / ("a" + song.dlc + "_1.fsb.xen"), song.dlc + "_1");
+        song.mocap = PakHasAnims(folder / ("b" + song.dlc + "_song.pak.xen"));
+        if (song.title.empty()) song.title = song.dlc;
+        out.push_back(std::move(song));
+      }
+      if (!out.empty()) break;
+    }
+  } catch (const std::exception&) {
+    out.clear();
+  }
+  return out;
+}
+
 }  // namespace launcher

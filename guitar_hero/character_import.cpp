@@ -3187,7 +3187,8 @@ std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_
     if (!std::filesystem::exists(definitions, ec)) continue;
     for (auto& block : ReadBlocks(definitions, "venue")) {
       if (block["id"].empty() || !seen.insert(block["id"]).second) continue;
-      out.push_back({block["id"], block["name"].empty() ? block["zone"] : block["name"], Utf8(pack.filename())});
+      out.push_back({block["id"], block["name"].empty() ? block["zone"] : block["name"], Utf8(pack.filename()),
+                     block["encore"] != "0"});
     }
   }
   return out;

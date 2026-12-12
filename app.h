@@ -246,10 +246,8 @@ class App {
   // GXNova's other screens, between its two bars.
   void BoardPage(ImVec2 size);
   // A page in GXNova's design; the others are shell.cpp's.
-  static bool IsBoardPage(Page page) {
-    return page == Page::kPlay || page == Page::kAchievements || page == Page::kControls || page >= Page::kProfiles ||
-           IsSettingsPage(page);
-  }
+  // The DLC tab in the folder mode (game::kDlcMode) and its sections.
+  static bool IsBoardPage(Page page);
   // The tab a page is under: the settings' categories are one; the profile's pages none (kCount).
   static Page TabOf(Page page);
   ImGuiID last_page_focus_ = 0;  // page_focus_ as the last frame left it
@@ -634,6 +632,16 @@ class App {
   std::string dlc_confirm_;  // the installed folder whose Remove waits for a second press
   bool dlc_listed_ = false;  // read once, and after each change
   bool dlc_relist_ = false;  // a change while the list was read: read it again
+  // GXNova's DLC tab (page_dlc_board.cpp; Gustavo's 2026-12-11 design, WoR-DLC-*): its sections at the left (LT and RT
+  // change them), the official DLC's page (the folder's card, the packages by game, the extracted copies) and its
+  // panel, the chosen row's: a package's state, size, format, game and file; a game's count. The module draws Import,
+  // a source game's page and Custom (Module::DrawBoard).
+  void DlcBoard(const ImRect& window);
+  void DlcSections(const ImRect& window);
+  void OfficialDlcBoard(const ImRect& window);
+  // The row whose panel shows: "f" the folder's card, "c" the copies' card, "g<key>" a group, "p<i>" a package of
+  // the folder (its index), "i<i>" an extracted one.
+  std::string dlc_chosen_;
   // kInstall (page_dlc_install.cpp): the packages found in the folder chosen, installed by the game at once.
   void DlcInstallPage(const ImRect& rect);
   void PollDlcInstall();

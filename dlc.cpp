@@ -117,6 +117,7 @@ bool ReadPackage(const std::filesystem::path& path, DlcPackage& out) {
 
 // What the DLC folder's scan reads of a package file.
 struct PackageInfo {
+  std::string format;           // "LIVE", "PIRS" or "CON"
   uint32_t content_type = 0;
   uint64_t content_size = 0;    // the header's: its files' blocks (an extracted copy holds up to 1 % less)
   uint32_t title_id = 0;
@@ -230,6 +231,7 @@ bool ReadPackageInfo(const std::filesystem::path& path, PackageInfo& out) {
   if (!file.read(reinterpret_cast<char*>(header.data()), header.size()) || !IsPackage(header.data())) {
     return false;
   }
+  out.format = !std::memcmp(header.data(), "CON ", 4) ? "CON" : std::string(reinterpret_cast<const char*>(header.data()), 4);
   out.content_type = ReadU32(&header[kContentTypeOffset]);
   out.content_size = uint64_t(ReadU32(&header[kContentSizeOffset])) << 32 | ReadU32(&header[kContentSizeOffset + 4]);
   out.title_id = ReadU32(&header[kTitleIdOffset]);
@@ -991,6 +993,7 @@ DlcLibrary ScanDlcLibrary(const std::filesystem::path& exe_dir) {
     package.display_name = info.display_name;
     package.title_id = info.title_id;
     package.title_name = info.title_name;
+    package.format = info.format;
     package.bytes = it->file_size(file_ec);
     package.fits = FitsPackage(info);
     package.covered = Covered(SongPaks(info.root_files), imported);

@@ -106,7 +106,8 @@ void GuitarHero::ReadCharacterSources() {
   const profiles::Store store = store_;
   const std::filesystem::path ghwtde =
       own_.ghwtde_folder.empty() ? std::filesystem::path() : std::filesystem::path(Wide(own_.ghwtde_folder));
-  character_scan_ = std::async(std::launch::async, [exe_dir, store, ghwtde] {
+  const uint32_t language = language_;
+  character_scan_ = std::async(std::launch::async, [exe_dir, store, ghwtde, language] {
     std::vector<CharacterSource> out;
     const std::vector<profiles::GameInfo> games = store.found ? profiles::Games(store) : std::vector<profiles::GameInfo>{};
     for (const SourceGameInfo& info : SourceGames()) {
@@ -170,6 +171,7 @@ void GuitarHero::ReadCharacterSources() {
         }
         ++source.own_highways;
         source.bytes += size;
+        source.highway_names.push_back(Utf8(picture.filename().wstring()));
       }
       // Its songs in the DLC folder (song_import.h): their song paks counted, the folder's files sized.
       if (SongCount(info.game)) {
@@ -184,6 +186,8 @@ void GuitarHero::ReadCharacterSources() {
         }
         ec.clear();
       }
+      // Its songs with their titles (GXNova's DLC > Import, the game's page).
+      if (source.songs) source.song_list = ReadImportedSongs(DlcFolder(exe_dir) / SongFolderName(info.game), language);
       if (source.own_venues || source.own_highways || source.songs) source.imported = true;
       out.push_back(std::move(source));
     }

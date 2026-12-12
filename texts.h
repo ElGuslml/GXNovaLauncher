@@ -1047,6 +1047,32 @@ struct Texts {
   const char* hint_calibrate;
   const char* calibrating;
   const char* hint_automatic;
+  // GXNova's DLC tab (Gustavo's 2026-12-11 design, WoR-DLC-*; page_dlc_board.cpp): its sections, the official DLC's
+  // page and its panel. gx_dlc_other_note: %s the "Not for this game" note; gx_dlc_group_text: %d on, %d in all;
+  // gx_dlc_copies_text: %d copies, %s their size.
+  const char* gx_dlc_official;
+  const char* gx_dlc_official_intro;
+  const char* gx_dlc_import;
+  const char* gx_dlc_custom;
+  const char* gx_dlc_drop_short;
+  const char* gx_dlc_grouped;
+  const char* gx_dlc_not_this_game;
+  const char* gx_dlc_package;
+  const char* gx_dlc_on_text;
+  const char* gx_dlc_off_text;
+  const char* gx_dlc_size;
+  const char* gx_dlc_format;
+  const char* gx_dlc_package_game;
+  const char* gx_dlc_file;
+  const char* gx_dlc_other_note;
+  const char* gx_dlc_folder_foot;
+  const char* gx_dlc_more_folder;
+  const char* gx_dlc_group_kicker;
+  const char* gx_dlc_group_text;
+  const char* gx_dlc_copies_text;
+  const char* gx_dlc_no_folder;
+  const char* gx_soon;
+  const char* gx_hint_section;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

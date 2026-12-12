@@ -74,11 +74,13 @@ std::vector<std::string> Tiles(const GuitarHeroOptions& own, const highway::Pict
   if (filter == 0) {
     tiles.push_back("");
     tiles.push_back(kHighwayRandom);
-    for (const highway::Picture& p : list) tiles.push_back(p.name);
+    for (const highway::Picture& p : list) {
+      if (!IsHighwayHidden(own, p.name)) tiles.push_back(p.name);
+    }
   } else if (filter == 1) {
     bool any = false;
     for (const highway::Picture& p : list) {
-      if (IsHighwayFavorite(own, p.name)) {
+      if (IsHighwayFavorite(own, p.name) && !IsHighwayHidden(own, p.name)) {
         if (!any) tiles.push_back(kHighwayRandom);
         any = true;
         tiles.push_back(p.name);
@@ -87,7 +89,7 @@ std::vector<std::string> Tiles(const GuitarHeroOptions& own, const highway::Pict
   } else {
     for (const std::string& name : own.highway_recent) {
       const int at = pictures.Find(name);
-      if (at >= 0) tiles.push_back(list[size_t(at)].name);
+      if (at >= 0 && !IsHighwayHidden(own, name)) tiles.push_back(list[size_t(at)].name);
     }
   }
   return tiles;
@@ -294,17 +296,18 @@ void GuitarHero::HighwayPanel(const ImRect& rect) {
   if (picture == kHighwayRandom) {
     std::vector<std::string> pool;
     for (const highway::Picture& p : highway_pictures_->List()) {
-      if (!p.unreadable && !p.no_preview && (!own_.highway_random_favorites || IsHighwayFavorite(own_, p.name))) {
+      if (!p.unreadable && !p.no_preview && !IsHighwayHidden(own_, p.name) &&
+          (!own_.highway_random_favorites || IsHighwayFavorite(own_, p.name))) {
         pool.push_back(p.name);
       }
     }
     if (pool.empty() && own_.highway_random_favorites) {
       for (const highway::Picture& p : highway_pictures_->List()) {
-        if (!p.unreadable && !p.no_preview) pool.push_back(p.name);
+        if (!p.unreadable && !p.no_preview && !IsHighwayHidden(own_, p.name)) pool.push_back(p.name);
       }
     }
     picture = pool.empty() ? std::string() : pool[size_t(ImGui::GetTime() / 3.0) % pool.size()];
-  } else if (!picture.empty() && highway_pictures_->Find(picture) < 0) {
+  } else if (!picture.empty() && (highway_pictures_->Find(picture) < 0 || IsHighwayHidden(own_, picture))) {
     picture.clear();  // not in the folder: the game shows its own
   }
   const highway::Texture* texture = picture.empty() ? nullptr : highway_pictures_->Large(picture);

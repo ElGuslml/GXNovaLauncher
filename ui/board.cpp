@@ -3,6 +3,7 @@
 #include "ui/board.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -398,6 +399,87 @@ bool BoardField(const char* id, const ImRect& rect, std::string* value, size_t m
   look.focused = col::kAccent;
   look.hint = ink::kWarmOff;
   return TextField(id, rect, value, max_chars, hint, &look);
+}
+
+float PanelNote(const ImRect& area, float y, Icon icon, ImU32 icon_color, ImU32 fill, ImU32 text_color,
+                std::string_view text, bool draw) {
+  constexpr Type kText{Font::kUiRegular, 17};
+  const float text_x = area.Min.x + Px(18.0f) + Px(20.0f) + Px(12.0f);
+  const float width = area.Max.x - Px(18.0f) - text_x;
+  const float text_h = DrawParagraph(kText, ImVec2(0, 0), width, 1.4f, 0, text, false);
+  const float h = text_h + Px(32.0f);
+  if (draw) {
+    FillRect(ImRect(ImVec2(area.Min.x, y), ImVec2(area.Max.x, y + h)), fill, 14.0f);
+    DrawIcon(icon, ImVec2(area.Min.x + Px(18.0f), y + Px(16.0f) + Px(2.0f)), 20.0f, icon_color, 2.0f);
+    DrawParagraph(kText, ImVec2(text_x, y + Px(16.0f)), width, 1.4f, text_color, text);
+  }
+  return h;
+}
+
+float PanelFact(const ImRect& area, float y, std::string_view name, std::string_view value, bool path) {
+  constexpr Type kName{Font::kUiRegular, 18};
+  constexpr Type kValue{Font::kUiBold, 18};
+  constexpr Type kPath{Font::kMonoMedium, 15};
+  const float h = Px(48.0f);
+  const float cy = y + h * 0.5f;
+  LabelMid(kName, area.Min.x, cy, ink::kWarmQuiet, name);
+  const float room = area.GetWidth() - MeasureText(kName, name).x - Px(24.0f);
+  std::string shown(value);
+  const Type& type = path ? kPath : kValue;
+  if (path) {
+    // The path's end: "…\DLC\Packs\pack02".
+    while (shown.size() > 1 && MeasureText(type, shown).x > room) {
+      size_t cut = 1;
+      while (cut < shown.size() && (uint8_t(shown[cut]) & 0xC0) == 0x80) ++cut;
+      shown = shown.substr(cut);
+      if (shown.rfind("\xE2\x80\xA6", 0) != 0) shown = "\xE2\x80\xA6" + shown;
+    }
+  } else {
+    shown = Ellipsize(type, shown, room);
+  }
+  LabelMid(type, area.Max.x - MeasureText(type, shown).x, cy, ink::kWhite, shown);
+  FillRect(ImRect(ImVec2(area.Min.x, y + h - Snap(Px(1.0f))), ImVec2(area.Max.x, y + h)), Hex(0xFFFFFF, 20));
+  return h;
+}
+
+GameBadgeLook GameBadgeOf(uint32_t title_id, std::string_view name) {
+  switch (title_id) {
+    case 0x41560883: return {"WOR", Hex(0xF26A2E), Hex(0x1A0E08)};
+    case 0x41560840: return {"GH5", Hex(0x4F8FF0), Hex(0x0A1424)};
+    case 0x4156085C: return {"BH", Hex(0xE3559C), Hex(0x24081A)};
+    case 0x41560830: return {"MET", Hex(0xC9CDD2), Hex(0x15181C)};
+    case 0x4156083D: return {"VH", Hex(0xF4C842), Hex(0x231A04)};
+    case 0x415607F7: return {"GH3", Hex(0xE04A3A), Hex(0x240A08)};
+    case 0x415608A8: return {"SH", Hex(0x55C08A), Hex(0x08201A)};
+    default: break;
+  }
+  std::string letters;
+  bool word = true;
+  for (char c : name) {
+    if (word && std::isalnum(uint8_t(c)) && letters.size() < 3) letters += char(std::toupper(uint8_t(c)));
+    word = c == ' ' || c == ':' || c == '-';
+  }
+  if (letters.empty()) letters = "?";
+  return {letters, Hex(0x8F96A0), Hex(0x14171B)};
+}
+
+void DrawGameBadge(const ImRect& rect, const GameBadgeLook& look, float rounding_dp) {
+  FillRect(rect, look.fill, rounding_dp);
+  const float size = std::clamp(rect.GetHeight() * 0.36f / Px(1.0f), 11.0f, 30.0f);
+  const Type type{Font::kTitle, look.letters.size() > 2 ? size * 0.74f : size, -0.01f};
+  const float w = MeasureText(type, look.letters).x;
+  LabelMid(type, rect.GetCenter().x - w * 0.5f, rect.GetCenter().y, look.text, look.letters);
+}
+
+float OutlineChip(const Type& type, float x, float center_y, std::string_view text, ImU32 border, ImU32 color,
+                  ImU32 fill, float pad_dp) {
+  const float w = MeasureText(type, text).x + Px(pad_dp * 2.0f);
+  const float h = LineHeight(type) + Px(8.0f);
+  const ImRect r(ImVec2(x, center_y - h * 0.5f), ImVec2(x + w, center_y + h * 0.5f));
+  if (fill) FillRect(r, fill, 5.0f);
+  if (border) StrokeRect(r, border, 5.0f);
+  LabelMid(type, x + Px(pad_dp), center_y, color, text);
+  return w;
 }
 
 }  // namespace ui

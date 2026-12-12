@@ -51,6 +51,11 @@ bool IsHighwayFavorite(const GuitarHeroOptions& o, std::string_view name) {
                      [&](const std::string& f) { return SameName(f, name); });
 }
 
+bool IsHighwayHidden(const GuitarHeroOptions& o, std::string_view name) {
+  return std::any_of(o.highways_hidden.begin(), o.highways_hidden.end(),
+                     [&](const std::string& f) { return SameName(f, name); });
+}
+
 void ToggleHighwayFavorite(GuitarHeroOptions& o, std::string_view name) {
   auto& favorites = o.highway_favorites;
   auto it = std::find_if(favorites.begin(), favorites.end(), [&](const std::string& f) { return SameName(f, name); });
@@ -102,12 +107,17 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
       }
     }
     o.highway_recent = SplitList(GetEscapedString(c, "launcher_highway_recent"), '|');
+    if (game::kHighwayGallery.hidden_cvar) {
+      o.highways_hidden = SplitList(GetEscapedString(c, game::kHighwayGallery.hidden_cvar), '|');
+    }
     if (o.highway_recent.size() > kHighwayRecentCount) o.highway_recent.resize(kHighwayRecentCount);
   }
   if (game::kCharacterImport) {
     o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
     o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
     o.venues_off = SplitList(GetEscapedString(c, "imported_venues_off"), '|');
+    o.songs_off = SplitList(GetEscapedString(c, "imported_songs_off"), '|');
+    o.encores_off = SplitList(GetEscapedString(c, "imported_venue_encores_off"), '|');
     o.import_offer_seen = GetBool(c, "launcher_import_offer_seen", false);
     o.ghwtde_folder = GetEscapedString(c, "launcher_ghwtde_folder");
     o.clonehero_folders = SplitList(GetEscapedString(c, "launcher_clonehero_folders"), '|');
@@ -177,6 +187,7 @@ void SaveModuleOptions(std::ostream& f) {
     f << gallery.favorites_cvar << " = \"" << Escaped(JoinList(o.highway_favorites)) << "\"\n";
     f << gallery.dim_cvar << " = \"" << o.highway_dim << "\"\n";
     f << gallery.image_dims_cvar << " = \"" << Escaped(JoinList(dims)) << "\"\n";
+    if (gallery.hidden_cvar) f << gallery.hidden_cvar << " = \"" << Escaped(JoinList(o.highways_hidden)) << "\"\n";
   }
   // The imported characters left out (launcher next, game::kCharacterImport): the game reads it at its start.
   if (game::kCharacterImport) {
@@ -184,6 +195,8 @@ void SaveModuleOptions(std::ostream& f) {
     // Mods > Instruments' and Mods > Stage's switches (GHWoRRecomp 2026-12-02): the game reads them at its start.
     f << "imported_instruments_off = \"" << Escaped(JoinList(o.instruments_off)) << "\"\n";
     f << "imported_venues_off = \"" << Escaped(JoinList(o.venues_off)) << "\"\n";
+    f << "imported_songs_off = \"" << Escaped(JoinList(o.songs_off)) << "\"\n";
+    f << "imported_venue_encores_off = \"" << Escaped(JoinList(o.encores_off)) << "\"\n";
     f << "launcher_import_offer_seen = " << (o.import_offer_seen ? "true" : "false") << "\n";
     f << "launcher_ghwtde_folder = \"" << Escaped(o.ghwtde_folder) << "\"\n";
     f << "launcher_clonehero_folders = \"" << Escaped(JoinList(o.clonehero_folders)) << "\"\n";

@@ -47,6 +47,19 @@ GXNova's redesign begins (4.0.0, 2026-12-11; GHWoRRecomp's local_docs/gxnova_lau
   up and down stay, A or B ends it (B no longer leaves the page meanwhile: the row being changed is read as the frame
   begins, `ui::EditingRowId`). The mouse's arrows still step it. The accent marks a row at work: a value changed, a
   button awaited, a calibration.
+- The DLC tab in the redesign (WoR-DLC-*, page_dlc_board.cpp; games whose `kDlcMode` is kFolder): its sections at the
+  left (LT and RT), the official DLC (the folder's card, the packages by game with a square per game, `ui::GameBadgeOf`;
+  a mixed switch for a game partly on; the copies an earlier launcher extracted) and the chosen row's panel (state, size,
+  format, game, file). `LibraryDlc::format` (LIVE, PIRS, CON). New pages `kDlcImport`, `kDlcImportGame`, `kDlcCustom`
+  and `Module::DrawBoard` for a module's sections. ui/board.h gains `PanelNote`, `PanelFact`, `OutlineChip`; a mixed
+  switch is the accent dimmed with a dash.
+- Guitar Hero (page_import_board.cpp): DLC > Import lists every source game (GH III's characters too) as a card, its
+  switch for all it brought, its panel (what it brings, Import again, Delete; before an import, the kinds to tick). A
+  game's page: its songs (search, title, artist, year, length, with MOCAP; `ReadImportedSongs` reads them from the
+  folder's own texts and banks), characters (the band in its songs, its guests, the drummer's kit, the looks),
+  instruments, venues (active and **each its encore stage**, `imported_venue_encores_off`; the brightness) and highways
+  (pictures, **each switched off**: `HighwayGallery::hidden_cvar`, left out of the gallery and of Random). **Each
+  imported song switched off**: `imported_songs_off`. DLC > Custom says coming soon.
 - `game::Choice::off_switch` (game_types.h): the cvar of a switch a row with several values replaced, whose first value
   is that switch off; an options file with the switch false reads as that value. GH Warriors of Rock's Effects: the
   depth of field's and the motion blur's strength rows, with 0 % (off), in place of their switches.

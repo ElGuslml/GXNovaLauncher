@@ -113,6 +113,7 @@ std::vector<ImportedInstrument> ReadImportedInstruments(const std::filesystem::p
 // src/imported_venues.cpp): its id (imported_venues_off's), its name and the pack holding it.
 struct ImportedVenue {
   std::string id, name, pack;
+  bool encore = true;  // its encore changes its stage (the definitions' encore, 1 when absent): listed twice in the game
 };
 // Every pack's venues of the game `game_id` (gh5, bh), in the packs' order then the definitions'.
 std::vector<ImportedVenue> ReadImportedVenues(const std::filesystem::path& mods_folder, std::string_view game_id);

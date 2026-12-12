@@ -115,6 +115,9 @@ struct HighwayGallery {
   // Launcher 3.32: a switch's cvar (kToggles) that keeps the notes' speed at the strike line whatever the perspective
   // (the time on the highway times the perspective's speed there, as the game does); null: none.
   const char* keep_speed_cvar = nullptr;
+  // GXNova: the pictures switched off (DLC > Import, a game's highways; names separated by |): out of the gallery and of
+  // a random choice. Null: none.
+  const char* hidden_cvar = nullptr;
 };
 
 // The preview's assets in the installed game (launcher 3.30): a Neversoft pak (CHNK-compressed; launcher 3.34: or one

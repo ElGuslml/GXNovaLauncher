@@ -37,8 +37,16 @@ enum class Page : int {
   kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsStage, kModsSound, kModsTools, kModsPacks,
   kModsCharacters, kModsInstruments, kCustomCharacters, kCustomSongs, kControls,
   kDisplay, kGraphics, kEffects, kAudio, kGame, kOnline, kUpdates,
-  kProfiles, kProfile, kProfileGame, kProfileEdit, kCount
+  kProfiles, kProfile, kProfileGame, kProfileEdit,
+  // GXNova's DLC tab (Gustavo's 2026-12-11 design, WoR-DLC-*): kDlc the official DLC, then the module's Import (its
+  // source games), a source game's page (what its import brought, switched on and off) and Custom (coming soon); under
+  // the DLC tab, in GXNova's board.
+  kDlcImport, kDlcImportGame, kDlcCustom, kCount
 };
+// The DLC tab's sections (GXNova): the official DLC and the module's.
+inline constexpr bool IsDlcPage(Page page) {
+  return page == Page::kDlc || (page >= Page::kDlcImport && page <= Page::kDlcCustom);
+}
 // The Settings tab's categories, kDisplay to kUpdates.
 inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kUpdates; }
 // The Mods tab's sections, kModsImport to kModsInstruments.
@@ -101,6 +109,13 @@ class Module {
   virtual void DrawPanel(Page, const ImRect&) {}
   // Reset (X) on a section: its own options to their defaults, after the game's switches of the section.
   virtual void ResetPage(Page) {}
+  // GXNova's DLC tab (Page::kDlcImport .. kDlcCustom): the page drawn in `window` (the board's, between its two bars;
+  // the DLC tab's sections at the left are the common code's, but on kDlcImportGame, whose own column it draws). False:
+  // nothing of its own there.
+  virtual bool DrawBoard(Page, const ImRect& window) {
+    (void)window;
+    return false;
+  }
   // The footer's hints while a window of its own is open, and on a page; none: the common ones.
   virtual std::optional<Hints> WindowHints() const { return {}; }
   virtual std::optional<Hints> PageHints(Page) const { return {}; }

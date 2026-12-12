@@ -115,6 +115,9 @@ bool GuitarHero::HasPage(Page page) const {
     case Page::kModsCharacters:
     case Page::kCustomCharacters:
     case Page::kCustomSongs:
+    case Page::kDlcImport:
+    case Page::kDlcImportGame:
+    case Page::kDlcCustom:
       return kImports;
     default:
       return false;
@@ -389,6 +392,39 @@ std::optional<Hints> GuitarHero::WindowHints() const {
 }
 
 std::optional<Hints> GuitarHero::PageHints(Page page) const {
+  // GXNova's DLC tab (page_import_board.cpp): Import's cards, a game's rows.
+  if (page == Page::kDlcImport) {
+    if (import_board_hints_ == 1) {
+      return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, gt().gx_open}, {HintKey::kX, gt().gx_all},
+                   {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+    }
+    return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info},
+                 {HintKey::kB, t_.hint_back}};
+  }
+  if (page == Page::kDlcImportGame) {
+    if (AnyRowEditing()) return Hints{{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};
+    const char* all = import_part_ == 0 || import_part_ == 3 ? gt().gx_all_songs : gt().gx_all_items;
+    switch (import_board_hints_) {
+      case 2:
+        return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_change}, {HintKey::kX, all},
+                     {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      case 3:
+        return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_edit}, {HintKey::kY, t_.more_info},
+                     {HintKey::kB, t_.hint_back}};
+      case 4:
+        return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_edit}, {HintKey::kB, t_.hint_back}};
+      case 5:
+        return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, gt().gx_open}, {HintKey::kX, gt().gx_all_items},
+                     {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      case 6:
+        return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kArrows, gt().gx_hint_active_encore},
+                     {HintKey::kA, t_.hint_change}, {HintKey::kX, all}, {HintKey::kB, t_.hint_back}};
+      default:
+        return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info},
+                     {HintKey::kB, t_.hint_back}};
+    }
+  }
+  if (page == Page::kDlcCustom) return Hints{{HintKey::kB, t_.hint_back}};
   switch (page) {
     case Page::kModsHighway:
     case Page::kModsStage:

@@ -348,7 +348,8 @@ const char* PageName(Page page) {
       "Settings: Display",
       "Settings: Graphics", "Settings: Effects", "Settings: Audio", "Settings: Game", "Settings: Online",
       "Settings: Updates",
-      "Profiles",       "Profile",       "Profile: a game",   "Profile: edit"};
+      "Profiles",       "Profile",       "Profile: a game",   "Profile: edit",
+      "DLC: Import",    "DLC: a game",   "DLC: Custom"};
   static_assert(std::size(kNames) == size_t(Page::kCount));
   return page < Page::kCount ? kNames[int(page)] : "?";
 }
@@ -438,6 +439,7 @@ void App::BoardPage(ImVec2 size) {
     default:
       if (IsSettingsPage(page_)) SettingsBoard(window);
       if (page_ == Page::kControls) ControlsBoard(window);
+      if (IsDlcPage(page_)) DlcBoard(window);
       break;
   }
   TopBar(window);
@@ -549,6 +551,7 @@ void App::FrameContents(ImVec2 size) {
   if (int key = IsSettingsPage(page_)  ? int(Page::kDisplay)
                 : IsModsPage(page_)    ? int(Page::kModsImport)
                 : IsCustomPage(page_)  ? int(Page::kCustomCharacters)
+                : IsDlcPage(page_) && page_ != Page::kDlcImportGame ? int(Page::kDlc)
                                        : int(page_);
       key != fade_key_) {
     if (fade_key_ >= 0) StartFade();
@@ -578,7 +581,14 @@ void App::FrameContents(ImVec2 size) {
       BoardPage(size);
       break;
     case Page::kDlc:
-      DlcPage(main);
+    case Page::kDlcImport:
+    case Page::kDlcImportGame:
+    case Page::kDlcCustom:
+      if (board) {
+        BoardPage(size);
+      } else {
+        DlcPage(main);
+      }
       break;
     case Page::kControls:
       if (old_pages_) {

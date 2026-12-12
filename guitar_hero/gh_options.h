@@ -34,6 +34,12 @@ struct GuitarHeroOptions {
   // venues left out, by their ids (imported_instruments_off, imported_venues_off, '|' between them).
   std::vector<std::string> instruments_off;
   std::vector<std::string> venues_off;
+  // GXNova's DLC > Import, a game's page: its songs switched off (imported_songs_off, their names: dlc451, ...), its
+  // venues' encore stages switched off (imported_venue_encores_off, venue ids) and its highway pictures switched off
+  // (kHighwayGallery.hidden_cvar, file names).
+  std::vector<std::string> songs_off;
+  std::vector<std::string> encores_off;
+  std::vector<std::string> highways_hidden;
   // Play's offer to import from the player's other Guitar Hero recomps, until Mods > Import is first opened
   // (launcher_import_offer_seen).
   bool import_offer_seen = false;
@@ -74,6 +80,8 @@ inline constexpr bool kHighwayPictures = game::kHighwayPreview && game::kHighway
 std::string HighwayImageDim(const GuitarHeroOptions& o, std::string_view name);
 void SetHighwayImageDim(GuitarHeroOptions& o, std::string_view name, std::string_view value);
 bool IsHighwayFavorite(const GuitarHeroOptions& o, std::string_view name);
+// A picture switched off in DLC > Import (highways_hidden): out of the gallery and of a random choice.
+bool IsHighwayHidden(const GuitarHeroOptions& o, std::string_view name);
 void ToggleHighwayFavorite(GuitarHeroOptions& o, std::string_view name);
 // The picture used: first in the recent ones.
 void AddHighwayRecent(GuitarHeroOptions& o, std::string_view name);

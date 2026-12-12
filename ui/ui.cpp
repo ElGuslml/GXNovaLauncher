@@ -1304,10 +1304,20 @@ void DrawToggle(ImVec2 pos, bool value, bool enabled, bool mixed, bool hovered) 
   if (hovered && enabled) {
     track = Brighten(track);
   }
+  // GXNova: mixed is the accent dimmed with a light knob in the middle holding a dash.
+  if (mixed && enabled) {
+    track = Fade(col::kAccent, hovered ? 0.55f : 0.45f);
+    border = Fade(col::kAccent, 0.6f);
+  }
   FillRect(rect, track, 15.0f);
   StrokeRect(rect, border, 15.0f);
   float knob_x = mixed && enabled ? rect.Min.x + Px(16.0f) : on ? rect.Min.x + Px(27.0f) : rect.Min.x + Px(5.0f);
+  if (mixed && enabled) knob = Hex(0xF2EEE6);
   FillRect(ImRect(ImVec2(knob_x, rect.Min.y + Px(5.0f)), ImVec2(knob_x + Px(20.0f), rect.Min.y + Px(25.0f))), knob, 10.0f);
+  if (mixed && enabled) {
+    FillRect(ImRect(ImVec2(knob_x + Px(5.0f), rect.Min.y + Px(14.0f)), ImVec2(knob_x + Px(15.0f), rect.Min.y + Px(16.0f))),
+             Fade(col::kAccent, 0.9f), 1.0f);
+  }
 }
 
 bool ArrowButton(const char* id, ImVec2 pos, bool left, bool active) {

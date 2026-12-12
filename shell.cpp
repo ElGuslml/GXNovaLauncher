@@ -40,6 +40,12 @@ bool HasPage(const Module& module, Page page) {
 
 }  // namespace
 
+bool App::IsBoardPage(Page page) {
+  return page == Page::kPlay || page == Page::kAchievements || page == Page::kControls || IsSettingsPage(page) ||
+         (page >= Page::kProfiles && page < Page::kCount && !IsDlcPage(page)) ||
+         (IsDlcPage(page) && game::kDlcMode == game::DlcMode::kFolder);
+}
+
 // The tab a page is under: the settings' categories are one tab; the profile's pages none.
 Page App::TabOf(Page page) {
   switch (page) {
@@ -61,6 +67,10 @@ Page App::TabOf(Page page) {
       return Page::kModsImport;
     case Page::kCustomSongs:
       return Page::kCustomCharacters;
+    case Page::kDlcImport:
+    case Page::kDlcImportGame:
+    case Page::kDlcCustom:
+      return Page::kDlc;
     case Page::kProfiles:
     case Page::kProfile:
     case Page::kProfileGame:
@@ -168,6 +178,8 @@ Page App::BackPage() const {
       return Page::kProfile;
     case Page::kProfileEdit:
       return edit_back_;
+    case Page::kDlcImportGame:
+      return Page::kDlcImport;
     default:
       return Page::kPlay;
   }
@@ -594,6 +606,22 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kDlc: {
       // The folder mode's page has "More info" (Y); the extracting mode's, its installed rows only.
       constexpr bool folder = game::kDlcMode == game::DlcMode::kFolder;
+      // GXNova's (page_dlc_board.cpp): up and down, A on the row, X a game's packages all at once, Y the folder's help.
+      if (folder && !old_pages_) {
+        switch (dlc_focus_kind_) {
+          case 1:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.dlc_hint_fold},
+                    {HintKey::kX, dlc_focus_all_on_ ? t_.dlc_hint_all_off : t_.dlc_hint_all_on},
+                    {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+          case 2:
+          case 3:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_change}, {HintKey::kY, t_.more_info},
+                    {HintKey::kB, t_.hint_back}};
+          default:
+            return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info},
+                    {HintKey::kB, t_.hint_back}};
+        }
+      }
       switch (dlc_focus_kind_) {
         case 1:
           return {{HintKey::kA, t_.dlc_hint_fold},

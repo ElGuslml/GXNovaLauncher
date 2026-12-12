@@ -31,6 +31,7 @@
 #include "highway.h"
 #include "module.h"
 #include "settings_rows.h"
+#include "song_import.h"
 
 namespace launcher {
 
@@ -53,6 +54,7 @@ class GuitarHero final : public Module {
   void ResetPage(Page page) override;
   std::optional<Hints> WindowHints() const override;
   std::optional<Hints> PageHints(Page page) const override;
+  bool DrawBoard(Page page, const ImRect& window) override;
   std::function<void()> PackGoes(const std::filesystem::path& folder) override;
 
  private:
@@ -159,6 +161,8 @@ class GuitarHero final : public Module {
     size_t own_venues = 0;                        // of them in its own pack (venue_import.h)
     size_t own_highways = 0;                      // its pack's highways in the gallery's folder (highway_import.h)
     size_t songs = 0;                             // its songs in the DLC folder (song_import.h)
+    std::vector<ImportedSong> song_list;          // them, with their titles (GXNova's DLC > Import)
+    std::vector<std::string> highway_names;       // its highways' pictures' file names (UTF-8), in the gallery's folder
     std::vector<WtdeMod> mods;                    // GHWT:DE: the mods of its folder (Custom > Characters)
     std::map<std::string, ImportResult::LeftOut> left_out;  // GHWT:DE: those its last import left out, by folder
   };
@@ -200,6 +204,39 @@ class GuitarHero final : public Module {
   std::map<std::string, bool> import_unticked_;  // "<game>/<kind>" the player unticked
   std::vector<SourceGame> import_queue_;         // Import all ticked: the games waiting for their turn
   int import_focus_kind_ = 0;                    // the footer's hints: 0 a button, 1 a tick
+  // GXNova's DLC tab (page_import_board.cpp; Gustavo's 2026-12-11 design, WoR-DLC-Importar*): Import's list of source
+  // games (a card each: its state, its buttons, its switch for all it brought) with the chosen one's panel, a source
+  // game's page (at its left the way back, its card and what it brought; its songs with a search, characters with
+  // their band and guests, instruments, venues with their encore, highways; the chosen row's panel), and Custom's
+  // (coming soon). Each switch is written at once into the options; the game reads them when it starts.
+  void ImportListBoard(const ImRect& window);
+  void ImportGameBoard(const ImRect& window);
+  void CustomBoard(const ImRect& window);
+  // Everything a source game brought on or off: its songs, looks, instruments, venues and highways (its pack switched
+  // on too when it was off).
+  void SetGameAllOn(SourceGame game, bool on);
+  // What a source game brought, and how much of it is on (its pack switched off: its characters, instruments off).
+  struct GameCounts {
+    int songs = 0, songs_on = 0;
+    int looks = 0, looks_on = 0;
+    int instruments = 0, instruments_on = 0, guitars = 0, basses = 0;
+    int venues = 0, venues_on = 0;
+    int highways = 0, highways_on = 0;
+    bool pack_off = false;
+    int Total() const { return songs + looks + instruments + venues + highways; }
+    int On() const { return songs_on + looks_on + instruments_on + venues_on + highways_on; }
+  };
+  GameCounts CountsOf(const CharacterSource& source) const;
+  SourceGame import_game_ = SourceGame::kGhvh;  // the game whose page is open
+  int import_part_ = 0;                          // its part: 0 songs, 1 characters, 2 instruments, 3 venues, 4 highways
+  std::string import_list_chosen_;               // Import's chosen card (a game's id) or "all"
+  std::string import_row_[5];                    // each part's chosen row
+  std::string import_search_;                    // the songs' search (UTF-8)
+  int import_venue_column_ = 0;                  // the venues' switch the controller is on: 0 active, 1 encore
+  // The footer's hints: 0 a button, 1 a source's card, 2 a row with a switch, 3 a row with values, 4 the search, 5 a
+  // group's row, 6 a venue's row.
+  int import_board_hints_ = 0;
+
   // Custom > Characters (page_custom.cpp): GHWT:DE's folder, its mods and the preview of the one chosen.
   void CustomCharactersCategory(const ImRect& rect);
   void CustomSongsCategory(const ImRect& rect);
