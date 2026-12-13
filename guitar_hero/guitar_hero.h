@@ -260,6 +260,18 @@ class GuitarHero final : public Module {
     std::future<CloneHeroResult> result;
   };
   void ReadCloneHero();    // the library the last scan left
+  // The same on a thread, while the drum generation writes the library (a library of 100,000 songs takes 0.5 s to read
+  // and 1 s to sort into its lists): TakeCloneHeroRead puts it in place once read, and keeps the lists when the songs
+  // are the same ones in the same folders (only their drums changed).
+  void ReadCloneHeroLater();
+  void TakeCloneHeroRead();
+  struct LibraryRead {
+    CloneHeroLibrary library;
+    int charters = 0;
+  };
+  std::future<LibraryRead> songs_reading_;
+  int songs_read_serial_ = 0;   // one more at each read; a read on the thread started before another is dropped
+  int songs_reading_serial_ = 0;
   void BrowseCloneHero();  // a folder chosen: added to clonehero_folders and read (PollCloneHero)
   void StartCloneHero();
   void PollCloneHero();

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <string>
+
 #include <cstdint>
 
 namespace launcher {
@@ -184,7 +186,6 @@ struct GuitarHeroTexts {
   const char* gen_cancelled;
   const char* gen_cancel_confirm;
   const char* gen_cancel_action;
-  const char* gen_failed;
   const char* gen_failed_audio;
   const char* gen_failed_record;
   const char* songs_folder_add;
@@ -208,6 +209,15 @@ struct GuitarHeroTexts {
   const char* songs_converting;
   const char* songs_counts;
   const char* songs_done;
+  // Counts with their singular: [0] for one, [1] otherwise; %s the number (CountText).
+  const char* n_songs[2];
+  const char* n_charters[2];
+  const char* n_excluded[2];
+  const char* n_drum_charts[2];
+  const char* n_drum_stems[2];
+  const char* n_generated[2];
+  const char* n_failed[2];
+  const char* songs_done_one[2];  // songs_done for one song: [0] unchanged, [1] new or changed
   const char* songs_missing;
   const char* songs_many;  // past kManySongs: the game takes longer to start (%s the count)
   const char* songs_failed;
@@ -442,5 +452,8 @@ struct GuitarHeroTexts {
 
 // In the language of the launcher's texts; a text it lacks is the English one.
 const GuitarHeroTexts& GhTextsFor(uint32_t language);
+
+// A count as its text: forms[0] for one, forms[1] otherwise, the number grouped by thousands ("12 431").
+std::string CountText(const char* const (&forms)[2], int n);
 
 }  // namespace launcher

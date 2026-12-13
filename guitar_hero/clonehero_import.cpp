@@ -1674,11 +1674,39 @@ void StampFile(uint64_t& h, const fs::path& p) {
   h = Fnv(h, &time, sizeof time);
 }
 
+// The song's pak beside the library (its file line's host path: charts\<id>_song.pak.z, compressed, or
+// charts\<id>_song.pak.xen, as scans before 2026-12-13 wrote it), without "charts\".
+std::string PakFileOf(const Block& b) {
+  const std::string file = b.Get("file");
+  const size_t bar = file.find('|');
+  if (bar == std::string::npos) return b.Get("id") + "_song.pak.xen";
+  std::string host = file.substr(bar + 1, file.find('|', bar + 1) - bar - 1);
+  if (host.starts_with("charts\\")) host.erase(0, 7);
+  return host;
+}
+
+// Whether a file of charts\ is a song's pak (either kind).
+bool IsPakName(const std::string& lower) {
+  return lower.ends_with("_song.pak.xen") || lower.ends_with("_song.pak.z");
+}
+
+// The pak as the game reads it from charts\ (src/clonehero_songs.cpp, PackedReader): "GXZ1", the pak's size (32 bits,
+// little-endian), then the pak in raw deflate. A song's pak is mostly its singer's mouth (.ska): 503 KB become 215
+// (zlib 6 on 455 paks; local_docs/149). Empty when it does not get smaller.
+Bytes PackPak(const Bytes& pak) {
+  const Bytes z = gh::Deflate(pak);
+  if (z.empty() || z.size() + 8 >= pak.size()) return {};
+  Bytes out{'G', 'X', 'Z', '1'};
+  for (int i = 0; i < 4; ++i) out.push_back(uint8_t(pak.size() >> (8 * i)));
+  out.insert(out.end(), z.begin(), z.end());
+  return out;
+}
+
 // Whether the song is as the last scan left it.
 bool Unchanged(Work& w, uint64_t stamp, const fs::path& charts) {
   w.stamp = Hex16(stamp);
   std::error_code ec;
-  if (!w.old || w.old->Get("stamp") != w.stamp || !fs::file_size(charts / PathOf(w.old->Get("id") + "_song.pak.xen"), ec) || ec) {
+  if (!w.old || w.old->Get("stamp") != w.stamp || !fs::file_size(charts / PathOf(PakFileOf(*w.old)), ec) || ec) {
     return false;
   }
   w.reuse = true;
@@ -2001,7 +2029,15 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
     return;
   }
   const std::string file = w.id + "_song.pak.xen";
-  WriteWhole(charts / PathOf(file), pak.data(), pak.size());
+  // Compressed beside the library (the game inflates it when it opens it); the other kind of before taken away.
+  const Bytes packed = PackPak(pak);
+  const std::string host = packed.empty() ? file : w.id + "_song.pak.z";
+  if (packed.empty()) WriteWhole(charts / PathOf(host), pak.data(), pak.size());
+  else WriteWhole(charts / PathOf(host), packed.data(), packed.size());
+  {
+    std::error_code ec;
+    fs::remove(charts / PathOf(packed.empty() ? w.id + "_song.pak.z" : file), ec);
+  }
 
   std::string year;
   for (const std::string& s : {Get(w.ini, "year"), Get(source.song, "year")}) {
@@ -2055,7 +2091,8 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   b.Add("folder", Utf8Of(w.folder));
   b.Add("chart", w.hash);
   b.Add("stamp", w.stamp);
-  b.Add("file", "data\\songs\\" + file + "|charts\\" + file);  // its place beside library.txt
+  // Its place beside library.txt; compressed, the pak's own size after it (the game lists it without opening it).
+  b.Add("file", "data\\songs\\" + file + "|charts\\" + host + (packed.empty() ? "" : "|" + std::to_string(pak.size())));
   for (const auto& [name, span] : w.stems) {
     const std::string playback = w.stems.size() == 1 ? "song" : name;
     if (playback != name) b.Add("drum_stem", "1");
@@ -2070,11 +2107,25 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   w.made = std::move(b);
 }
 
-// `each` over every item on several threads; `cancel` stops it (Cancelled thrown), a first exception too.
+// The QBKeys of the disc's song names (ReserveCloneHeroIds).
+std::mutex g_disc_mutex;
+std::vector<uint32_t> g_disc_keys;
+bool g_disc_read = false;
+
+// The processor's hardware threads (1 when Windows does not say).
+unsigned HardwareThreads() { return std::max(1u, std::thread::hardware_concurrency()); }
+
+// The scan's threads: the processor's but one (for the launcher's window), at most 16 (each holds a song's chart and
+// pak: ~15 MB). A processor of 4 threads gets 3; one of 24, 16.
+unsigned ScanThreads() { return std::clamp(HardwareThreads() - 1, 1u, 16u); }
+
+// `each` over every item on several threads; `cancel` stops it (Cancelled thrown), a first exception too. Never more
+// threads than the processor has, one left for the launcher's window (the scan asks for 6: a processor of 4 threads
+// gets 3, one of 2 gets 1).
 template <typename F>
 void Parallel(size_t count, const std::atomic<bool>* cancel, F&& each,
-              unsigned threads = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u),
-              bool low_priority = false) {
+              unsigned threads = std::clamp(HardwareThreads() / 2, 1u, 6u), bool low_priority = false) {
+  threads = std::clamp(threads, 1u, std::max(1u, HardwareThreads() - 1));
   std::atomic<size_t> next{0};
   std::atomic<bool> stop{false};
   std::exception_ptr failed;
@@ -2302,7 +2353,7 @@ CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
 namespace {
 
 unsigned DrumWorkers() {
-  const unsigned typical = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u);
+  const unsigned typical = std::clamp(HardwareThreads() / 2, 1u, 6u);
   MEMORYSTATUSEX memory{};
   memory.dwLength = sizeof memory;
   if (!GlobalMemoryStatusEx(&memory)) return 1;
@@ -2468,7 +2519,7 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     const DrumScan drums{folder, drum_choice, drum_again, cancel, ai ? &*ai : nullptr};
     Parallel(works.size(), cancel, [&](size_t i) {
       if (!works[i].out) Look(works[i], charts, drums);
-    }, 6, analysis != nullptr);
+    }, ScanThreads(), analysis != nullptr);
 
     // The ids: the song's of before in the same folder; else the one its chart has had (moved, renamed, or taken out and
     // put back: ids.txt, and the library before); else the chart's hash. The same chart twice is one song.
@@ -2488,6 +2539,10 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     // the keys of the downloaded and imported songs' names, dlc1 to dlc2999 (GHWoRRecomp's local_docs/149).
     std::unordered_set<uint32_t> keys;
     for (int n = 1; n < 3000; ++n) keys.insert(gh::Key("dlc" + std::to_string(n)));
+    {
+      std::lock_guard lock(g_disc_mutex);  // the disc's own songs (ReserveCloneHeroIds)
+      keys.insert(g_disc_keys.begin(), g_disc_keys.end());
+    }
     // The songs in their folders of before first: another's chart cannot take their id, and theirs is kept.
     for (Work& w : works) {
       if (w.out || !w.old) continue;
@@ -2510,7 +2565,7 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
       if (!works[i].out) Make(works[i], charts, drums, analysis != nullptr);
       const int n = ++done;
       if (progress) progress(n, total);
-    }, 6, analysis != nullptr);
+    }, ScanThreads(), analysis != nullptr);
 
     if (analysis) {
       SummarizeSongs(works, before, folder, scope, library_only, *analysis, result, cancel);
@@ -2525,7 +2580,7 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     const std::vector<std::string> list_names = CloneHeroListNames(roots, renames);
     auto add = [&](const Block& b) {
       AddSong(text, b, roots, list_names, renames);
-      files.insert(LowerAscii(b.Get("id") + "_song.pak.xen"));
+      files.insert(LowerAscii(PakFileOf(b)));
       ++result.songs;
     };
     for (const Work& w : works) {
@@ -2542,7 +2597,7 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     for (const Block& b : before) {
       const std::wstring key = PathKey(PathOf(FolderOf(b)));
       if (!std::any_of(missing.begin(), missing.end(), [&](const std::wstring& root) { return Under(key, root); })) continue;
-      if (files.count(LowerAscii(b.Get("id") + "_song.pak.xen"))) continue;
+      if (files.count(LowerAscii(PakFileOf(b)))) continue;
       add(b);
     }
     WriteIds(folder, ids);  // before the library: whatever happens then, the ids are kept
@@ -2553,7 +2608,7 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     std::vector<fs::path> stale;
     for (fs::directory_iterator it(charts, ec), end; !ec && it != end; it.increment(ec)) {
       const std::string name = LowerAscii(Utf8Of(it->path().filename()));
-      if (name.size() > 13 && name.substr(name.size() - 13) == "_song.pak.xen" && !files.count(name)) stale.push_back(it->path());
+      if (IsPakName(name) && !files.count(name)) stale.push_back(it->path());
     }
     for (const fs::path& p : stale) fs::remove(p, ec);
     result.ok = true;
@@ -2864,6 +2919,23 @@ std::vector<std::string> CloneHeroListNames(const std::vector<fs::path>& roots, 
   return names;
 }
 
+void ReserveCloneHeroIds(const fs::path& game_files) {
+  std::lock_guard lock(g_disc_mutex);
+  if (g_disc_read || game_files.empty()) return;
+  g_disc_read = true;
+  static constexpr std::string_view kEnd = "_song.pak.xen";
+  std::error_code ec;
+  for (fs::directory_iterator it(game_files / L"data" / L"compressed" / L"SONGS", ec), end; !ec && it != end;
+       it.increment(ec)) {
+    const std::string name = Utf8Of(it->path().filename());
+    if (name.size() <= kEnd.size()) continue;
+    std::string tail = name.substr(name.size() - kEnd.size());
+    std::transform(tail.begin(), tail.end(), tail.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (tail == kEnd) g_disc_keys.push_back(gh::Key(name.substr(0, name.size() - kEnd.size())));
+  }
+  Log("clone hero: %d song names of the disc kept off the new ids", int(g_disc_keys.size()));
+}
+
 void RemoveCloneHero(const fs::path& folder) {
   std::error_code ec;
   // The songs' ids are remembered first (ids.txt stays): put back, they keep their scores.
@@ -2879,7 +2951,7 @@ void RemoveCloneHero(const fs::path& folder) {
   std::vector<fs::path> charts;
   for (fs::directory_iterator it(folder / L"charts", ec), end; !ec && it != end; it.increment(ec)) {
     const std::string name = LowerAscii(Utf8Of(it->path().filename()));
-    if (name.rfind("ch_", 0) == 0 && name.find("_song.pak.xen") != std::string::npos) charts.push_back(it->path());
+    if (name.rfind("ch_", 0) == 0 && IsPakName(name)) charts.push_back(it->path());
   }
   for (const fs::path& p : charts) fs::remove(p, ec);
   fs::remove(folder / L"charts", ec);  // only when empty

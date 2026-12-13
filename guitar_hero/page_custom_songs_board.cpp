@@ -180,7 +180,14 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   y += Px(18.0f);
   {
     const bool stacked = !scanning && chosen && !songs.empty() && right - left < Px(1020);
-    const ImRect card(ImVec2(left, y), ImVec2(right, y + Px(stacked ? 139.0f : scanning ? 128.0f : 104.0f)));
+    constexpr Type kLabel{Font::kMono, 12, 0.14f};
+    constexpr Type kPath{Font::kMonoMedium, 17};
+    constexpr Type kState{Font::kUiRegular, 16};
+    // Stacked, the buttons' row goes under the three lines of text (their own heights: a fixed card was too short for
+    // them at some sizes, and the buttons covered the last line).
+    const float text_h = Px(22.0f) + LineHeight(kLabel) + Px(4.0f) + LineHeight(kPath) + Px(4.0f) + LineHeight(kState);
+    const float stacked_h = std::max(Px(139.0f), text_h + Px(12.0f + 44.0f + 11.0f));
+    const ImRect card(ImVec2(left, y), ImVec2(right, y + (stacked ? stacked_h : Px(scanning ? 128.0f : 104.0f))));
     FillRect(card, Hex(0xFFFFFF, 8), 18.0f);
     StrokeRect(card, Hex(0xFFFFFF, 18), 18.0f);
     const float cy = card.Min.y + Px(52.0f);
@@ -235,9 +242,6 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     const float text_x = square.Max.x + Px(22.0f);
     const float text_right = stacked ? card.Max.x - Px(22.0f) : x - Px(8.0f);
     const float text_width = std::max(Px(60.0f), text_right - text_x);
-    constexpr Type kLabel{Font::kMono, 12, 0.14f};
-    constexpr Type kPath{Font::kMonoMedium, 17};
-    constexpr Type kState{Font::kUiRegular, 16};
     float ty = card.Min.y + Px(22.0f);
     DrawLabel(kLabel, ImVec2(text_x, ty), ink::kWarmNote, Upper(gt().custom_folder));
     ty += LineHeight(kLabel) + Px(4.0f);
@@ -256,7 +260,8 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       state = songs_notice_;
       state_color = songs_notice_error_ ? ink::kRed : ink::kGreen;
     } else if (any) {
-      state = Text(gt().songs_counts, Grouped(int(songs.size())).c_str(), Grouped(songs_charters_).c_str());
+      state = Text(gt().songs_counts, CountText(gt().n_songs, int(songs.size())).c_str(),
+                   CountText(gt().n_charters, songs_charters_).c_str());
     } else {
       state = chosen ? gt().songs_none : gt().songs_choose_text;
     }
@@ -366,7 +371,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     for (size_t i = 0; i < songs.size(); ++i) {
       for (int p = 0; p < 3; ++p) parts_count[p] += (songs[i].parts >> p) & 1u;
     }
-    auto songs_word = [&](int n) { return Text(n == 1 ? "%s song" : "%s songs", Grouped(n).c_str()); };
+    auto songs_word = [&](int n) { return CountText(gt().n_songs, n); };
     std::vector<View> views;
     views.push_back({0, 0, gt().songs_filter_all, songs_word(int(songs.size())), Icon::kPackage});
     views.push_back({0, 1, gt().songs_filter_guitar, songs_word(parts_count[0]), Icon::kGuitar});

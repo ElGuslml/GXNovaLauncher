@@ -3,7 +3,8 @@
 // song's chart (a few KB) is converted to the game's own format, once, into
 //   <user data>\clonehero\library.txt        the songs, read by the game at its start and by the Songs page
 //   <user data>\clonehero\left_out.txt       the songs it cannot use and why
-//   <user data>\clonehero\charts\<id>_song.pak.xen
+//   <user data>\clonehero\charts\<id>_song.pak.z   compressed ("GXZ1", the size, raw deflate; the game inflates it):
+//                                            half the bytes; scans before 2026-12-13 wrote <id>_song.pak.xen, kept
 //   <user data>\clonehero\ids.txt            every id ever given, by its chart's hash; never removed
 //   <user data>\clonehero\drums\<key>.txt    the drummer's hits heard in a song's audio; never removed
 //   <user data>\clonehero\list_names.txt     the names the player gave lists; never removed
@@ -176,6 +177,9 @@ CloneHeroResult ScanCloneHero(const std::vector<std::filesystem::path>& roots, c
                               CloneHeroDrums drums = CloneHeroDrums::kNone,
                               const std::function<void(int done, int total)>& progress = {},
                               const std::atomic<bool>* cancel = nullptr, bool drum_again = false);
+// The songs on the game's disc (`game_files`: its data/compressed/SONGS/<name>_song.pak.xen): no new id is given the
+// QBKey of one of their names. Read once a launcher, before the first scan.
+void ReserveCloneHeroIds(const std::filesystem::path& game_files);
 // Takes the songs out of the game: the library and the converted charts (the player's folders, scores and ids stay).
 void RemoveCloneHero(const std::filesystem::path& folder);
 

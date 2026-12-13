@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+Custom > Songs' counts in the launcher's language and in the singular: the views' "%s songs" was English in every
+language, and one song read "1 canciones · 1 charters". Counts are pairs of forms (`n_songs`, `n_charters`,
+`n_excluded`, `n_drum_charts`, `n_drum_stems`, `n_generated`, `n_failed`, `songs_done_one`; `CountText`) in five
+languages, used by the views, the folders' card, the scan's notice and the generation dialog and strip. The stacked
+folders' card is as tall as its three lines and the buttons' row (at 1920x1080 the buttons covered its last line).
+
 Custom songs with large libraries (GHWoRRecomp's local_docs/149, measured with 10,000 songs):
 - The scan let go of each chart after reading it: `w.chart = {}` kept the vector's memory, so every chart stayed until
   the scan ended (722 MB at its peak; 107 MB now). Adding a folder (its analysis) 1.0 GB -> 0.4 GB.
@@ -13,6 +19,16 @@ Custom songs with large libraries (GHWoRRecomp's local_docs/149, measured with 1
 - Accepting the generation dialog takes the chosen songs out of the queue in one pass (124 ms of frozen page -> 14 ms).
 - A new song id is kept off another id's QBKey and off dlc1..dlc2999's (the game knows a song by that 32-bit key; at
   100,000 songs about one clash is expected). Ids songs already have are kept.
+- The song paks are written compressed (`<id>_song.pak.z`: "GXZ1", the size, raw deflate; the game inflates one when it
+  opens it): 89 MB -> 44.6 MB for 159 songs, about 50 GB -> 25 GB at 100,000. Paks of earlier scans stay as they are
+  and are used.
+- The scan uses the processor's threads but one, up to 16 (was 6), and nothing that runs on several threads asks for
+  more threads than the processor has (a processor of 4 threads: 3). 10,000 songs: 30.6 s with the compression (33 s
+  before without it, 65 s with it on 6 threads).
+- While the drummer generation writes the library, the page reads it on a thread and keeps its lists when the songs are
+  the same ones (100,000 songs: a 630 ms freeze every time the library was written -> 17 ms at most).
+- New ids are also kept off the QBKeys of the songs on the game's disc (its data\compressed\SONGS; 167 in Warriors of
+  Rock).
 - Past 25,000 songs, Custom > Songs says under the folders' card that the game takes longer to start and to open its
   song list (`songs_many`, five languages; ~27 s and ~11 s with 100,000 songs).
 

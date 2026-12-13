@@ -21,6 +21,7 @@
 #include <imgui_internal.h>
 
 #include "guitar_hero.h"
+#include "install.h"
 #include "game.h"
 #include "launcher_log.h"
 #include "rockband_import.h"
@@ -62,16 +63,60 @@ std::string Grouped(int n) {
 
 }  // namespace
 
+namespace {
+
+int CountCharters(const CloneHeroLibrary& library) {
+  std::unordered_set<std::string> charters;
+  for (const CloneHeroSong& s : library.songs) {
+    if (!s.charter.empty()) charters.insert(SearchText(s.charter));
+  }
+  return int(charters.size());
+}
+
+}  // namespace
+
 void GuitarHero::ReadCloneHero() {
+  ++songs_read_serial_;  // a read still on the thread is older than this one
   songs_library_ = ReadCloneHeroLibrary(CloneHeroFolder(exe_dir_));
   songs_read_ = true;
   songs_dirty_ = true;
   songs_lists_stale_ = true;
-  std::unordered_set<std::string> charters;
-  for (const CloneHeroSong& s : songs_library_.songs) {
-    if (!s.charter.empty()) charters.insert(SearchText(s.charter));
+  songs_charters_ = CountCharters(songs_library_);
+}
+
+void GuitarHero::ReadCloneHeroLater() {
+  if (songs_reading_.valid()) return;  // one at a time: the next change is read after it
+  songs_reading_serial_ = ++songs_read_serial_;
+  songs_reading_ = std::async(std::launch::async, [folder = CloneHeroFolder(exe_dir_)] {
+    LibraryRead read;
+    read.library = ReadCloneHeroLibrary(folder);
+    read.charters = CountCharters(read.library);
+    return read;
+  });
+}
+
+void GuitarHero::TakeCloneHeroRead() {
+  if (!songs_reading_.valid() || songs_reading_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+  LibraryRead read;
+  try {
+    read = songs_reading_.get();
+  } catch (const std::exception& e) {
+    Log("clone hero: the library could not be read: %s", e.what());
+    return;
   }
-  songs_charters_ = int(charters.size());
+  if (songs_reading_serial_ != songs_read_serial_) return;  // read again meanwhile, on this thread
+  const std::vector<CloneHeroSong>& was = songs_library_.songs;
+  const std::vector<CloneHeroSong>& now = read.library.songs;
+  // The lists are made from each song's folder, by its index: the same songs in the same places keep them.
+  const bool same = songs_read_ && was.size() == now.size() &&
+                    std::equal(was.begin(), was.end(), now.begin(), [](const CloneHeroSong& a, const CloneHeroSong& b) {
+                      return a.id == b.id && a.folder == b.folder && a.package == b.package;
+                    });
+  songs_library_ = std::move(read.library);
+  songs_charters_ = read.charters;
+  songs_read_ = true;
+  songs_dirty_ = true;
+  if (!same) songs_lists_stale_ = true;
 }
 
 void GuitarHero::BrowseCloneHero() {
@@ -111,6 +156,7 @@ void GuitarHero::StartCloneHero() {
   if (!songs_add_root_.empty()) roots.push_back(songs_add_root_);
   CloneHeroJob* raw = job.get();
   const std::filesystem::path out = CloneHeroFolder(exe_dir_);
+  ReserveCloneHeroIds(GameFilesFolder(exe_dir_));
   job->result = std::async(std::launch::async, [raw, roots, out] {
     // No drummer is heard for songs without a drum chart until the dialog that asks for it.
     return ScanCloneHero(roots, out, CloneHeroDrums::kNone,
@@ -164,8 +210,9 @@ void GuitarHero::PollCloneHero() {
     for (const std::string& missing : r.missing) Log("clone hero: %s is not there: its songs stay", missing.c_str());
     if (r.ok) {
       Log("clone hero: %d songs, %d of them new or changed, %d left out, in %.1f s", r.songs, r.converted, r.left_out, seconds);
-      songs_notice_ = r.missing.empty() ? Text(gt().songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str())
-                                        : Text(gt().songs_missing, r.missing.front().c_str());
+      songs_notice_ = !r.missing.empty() ? Text(gt().songs_missing, r.missing.front().c_str())
+                      : r.songs == 1 ? Text(gt().songs_done_one[r.converted ? 1 : 0], "1")
+                                     : Text(gt().songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str());
       songs_notice_error_ = !r.missing.empty();
       if (!songs_add_root_.empty()) {
         own_.clonehero_folders.push_back(Utf8Of(songs_add_root_));
@@ -503,7 +550,8 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
     state = songs_notice_;
     state_color = songs_notice_error_ ? col::kError : col::kSuccess;
   } else if (any) {
-    state = Text(gt().songs_counts, Grouped(int(songs.size())).c_str(), Grouped(songs_charters_).c_str());
+    state = Text(gt().songs_counts, CountText(gt().n_songs, int(songs.size())).c_str(),
+                 CountText(gt().n_charters, songs_charters_).c_str());
   } else {
     state = chosen ? gt().songs_none : gt().songs_choose_text;
   }

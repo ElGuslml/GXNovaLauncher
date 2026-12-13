@@ -1,6 +1,7 @@
 // The custom songs' analysis sheet and the durable generation queue.
 
 #include "guitar_hero.h"
+#include "install.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,7 @@ void GuitarHero::PollSongGeneration() {
       generation_error_ = e.what();
     }
   }
+  TakeCloneHeroRead();
   const bool playing = app_.GameRunning() || app_.play_after_mod_packs_ || app_.preparing_ ||
                        app_.result() == App::Result::kPlay;
   const bool importing = CharacterImportRunning() || mod_pack_adding_.valid();
@@ -106,17 +108,17 @@ void GuitarHero::PollSongGeneration() {
     if (generation_job_->result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       FinishSongGeneration();
     } else {
-      // The songs finished meanwhile: read again when the generation has written the library (at most every 15 s; a
-      // library of 10,000 songs takes 70 ms to read).
+      // The songs finished meanwhile: read again when the generation has written the library (at most every 15 s), on
+      // a thread (100,000 songs: 0.5 s to read), one read at a time.
       const auto now = std::chrono::steady_clock::now();
-      if (generation_seen_done_ != generation_job_->done && now >= generation_refresh_) {
+      if (generation_seen_done_ != generation_job_->done && now >= generation_refresh_ && !songs_reading_.valid()) {
         generation_refresh_ = now + std::chrono::seconds(1);
         std::error_code ec;
         const auto written = fs::last_write_time(folder / L"library.txt", ec);
         if (!ec && written != generation_library_time_) {
           generation_library_time_ = written;
           generation_seen_done_ = generation_job_->done;
-          if (page_ == Page::kCustomSongs || page_ == Page::kDlcCustomSongs) ReadCloneHero();
+          if (page_ == Page::kCustomSongs || page_ == Page::kDlcCustomSongs) ReadCloneHeroLater();
           else songs_read_ = false;
         }
       }
@@ -144,6 +146,7 @@ void GuitarHero::PollSongGeneration() {
     std::vector<fs::path> roots;
     for (const auto& root : own_.clonehero_folders) roots.emplace_back(std::u8string(root.begin(), root.end()));
     if (job->adding) roots.push_back(job->scope);
+    ReserveCloneHeroIds(GameFilesFolder(exe_dir_));
     job->result = std::async(std::launch::async, [job, folder, roots = std::move(roots)] {
       return AnalyzeCloneHero(roots, folder, job->scope, !job->adding,
                               [job](int done, int total) {
@@ -278,7 +281,7 @@ void GuitarHero::DrawSongGeneration(const ImRect& area, std::vector<ImGuiID>& bu
   if (pending && paused) status += "  ·  " + std::string(gt().gen_paused);
   else if (pending) status += "  ·  " + Eta(gt(), seconds * rate, done < 5);
   else if (generation_queue_.cancelled) status += "  ·  " + std::string(gt().gen_cancelled);
-  if (failed) status += "  ·  " + Text(gt().gen_failed, failed);
+  if (failed) status += "  ·  " + CountText(gt().n_failed, failed);
   if (!generation_error_.empty()) status = Text(gt().songs_failed, generation_error_.c_str());
   const float left = area.Min.x + Px(15);
   DrawLabel(kSmall, ImVec2(left, y + Px(6)), generation_error_.empty() ? col::kText : col::kError,
@@ -323,7 +326,10 @@ void GuitarHero::DrawSongAnalysis() {
       auto line = [&](const std::string& value, ImU32 color = col::kText) {
         row += DrawParagraph(kText, ImVec2(at.x, row), body, 1.25f, color, value) + Px(6);
       };
-      line(Text(gt().gen_counts, report->scan.songs, report->scan.left_out, report->charted, report->stems, report->records));
+      line(Text(gt().gen_counts, CountText(gt().n_songs, report->scan.songs).c_str(),
+                CountText(gt().n_excluded, report->scan.left_out).c_str(),
+                CountText(gt().n_drum_charts, report->charted).c_str(), CountText(gt().n_drum_stems, report->stems).c_str(),
+                CountText(gt().n_generated, report->records).c_str()));
       if (!report->exclusions.empty()) {
         std::string reasons;
         for (const auto& [reason, count] : report->exclusions) {
@@ -385,7 +391,7 @@ void GuitarHero::DrawSongAnalysis() {
                  choice.Min + ImVec2(Px(10), Px(10)), 18, col::kAccent);
         CenteredLabel(kChoice, choice.Min.x + Px(37), choice.GetCenter().y, available ? col::kText : col::kTextDim, label);
         const std::string estimate = !available ? gt().gen_ai_unavailable : method == CloneHeroDrums::kNone ?
-            gt().gen_immediate : Text(gt().gen_estimate, count, (seconds + 59) / 60, count ?
+            gt().gen_immediate : Text(gt().gen_estimate, CountText(gt().n_songs, count).c_str(), (seconds + 59) / 60, count ?
             Eta(gt(), predicted, true).c_str() : gt().gen_immediate);
         CenteredLabel(kText, choice.Max.x - Px(12) - MeasureText(kText, estimate).x, choice.GetCenter().y,
                  col::kTextMuted, estimate);
