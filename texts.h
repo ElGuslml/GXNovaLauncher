@@ -1105,6 +1105,15 @@ struct Texts {
   const char* gx_pack_state_preparing;
   const char* gx_pack_files;
   const char* gx_delete_pack;
+  // The on-screen keyboard a controller types a text field with (ui/keyboard.h): the text sheet's hint for A, and the
+  // keyboard's own words (its Select and Cancel are hint_select and cancel).
+  const char* keyboard_type;
+  const char* keyboard_erase;
+  const char* keyboard_space;
+  const char* keyboard_shift;
+  const char* keyboard_symbols;
+  const char* keyboard_cursor;
+  const char* keyboard_done;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

@@ -25,6 +25,7 @@
 #include "ui/backdrop.h"
 #include "ui/board.h"
 #include "ui/gfx.h"
+#include "ui/keyboard.h"
 #include "version.h"
 
 namespace launcher {
@@ -457,11 +458,22 @@ void App::BoardPage(ImVec2 size) {
 }
 
 void App::Frame(ImVec2 size) {
+  // The on-screen keyboard (ui/keyboard.h): read before the page, which then gets no input. Not with a guitar, whose
+  // tilt rests on a trigger.
+  if (KeyboardOpen()) {
+    if (game_running_) {
+      CloseKeyboard();
+    } else {
+      KeyboardBeginFrame(ConnectedDevice().kind != 1);
+    }
+  }
   FrameContents(size);
   // Over every window: the page fading in after it changed (launcher 3.18), then the focus outline (ui.h), which slides
   // from the item that had the focus. Not over "Starting the game…".
   if (!game_running_) {
     DrawFade(page_rect_, col::kBackground);
+    KeyboardEndFrame(size, {t_.hint_select, t_.keyboard_erase, t_.keyboard_space, t_.keyboard_shift,
+                            t_.keyboard_symbols, t_.keyboard_cursor, t_.keyboard_done, t_.cancel});
     DrawFocusFrame();
   }
 }
@@ -738,6 +750,7 @@ void App::FrameContents(ImVec2 size) {
     focus_page_wait_ = 0;
   }
 
+  module_->DrawOverlay();
   ImGui::End();
   ProfileDialogs(size);
   InfoPanelWindow(size);
@@ -750,6 +763,7 @@ void App::FrameContents(ImVec2 size) {
   // Not while the Mods folder is read or a pack added: the game would read enabled.txt before the reading cleans it,
   // or mount a pack being replaced. Play waits for them (PollModPacks starts it), the Play page saying so.
   // An import of characters too: its pack is put in place at its end.
+  if (result_ == Result::kPlay) module_->PreparePlay();
   if (game::kHasModPacks && result_ == Result::kPlay &&
       (mod_packs_scan_.valid() || mod_pack_adding_.valid() || module_->HoldsPlay())) {
     result_ = Result::kNone;
@@ -764,6 +778,10 @@ void App::FrameContents(ImVec2 size) {
 }
 
 bool App::OnEvent(const SDL_Event& event) {
+  // Under the on-screen keyboard the page does not scroll, nor take a file dropped on it.
+  if (KeyboardOpen() && (event.type == SDL_EVENT_MOUSE_WHEEL || event.type == SDL_EVENT_DROP_FILE)) {
+    return true;
+  }
   switch (event.type) {
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {

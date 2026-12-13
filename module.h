@@ -86,8 +86,11 @@ class Module {
   virtual void Poll() {}
   // What keeps the launcher drawing ("the imported characters"), for Busy and the log.
   virtual std::vector<const char*> BusyWith() const { return {}; }
-  // Play waits (an import putting its pack in place).
+  // Quiesce background work before testing whether Play needs to wait.
+  virtual void PreparePlay() {}
   virtual bool HoldsPlay() const { return false; }
+  // Optional content over the current launcher page.
+  virtual void DrawOverlay() {}
   // Closing: its threads stopped or waited for.
   virtual void WaitForTasks() {}
   // Before the graphics device goes.

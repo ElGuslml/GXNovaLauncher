@@ -228,6 +228,7 @@ void GuitarHero::BrowseCharacterSource(SourceGame game) {
 
 void GuitarHero::StartCharacterImport(SourceGame game, const std::filesystem::path& source, const ImportWhat& what) {
   if (character_import_) return;  // one at a time
+  FinishSongGeneration();
   const SourceGameInfo& info = InfoOf(game);
   auto job = std::make_unique<CharacterImportJob>();
   job->game = game;

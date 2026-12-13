@@ -199,6 +199,8 @@ bool AnyRowEditing();
 ImGuiID EditingRowId();
 int EditingStep(ImGuiID id);
 void DrawFocusFrame();
+// Draws no outline this frame: something drawn over every window has the focus (the on-screen keyboard).
+void DropFocus();
 
 // --- Motion ---
 
@@ -229,8 +231,9 @@ bool PressedByNav();
 // --- The controller's buttons as the player sees them ---
 
 // A button of the launcher's controller layout, by position (A is the bottom face button, as on an Xbox controller).
-// LT and RT (GXNova): a page's own sections (Settings'), Z and C on the keyboard.
-enum class PadButton { kA, kB, kX, kY, kLB, kRB, kView, kLT, kRT };
+// LT and RT (GXNova): a page's own sections (Settings'), Z and C on the keyboard. Start: the on-screen keyboard's
+// Done, Enter on the keyboard.
+enum class PadButton { kA, kB, kX, kY, kLB, kRB, kView, kLT, kRT, kStart };
 // How the buttons are drawn: as on the controller in use (an Xbox controller's letters on their colors, a PlayStation
 // controller's symbols, a Switch controller's letters by position) or as the keyboard's keys that do the same (Enter,
 // Esc, F, R, Q, E, P).

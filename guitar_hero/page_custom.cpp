@@ -753,10 +753,13 @@ void GuitarHero::CustomMenuWindow() {
   constexpr Type kItem{Font::kSemiBold, 15};
   int picked = -1;
   const int focus_on = custom_menu_.checked >= 0 ? custom_menu_.checked : 0;
+  // A controller's X opens some of these menus and is also ImGui's menu button: its release moves the focus from the
+  // items' child window to the popup itself, so the items take it again then.
+  const bool take_focus = first || ImGui::IsKeyReleased(ImGuiKey_GamepadFaceLeft);
   for (int i = 0; i < count; ++i) {
     const ImRect r(ImVec2(items.x, items.y + row_height * float(i)),
                    ImVec2(items.x + size.x - padding * 2.0f, items.y + row_height * float(i + 1)));
-    if (first && i == focus_on) {
+    if (take_focus && i == focus_on) {
       ImGui::SetKeyboardFocusHere();
       ImGui::SetScrollHereY(0.5f);
     }

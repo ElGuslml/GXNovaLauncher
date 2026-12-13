@@ -7,6 +7,7 @@
 #include "resources.h"
 #include "ui/board.h"
 #include "ui/gfx.h"
+#include "ui/keyboard.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -705,6 +706,13 @@ bool TextField(const char* id, const ImRect& rect, std::string* value, size_t ma
   const FieldLook& style = look ? *look : kPlain;
   const Type& kType = style.type;
   ImGuiID item = ImGui::GetID(id);
+  // Taken with a controller (A on the field with the focus, or while it is typed in): the on-screen keyboard
+  // (keyboard.h). What Done typed there is written here as typing writes it.
+  if (!KeyboardOpen() && ((GImGui->NavId == item && GImGui->NavCursorVisible) || GImGui->ActiveId == item) &&
+      ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false)) {
+    OpenKeyboard(item, hint, {}, *value, max_chars);
+  }
+  const bool typed = TakeKeyboardText(item, value);
   bool active = ImGui::GetActiveID() == item;
   bool hovered = ImGui::IsMouseHoveringRect(rect.Min, rect.Max);
   // Launcher 3.18: 12 dp corners; being typed in (or focused) it shows the focus's outline, not the accent.
@@ -755,7 +763,7 @@ bool TextField(const char* id, const ImRect& rect, std::string* value, size_t ma
   if (changed) {
     *value = buffer;
   }
-  return changed;
+  return changed || typed;
 }
 
 void ReleasePictures() {
@@ -997,6 +1005,8 @@ void FocusRow(const ImRect& rect, float rounding) {
               std::max(0.0f, Radius(rounding) - inset), FocusThickness());
 }
 
+void DropFocus() { g_focus_now.valid = false; }
+
 void DrawFocusFrame() {
   double now = ImGui::GetTime();
   if (!g_focus_now.valid) {
@@ -1129,22 +1139,22 @@ const char* GlyphText(PadButton button) {
   int i = int(button);
   switch (g_glyph_style) {
     case GlyphStyle::kKeyboard: {
-      static constexpr const char* kKeys[] = {"Enter", "Esc", "F", "R", "Q", "E", "P", "Z", "C"};
+      static constexpr const char* kKeys[] = {"Enter", "Esc", "F", "R", "Q", "E", "P", "Z", "C", "Enter"};
       return kKeys[i];
     }
     case GlyphStyle::kPlayStation: {
-      static constexpr const char* kNames[] = {"", "", "", "", "L1", "R1", "", "L2", "R2"};
+      static constexpr const char* kNames[] = {"", "", "", "", "L1", "R1", "", "L2", "R2", "Options"};
       return button == PadButton::kView ? g_view_label : kNames[i];
     }
     case GlyphStyle::kNintendo: {
       // By position: the bottom button is B on a Switch controller, the right one A.
-      static constexpr const char* kNames[] = {"B", "A", "Y", "X", "L", "R", "â", "ZL", "ZR"};
+      static constexpr const char* kNames[] = {"B", "A", "Y", "X", "L", "R", "â", "ZL", "ZR", "+"};
       return kNames[i];
     }
     case GlyphStyle::kXbox:
       break;
   }
-  static constexpr const char* kNames[] = {"A", "B", "X", "Y", "LB", "RB", "", "LT", "RT"};
+  static constexpr const char* kNames[] = {"A", "B", "X", "Y", "LB", "RB", "", "LT", "RT", "Start"};
   return button == PadButton::kView ? g_view_label : kNames[i];
 }
 
@@ -1219,9 +1229,11 @@ void DrawGlyph(PadButton button, ImVec2 pos, float size, bool on_accent) {
 bool ButtonPressed(PadButton button) {
   static constexpr ImGuiKey kPad[] = {ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight, ImGuiKey_GamepadFaceLeft,
                                       ImGuiKey_GamepadFaceUp,   ImGuiKey_GamepadL1,        ImGuiKey_GamepadR1,
-                                      ImGuiKey_GamepadBack,     ImGuiKey_GamepadL2,        ImGuiKey_GamepadR2};
+                                      ImGuiKey_GamepadBack,     ImGuiKey_GamepadL2,        ImGuiKey_GamepadR2,
+                                      ImGuiKey_GamepadStart};
   static constexpr ImGuiKey kKeys[] = {ImGuiKey_Enter, ImGuiKey_Escape, ImGuiKey_F, ImGuiKey_R, ImGuiKey_Q,
-                                       ImGuiKey_E,     ImGuiKey_P,      ImGuiKey_Z, ImGuiKey_C};
+                                       ImGuiKey_E,     ImGuiKey_P,      ImGuiKey_Z, ImGuiKey_C,
+                                       ImGuiKey_Enter};
   int i = int(button);
   if (ImGui::IsKeyPressed(kPad[i], false)) {
     return true;

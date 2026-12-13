@@ -14,6 +14,7 @@
 #include "controllers.h"
 #include "game.h"
 #include "pages.h"
+#include "ui/keyboard.h"
 
 namespace launcher {
 
@@ -507,7 +508,8 @@ std::vector<App::Hint> App::PageHints() const {
   }
   if (std::optional<Hints> own = module_->WindowHints()) return *own;
   if (text_sheet_.open) {
-    return {{HintKey::kA, t_.save}, {HintKey::kB, t_.cancel}};
+    // With a controller A types (the on-screen keyboard, whose Done saves).
+    return {{HintKey::kA, gamepad_used_ ? t_.keyboard_type : t_.save}, {HintKey::kB, t_.cancel}};
   }
   if (confirm_.open) {
     return {{HintKey::kA, confirm_.action.c_str()}, {HintKey::kB, t_.cancel}};
@@ -844,11 +846,17 @@ void App::TextSheetWindow(ImVec2 size) {
     if (!text_sheet_.text.empty()) {
       y += DrawParagraph(kText, ImVec2(left, y), width, 1.5f, col::kTextSoft, text_sheet_.text) + Px(20.0f);
     }
-    // The field, being typed in from the start (the keyboard's; a controller's A saves, B cancels).
-    if (first || text_sheet_.refocus) {
+    // The field. From a controller the on-screen keyboard (ui/keyboard.h) types it from the start, its Done saving,
+    // and A brings it back after B; else it is being typed in from the start with the keyboard.
+    const ImGuiID field = ImGui::GetID("##text_sheet_field");
+    if (!KeyboardOpen() && (first ? gamepad_used_ : ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false))) {
+      OpenKeyboard(field, text_sheet_.title, text_sheet_.text, text_sheet_.value, text_sheet_.max_chars);
+      RequestFocus(field);
+    } else if ((first || text_sheet_.refocus) && !KeyboardOpen()) {
       ImGui::SetKeyboardFocusHere();
-      text_sheet_.refocus = false;
     }
+    text_sheet_.refocus = false;
+    const bool typed = KeyboardDone(field);
     if (TextField("##text_sheet_field", ImRect(ImVec2(left, y), ImVec2(left + width, y + Px(48.0f))), &text_sheet_.value,
                   text_sheet_.max_chars, text_sheet_.hint)) {
       text_sheet_.error.clear();
@@ -858,11 +866,13 @@ void App::TextSheetWindow(ImVec2 size) {
       y += DrawParagraph(kError, ImVec2(left, y), width, 1.4f, col::kError, text_sheet_.error) + Px(6.0f);
     }
     y += Px(14.0f);
-    // Save and Cancel, the mouse's (the controller's A and B, the keyboard's Enter and Escape).
-    bool save = false;
+    // Save and Cancel, the mouse's (the on-screen keyboard's Done and the controller's B, the keyboard's Enter and
+    // Escape).
+    bool save = typed;
     {
       ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-      KeyButtonSpec spec{KeyLook::kPrimary, 'A', Type{Font::kSemiBold, 16}, 44, 18, 12, 22, 10};
+      // A controller's A types (the field has the focus), so the button does not show it.
+      KeyButtonSpec spec{KeyLook::kPrimary, gamepad_used_ ? char(0) : 'A', Type{Font::kSemiBold, 16}, 44, 18, 12, 22, 10};
       float save_width = KeyButtonWidth(spec, t_.save);
       if (KeyButton("##text_sheet_save", ImVec2(left + width - save_width, y), spec, t_.save).pressed) save = true;
       ButtonSpec cancel{ButtonKind::kGhost, Type{Font::kSemiBold, 16}, 44, 20, 12};
@@ -875,8 +885,7 @@ void App::TextSheetWindow(ImVec2 size) {
     }
     if (!first) {
       // Enter ends the typing and saves (ButtonPressed does not see the keyboard while it types).
-      if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-          ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false)) {
+      if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
         save = true;
       }
       if (ButtonPressed(PadButton::kB) || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
@@ -889,6 +898,7 @@ void App::TextSheetWindow(ImVec2 size) {
       if (error.empty()) {
         close = true;
       } else {
+        if (typed) KeyboardRefuse(error);  // the on-screen keyboard stays, saying why
         text_sheet_.error = std::move(error);
         text_sheet_.refocus = true;  // typing again, to correct it
       }

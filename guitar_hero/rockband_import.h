@@ -32,6 +32,12 @@ struct RockBandChannel {
   float left = 0, right = 0;
 };
 
+// A file of a song's audio: in two channels as it is, or its channels played as `mix` says (a Rock Band song's).
+struct SongFile {
+  FileSpan span;
+  std::vector<RockBandChannel> mix;
+};
+
 struct RockBandSong {
   std::filesystem::path package;             // the package, or the songs.dta of loose files
   std::string key;                           // its name in the package ("whitewedding")

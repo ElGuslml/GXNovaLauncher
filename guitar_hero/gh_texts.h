@@ -153,8 +153,54 @@ struct GuitarHeroTexts {
   // Custom > Songs (Clone Hero's): the card, the search and the filters, the columns, why a song is left out, the help.
   const char* songs_hint_folder;
   const char* songs_scan;
+  const char* gen_generate;
+  const char* gen_title;
+  const char* gen_add;
+  const char* gen_import;
+  const char* gen_analyzing;
+  const char* gen_analyzing_counts;
+  const char* gen_counts;
+  const char* gen_always;
+  const char* gen_missing;
+  const char* gen_again;
+  const char* gen_none;
+  const char* gen_plain;
+  const char* gen_gpu;
+  const char* gen_cpu;
+  const char* gen_ai_unavailable;
+  const char* gen_ai_reason;
+  const char* gen_immediate;
+  const char* gen_estimate;
+  const char* gen_under_min;
+  const char* gen_minutes;
+  const char* gen_min_range;
+  const char* gen_hours;
+  const char* gen_hour_range;
+  const char* gen_stems;
+  const char* gen_progress;
+  const char* gen_pause;
+  const char* gen_paused;
+  const char* gen_resume;
+  const char* gen_cancelled;
+  const char* gen_cancel_confirm;
+  const char* gen_cancel_action;
+  const char* gen_failed;
+  const char* gen_failed_audio;
+  const char* gen_failed_record;
   const char* songs_folder_add;
   const char* songs_folder_remove;
+  const char* songs_list_unsorted;  // a main list's songs that are directly in its folder
+  // A list's menu and name, and why a folder is not added (it shares songs with a chosen one).
+  const char* songs_list_own_name;
+  const char* songs_list_sheet_text;
+  const char* songs_list_error_bar;
+  const char* songs_list_error_write;
+  const char* songs_folder_again;
+  const char* songs_folder_inside;
+  const char* songs_folder_holds;
+  const char* songs_folder_covered;  // under a chosen folder that is inside another: its name
+  const char* songs_list_empty;     // a chosen folder with no songs
+  const char* songs_list;           // the chosen song's list, in the panel
   const char* songs_choose_text;
   const char* songs_empty;
   const char* songs_none;
@@ -163,6 +209,7 @@ struct GuitarHeroTexts {
   const char* songs_counts;
   const char* songs_done;
   const char* songs_missing;
+  const char* songs_many;  // past kManySongs: the game takes longer to start (%s the count)
   const char* songs_failed;
   const char* songs_cancelled;
   const char* songs_search_hint;

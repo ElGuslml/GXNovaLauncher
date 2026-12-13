@@ -32,6 +32,9 @@ Files in this repository from other projects:
 - **meshoptimizer** (`thirdparty/meshoptimizer/`, version 1.3's simplifier): https://github.com/zeux/meshoptimizer,
   Copyright (c) 2016-2026 Arseny Kapoulkine, MIT license (`thirdparty/meshoptimizer/LICENSE.md`). It simplifies
   imported custom characters (`wtde_skin.cpp`). A game that ships the launcher includes its notice.
+- **ONNX Runtime 1.24.4 C API and float16 headers** (`thirdparty/onnxruntime/`), Copyright (c) Microsoft Corporation,
+  MIT. The launcher uses them to run the optional drum AI. [License](thirdparty/onnxruntime/LICENSE)
+  · [Microsoft's NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.4).
 
 The launcher is also built with SDL 3 (zlib), Dear ImGui (MIT), toml++ (MIT) and stb (MIT or public domain), taken
 from the ReXGlue SDK's tree; their notices are the SDK's.

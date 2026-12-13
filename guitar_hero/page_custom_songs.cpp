@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -65,6 +66,7 @@ void GuitarHero::ReadCloneHero() {
   songs_library_ = ReadCloneHeroLibrary(CloneHeroFolder(exe_dir_));
   songs_read_ = true;
   songs_dirty_ = true;
+  songs_lists_stale_ = true;
   std::unordered_set<std::string> charters;
   for (const CloneHeroSong& s : songs_library_.songs) {
     if (!s.charter.empty()) charters.insert(SearchText(s.charter));
@@ -88,7 +90,12 @@ void GuitarHero::BrowseCloneHero() {
 }
 
 void GuitarHero::StartCloneHero() {
-  if (own_.clonehero_folders.empty()) return;
+  if (own_.clonehero_folders.empty() && songs_add_root_.empty()) return;
+  if (generation_job_) {
+    generation_job_->cancel = true;
+    songs_rescan_ = true;
+    return;
+  }
   if (songs_job_) {
     songs_rescan_ = true;  // a folder added meanwhile: read again after this one
     return;
@@ -101,10 +108,12 @@ void GuitarHero::StartCloneHero() {
     roots.push_back(PathOf(folder));
     names += (names.empty() ? "" : ", ") + folder;
   }
+  if (!songs_add_root_.empty()) roots.push_back(songs_add_root_);
   CloneHeroJob* raw = job.get();
   const std::filesystem::path out = CloneHeroFolder(exe_dir_);
   job->result = std::async(std::launch::async, [raw, roots, out] {
-    return ScanCloneHero(roots, out,
+    // No drummer is heard for songs without a drum chart until the dialog that asks for it.
+    return ScanCloneHero(roots, out, CloneHeroDrums::kNone,
                          [raw](int done, int total) {
                            raw->done = done;
                            raw->total = total;
@@ -125,9 +134,26 @@ void GuitarHero::PollCloneHero() {
   }
   if (chosen) {
     std::vector<std::string>& folders = own_.clonehero_folders;
-    if (std::find(folders.begin(), folders.end(), *chosen) == folders.end()) folders.push_back(*chosen);
-    Changed();
-    StartCloneHero();
+    std::vector<std::filesystem::path> roots;
+    for (const std::string& f : folders) roots.push_back(PathOf(f));
+    // No chosen folder inside another: a song would be in two of the player's folders.
+    const CloneHeroOverlap overlap = FindCloneHeroOverlap(PathOf(*chosen), roots);
+    if (overlap.kind == CloneHeroOverlap::kNone) {
+      BeginSongAnalysis(PathOf(*chosen), true);
+    } else {
+      const std::string name =
+          CloneHeroListNames(roots, ReadCloneHeroRenames(CloneHeroFolder(exe_dir_)))[size_t(overlap.index)];
+      const char* text = overlap.kind == CloneHeroOverlap::kSame    ? gt().songs_folder_again
+                         : overlap.kind == CloneHeroOverlap::kInside ? gt().songs_folder_inside
+                                                                     : gt().songs_folder_holds;
+      songs_notice_ = Text(text, name.c_str());
+      songs_notice_error_ = true;
+      Log("clone hero: %s not added: it %s %s", chosen->c_str(),
+          overlap.kind == CloneHeroOverlap::kSame    ? "is"
+          : overlap.kind == CloneHeroOverlap::kInside ? "is inside"
+                                                      : "holds",
+          folders[size_t(overlap.index)].c_str());
+    }
   }
   if (songs_job_ && songs_job_->result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     const CloneHeroResult r = songs_job_->result.get();
@@ -141,7 +167,13 @@ void GuitarHero::PollCloneHero() {
       songs_notice_ = r.missing.empty() ? Text(gt().songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str())
                                         : Text(gt().songs_missing, r.missing.front().c_str());
       songs_notice_error_ = !r.missing.empty();
+      if (!songs_add_root_.empty()) {
+        own_.clonehero_folders.push_back(Utf8Of(songs_add_root_));
+        Changed();
+      }
       ReadCloneHero();
+      if (songs_after_scan_)
+        QueueSongGeneration(*songs_after_scan_, songs_after_scan_choice_, false, true);
       for (const CloneHeroLeftOut& o : songs_library_.left_out) {
         Log("clone hero: left out (%s%s%s): %s", o.kind.c_str(), o.detail.empty() ? "" : ": ", o.detail.c_str(),
             Utf8Of(o.folder).c_str());
@@ -154,6 +186,8 @@ void GuitarHero::PollCloneHero() {
       songs_notice_error_ = true;
       Log("clone hero: the scan failed after %.1f s: %s", seconds, r.error.c_str());
     }
+    songs_after_scan_.reset();
+    songs_add_root_.clear();
     if (songs_rescan_) {
       songs_rescan_ = false;
       StartCloneHero();
@@ -169,7 +203,164 @@ void GuitarHero::PollCloneHero() {
   }
 }
 
+namespace {
+
+// The order of the lists: as Explorer's, numbers by their value ("Tier 2" before "Tier 10").
+struct NameOrder {
+  bool operator()(const std::string& a, const std::string& b) const {
+    const std::wstring x = PathOf(a).wstring(), y = PathOf(b).wstring();
+    const int order = CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, x.c_str(),
+                                      int(x.size()), y.c_str(), int(y.size()), nullptr, nullptr, 0);
+    return order == CSTR_EQUAL ? a < b : order == CSTR_LESS_THAN;
+  }
+};
+
+struct ListNode {
+  int count = 0;  // its songs and those below
+  std::map<std::string, ListNode, NameOrder> below;  // by folder name
+};
+
+// Whether a song in the list `place` is shown by the list `list`: it, or one below it.
+bool InList(const std::string& place, const std::string& list) {
+  if (list.ends_with("|*")) return place.size() == list.size() - 2 && list.starts_with(place);  // the loose songs
+  return place == list || (place.size() > list.size() && place.starts_with(list) && place[list.size()] == '|');
+}
+
+}  // namespace
+
+void GuitarHero::BuildCloneHeroLists() {
+  songs_lists_stale_ = false;
+  songs_dirty_ = true;
+  const std::vector<std::string>& folders = own_.clonehero_folders;
+  std::vector<std::filesystem::path> roots;
+  for (const std::string& f : folders) roots.push_back(PathOf(f));
+  const CloneHeroRenames renames = ReadCloneHeroRenames(CloneHeroFolder(exe_dir_));
+  const std::vector<std::string> names = CloneHeroListNames(roots, renames);
+  const std::vector<std::string> own_names = CloneHeroListNames(roots);
+  const std::vector<CloneHeroSong>& songs = songs_library_.songs;
+  // A list's name: the one given to it, else its folder's.
+  auto given = [&](const std::filesystem::path& dir, bool loose, const std::string& own) {
+    const auto it = renames.find(CloneHeroListKey(dir, loose));
+    return it != renames.end() ? it->second : own;
+  };
+
+  std::vector<ListNode> mains(folders.size());
+  std::vector<int> loose(folders.size(), 0);  // the songs directly in each folder
+  songs_places_.assign(songs.size(), std::string());
+  songs_place_names_.assign(songs.size(), std::string());
+  for (size_t i = 0; i < songs.size(); ++i) {
+    const CloneHeroPlace place = PlaceCloneHeroSong(songs[i].folder, !songs[i].package.empty(), roots);
+    if (place.root < 0) continue;
+    const size_t r = size_t(place.root);
+    ListNode* node = &mains[r];
+    std::string key = folders[r], label = names[r];
+    std::filesystem::path dir = roots[r];
+    ++node->count;
+    for (const std::string& f : place.folders) {
+      node = &node->below[f];
+      ++node->count;
+      key += "|" + f;
+      dir /= PathOf(f);
+      label += " \xE2\x80\xBA " + given(dir, false, f);
+    }
+    if (place.folders.empty()) {
+      ++loose[r];
+      label += " \xE2\x80\xBA " + given(roots[r], true, gt().songs_list_unsorted);
+    }
+    songs_places_[i] = std::move(key);
+    songs_place_names_[i] = std::move(label);
+  }
+
+  // In display order: each main list, the lists below it by name, then its loose songs.
+  songs_lists_.clear();
+  auto add = [&](auto&& self, const ListNode& node, const std::string& key, const std::filesystem::path& dir,
+                 int depth) -> void {
+    // Those below by the names shown, the renamed ones among the others.
+    std::vector<std::pair<std::string, const std::pair<const std::string, ListNode>*>> order;
+    for (const auto& child : node.below) order.push_back({given(dir / PathOf(child.first), false, child.first), &child});
+    std::stable_sort(order.begin(), order.end(),
+                     [](const auto& a, const auto& b) { return NameOrder()(a.first, b.first); });
+    for (const auto& [name, child] : order) {
+      const auto& [folder_name, below] = *child;
+      const std::string below_key = key + "|" + folder_name;
+      const std::filesystem::path below_dir = dir / PathOf(folder_name);
+      SongList list{below_key, name, depth, below.count, -1, !below.below.empty()};
+      list.dir = below_dir;
+      list.own = folder_name;
+      list.renamed = renames.count(CloneHeroListKey(below_dir, false)) > 0;
+      songs_lists_.push_back(std::move(list));
+      self(self, below, below_key, below_dir, depth + 1);
+    }
+  };
+  for (size_t r = 0; r < folders.size(); ++r) {
+    // A folder without songs is listed too, so that it can still be taken out.
+    SongList main{folders[r], names[r], 0, mains[r].count, int(r), mains[r].count > 0};
+    main.dir = roots[r];
+    main.own = own_names[r];
+    main.renamed = renames.count(CloneHeroListKey(roots[r], false)) > 0;
+    // Inside another chosen folder (or the same one again, chosen before): taking it out loses no song.
+    for (size_t other = 0; other < folders.size() && main.inside.empty(); ++other) {
+      if (other == r) continue;
+      const CloneHeroOverlap overlap = FindCloneHeroOverlap(roots[r], {roots[other]});
+      if (overlap.kind == CloneHeroOverlap::kInside || (overlap.kind == CloneHeroOverlap::kSame && other < r)) {
+        main.inside = names[other];
+      }
+    }
+    songs_lists_.push_back(std::move(main));
+    add(add, mains[r], folders[r], roots[r], 1);
+    if (loose[r]) {
+      SongList list{folders[r] + "|*", given(roots[r], true, gt().songs_list_unsorted), 1, loose[r], -1, false};
+      list.dir = roots[r];
+      list.loose = true;
+      list.own = gt().songs_list_unsorted;
+      list.renamed = renames.count(CloneHeroListKey(roots[r], true)) > 0;
+      songs_lists_.push_back(std::move(list));
+    }
+  }
+  if (std::none_of(songs_lists_.begin(), songs_lists_.end(), [&](const SongList& l) { return l.key == songs_list_; })) {
+    songs_list_.clear();
+  }
+}
+
+std::string GuitarHero::RenameSongList(const std::string& key, const std::string& name) {
+  const auto list = std::find_if(songs_lists_.begin(), songs_lists_.end(), [&](const SongList& l) { return l.key == key; });
+  if (list == songs_lists_.end()) return {};
+  if (name.find('|') != std::string::npos) return gt().songs_list_error_bar;
+  // Not the name of a list beside it: under the same one (the main lists: each other).
+  const std::string beside = key.substr(0, key.rfind('|'));
+  const std::string wanted = SearchText(name.empty() ? list->own : name);
+  for (const SongList& other : songs_lists_) {
+    if (other.key == key || other.depth != list->depth) continue;
+    if (list->depth && other.key.substr(0, other.key.rfind('|')) != beside) continue;
+    if (SearchText(other.name) == wanted) return gt().custom_list_error_taken;
+  }
+  std::vector<std::filesystem::path> roots;
+  for (const std::string& f : own_.clonehero_folders) roots.push_back(PathOf(f));
+  // The folder's own name typed again is no name of the player's.
+  const std::string given = name == list->own ? std::string() : name;
+  FinishSongGeneration();
+  if (!RenameCloneHeroList(CloneHeroFolder(exe_dir_), list->dir, list->loose, given, roots)) {
+    return gt().songs_list_error_write;
+  }
+  Log("clone hero: the list %s %s%s", key.c_str(), given.empty() ? "has its own name again" : "is now ",
+      given.c_str());
+  songs_lists_stale_ = true;
+  songs_dirty_ = true;
+  return {};
+}
+
+void GuitarHero::AskSongListName(const std::string& key) {
+  const auto list = std::find_if(songs_lists_.begin(), songs_lists_.end(), [&](const SongList& l) { return l.key == key; });
+  if (list == songs_lists_.end()) return;
+  OpenTextSheet(gt().gx_custom_songs, gt().custom_list_rename_title, gt().songs_list_sheet_text, list->name, list->own, 60,
+                [this, key](const std::string& typed) {
+                  const size_t from = typed.find_first_not_of(" \t"), to = typed.find_last_not_of(" \t");
+                  return RenameSongList(key, from == std::string::npos ? std::string() : typed.substr(from, to - from + 1));
+                });
+}
+
 void GuitarHero::FilterCloneHero() {
+  if (songs_lists_stale_) BuildCloneHeroLists();
   songs_dirty_ = false;
   songs_shown_.clear();
   // Every word typed, anywhere in the song's names.
@@ -191,9 +382,11 @@ void GuitarHero::FilterCloneHero() {
     return;
   }
   const std::vector<CloneHeroSong>& songs = songs_library_.songs;
+  // A search finds a song in any list.
+  const bool in_list = words.empty() && !songs_list_.empty() && songs_places_.size() == songs.size();
   for (size_t i = 0; i < songs.size(); ++i) {
     if (songs_filter_ && !(songs[i].parts & (1u << (songs_filter_ - 1)))) continue;
-    if (songs_folder_ >= 0 && (i >= songs_root_.size() || songs_root_[i] != songs_folder_)) continue;  // the board's folder view
+    if (in_list && !InList(songs_places_[i], songs_list_)) continue;
     if (matches(songs[i].search)) songs_shown_.push_back(int(i));
   }
   // The songs come by title; another column, over it.
@@ -223,7 +416,7 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
   if (!songs_read_) ReadCloneHero();
   if (songs_dirty_) FilterCloneHero();
   const std::vector<std::string>& folders = own_.clonehero_folders;
-  const bool scanning = songs_job_ != nullptr;
+  const bool scanning = songs_job_ != nullptr || songs_rescan_;
   const bool chosen = !folders.empty();
   const std::vector<CloneHeroSong>& songs = songs_library_.songs;
   const std::vector<CloneHeroLeftOut>& left_out = songs_library_.left_out;
@@ -241,13 +434,14 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
   };
 
   // What the frame asks for, done after it.
-  bool browse = false, scan = false, remove = false, cancel = false, change = false;
+  bool browse = false, scan = false, remove = false, cancel = false, change = false, generate = false;
   constexpr Type kLabel{Font::kSemiBold, 12, 0.08f};
   constexpr Type kPath{Font::kSemiBold, 16};
   constexpr Type kSmall{Font::kRegular, 14};
 
   // --- The folders' card ---
-  const ImRect card(rect.Min, ImVec2(rect.Max.x, rect.Min.y + Px(scanning ? 94.0f : 80.0f)));
+  const bool stacked = !scanning && chosen && !songs.empty() && rect.GetWidth() < Px(1020);
+  const ImRect card(rect.Min, ImVec2(rect.Max.x, rect.Min.y + Px(stacked ? 118.0f : scanning ? 94.0f : 80.0f)));
   FillRect(card, col::kCard, 12.0f);
   const ButtonSpec primary{ButtonKind::kPrimary, Type{Font::kSemiBold, 15}, 40, 16, 10};
   const ButtonSpec ghost{ButtonKind::kGhost, Type{Font::kSemiBold, 15}, 40, 16, 10};
@@ -268,14 +462,15 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
     place(3, &ghost, t_.cancel);
   } else {
     if (any) place(2, &ghost, gt().songs_remove);
+    if (!songs.empty()) place(4, &ghost, gt().gen_generate);
     if (chosen) place(1, &primary, gt().songs_scan);
     place(0, chosen ? &ghost : &primary, chosen ? gt().custom_change : gt().custom_choose);
   }
   std::vector<ImGuiID> card_ids;
   ImRect change_rect;
-  const float button_y = card.Min.y + Px(20.0f);
+  const float button_y = stacked ? card.Max.y - Px(48.0f) : card.Min.y + Px(20.0f);
   for (auto it = controls.rbegin(); it != controls.rend(); ++it) {
-    const char* id = it->kind == 0 ? "##songs_choose" : it->kind == 1 ? "##songs_scan" : it->kind == 2 ? "##songs_remove" : "##songs_cancel";
+    const char* id = it->kind == 0 ? "##songs_choose" : it->kind == 1 ? "##songs_scan" : it->kind == 2 ? "##songs_remove" : it->kind == 3 ? "##songs_cancel" : "##songs_generate";
     if (it->kind == 0) {
       change_rect = ImRect(ImVec2(it->x, button_y), ImVec2(it->x + ButtonWidth(*it->spec, it->label), button_y + Px(40.0f)));
     }
@@ -284,11 +479,13 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
       scan = scan || it->kind == 1;
       remove = remove || it->kind == 2;
       cancel = cancel || it->kind == 3;
+      generate = generate || it->kind == 4;
     }
     card_ids.push_back(ImGui::GetItemID());
   }
   const float text_x = card.Min.x + Px(20.0f);
-  const float text_width = std::max(Px(60.0f), control_x - Px(10.0f) - text_x);
+  const float text_right = stacked ? card.Max.x - Px(16.0f) : control_x - Px(10.0f);
+  const float text_width = std::max(Px(60.0f), text_right - text_x);
   DrawLabel(kLabel, ImVec2(text_x, card.Min.y + Px(13.0f)), col::kLabel, Title(gt().custom_folder));
   const float path_y = card.Min.y + Px(13.0f) + LineHeight(kLabel) + Px(2.0f);
   std::string more = folders.size() > 1 ? Text("  +%d", int(folders.size()) - 1) : std::string();
@@ -299,7 +496,7 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
   std::string state;
   ImU32 state_color = col::kTextDim;
   if (scanning) {
-    const int total = songs_job_->total, done = songs_job_->done;
+    const int total = songs_job_ ? songs_job_->total.load() : 0, done = songs_job_ ? songs_job_->done.load() : 0;
     state = total ? Text(gt().songs_converting, done, total) : std::string(gt().songs_searching);
     state_color = col::kTextMuted;
   } else if (!songs_notice_.empty()) {
@@ -313,7 +510,7 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
   const float state_y = path_y + LineHeight(kPath) + Px(1.0f);
   DrawLabel(kSmall, ImVec2(text_x, state_y), state_color, Ellipsize(kSmall, state, text_width));
   if (scanning) {
-    const int total = songs_job_->total, done = songs_job_->done;
+    const int total = songs_job_ ? songs_job_->total.load() : 0, done = songs_job_ ? songs_job_->done.load() : 0;
     const float bar_y = state_y + LineHeight(kSmall) + Px(6.0f);
     Progress(ImRect(ImVec2(text_x, bar_y), ImVec2(card.Max.x - Px(20.0f), bar_y + Px(4.0f))),
              total ? float(done) / float(total) : 0.0f, col::kChip, col::kAccent);
@@ -323,6 +520,10 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
   const float foot_height = Px(52.0f);
   const float bottom = rect.Max.y - foot_height - Px(8.0f);
   float y = card.Max.y + Px(12.0f);
+  if (generation_queue_.choice != CloneHeroDrums::kNone || !generation_error_.empty()) {
+    DrawSongGeneration(ImRect(ImVec2(rect.Min.x, y), ImVec2(rect.Max.x, y + Px(57))), card_ids);
+    y += Px(65);
+  }
   std::vector<ImGuiID> tool_ids;
   if (any) {
     constexpr Type kChipText{Font::kSemiBold, 13};
@@ -555,6 +756,12 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
         title = s.title;
         key = s.id;
         facts.push_back({s.artist, col::kTextSoft});
+        if (!s.drum_note.empty()) {
+          const char* message = s.drum_note.starts_with("AI ") ? gt().gen_ai_unavailable :
+                                s.drum_note == "record unreadable" ? gt().gen_failed_record : gt().gen_failed_audio;
+          facts.push_back({message, col::kError});
+          facts.push_back({s.drum_note, col::kTextDim});
+        }
         std::string album = s.album;
         if (!s.year.empty()) album += album.empty() ? s.year : " (" + s.year + ")";
         if (!album.empty()) facts.push_back({album, col::kTextMuted});
@@ -659,10 +866,12 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
 
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
   if (!popup && !scanning && ButtonPressed(PadButton::kX)) (chosen ? change : browse) = true;
-  if (cancel && songs_job_) {
-    songs_job_->cancel = true;
+  if (cancel) {
+    if (songs_job_) songs_job_->cancel = true;
+    else songs_rescan_ = false;
   } else if (remove) {
     AskConfirm(gt().songs_remove_title, gt().songs_remove_text, gt().songs_remove, [this] {
+      ForgetSongGeneration();
       RemoveCloneHero(CloneHeroFolder(exe_dir_));
       own_.clonehero_folders.clear();
       songs_notice_.clear();
@@ -671,6 +880,8 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
       ReadCloneHero();
       Log("clone hero: the songs taken out of the game");
     });
+  } else if (generate) {
+    BeginSongAnalysis({}, false);
   } else if (scan) {
     StartCloneHero();
   } else if (browse) {
@@ -694,6 +905,7 @@ void GuitarHero::CustomSongsCategory(const ImRect& rect) {
       std::vector<std::string>& all = own_.clonehero_folders;
       if (size_t(i) > all.size()) return;
       Log("clone hero: %s no longer read", all[size_t(i) - 1].c_str());
+      ForgetSongGeneration(PathOf(all[size_t(i) - 1]));
       all.erase(all.begin() + (i - 1));
       Changed();
       if (all.empty()) {

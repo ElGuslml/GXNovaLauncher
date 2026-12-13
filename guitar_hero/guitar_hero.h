@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +44,8 @@ class GuitarHero final : public Module {
   void Poll() override;
   std::vector<const char*> BusyWith() const override;
   bool HoldsPlay() const override;
+  void PreparePlay() override;
+  void DrawOverlay() override;
   void WaitForTasks() override;
   void ReleaseTextures() override;
   bool HasPage(Page page) const override;
@@ -260,7 +263,72 @@ class GuitarHero final : public Module {
   void BrowseCloneHero();  // a folder chosen: added to clonehero_folders and read (PollCloneHero)
   void StartCloneHero();
   void PollCloneHero();
+  struct AnalysisJob {
+    std::filesystem::path scope;
+    bool adding = false;
+    bool opened = false;
+    bool again = false;
+    CloneHeroDrums choice = CloneHeroDrums::kNone;
+    std::atomic<int> done{0}, total{0};
+    std::atomic<bool> cancel{false};
+    std::future<SongAnalysis> result;
+    std::optional<SongAnalysis> report;
+  };
+  struct GenerationJob {
+    DrumQueue queue;
+    std::atomic<int> done{0}, failed{0}, remaining{0};
+    std::atomic<double> rate{0};
+    std::atomic<bool> cancel{false};
+    std::future<void> result;
+  };
+  void BeginSongAnalysis(std::filesystem::path scope, bool adding);
+  void PollSongGeneration();
+  void FinishSongGeneration();
+  void QueueSongGeneration(const SongAnalysis& analysis, CloneHeroDrums choice, bool again, bool adding);
+  void ForgetSongGeneration(const std::filesystem::path& root = {});
+  void ChangeSongGeneration(bool paused, bool cancel);
+  void DrawSongGeneration(const ImRect& area, std::vector<ImGuiID>& buttons);
+  void DrawSongAnalysis();
+  std::unique_ptr<AnalysisJob> songs_analysis_;
+  std::unique_ptr<GenerationJob> generation_job_;
+  DrumQueue generation_queue_;
+  bool generation_read_ = false;
+  bool generation_hold_ = false;
+  std::string generation_error_;
+  int generation_seen_done_ = 0;
+  std::chrono::steady_clock::time_point generation_refresh_;
+  std::filesystem::file_time_type generation_library_time_;  // library.txt's when the page last read it
+  std::optional<SongAnalysis> songs_after_scan_;
+  std::filesystem::path songs_add_root_;
+  CloneHeroDrums songs_after_scan_choice_ = CloneHeroDrums::kNone;
   void FilterCloneHero();  // songs_shown_: the rows of the search, the filter and the order
+  // The library as lists (GHWoRRecomp's local_docs/143): each chosen folder and the folders below it, in the order
+  // shown, made again when the library or the folders change.
+  struct SongList {
+    std::string key;    // the chosen folder and the folders below it, '|' between them; "<folder>|*": its loose songs
+    std::string name;
+    int depth = 0;
+    int count = 0;      // its songs and those of the lists below
+    int folder = -1;    // a main list's: its folder's index in clonehero_folders (its menu)
+    bool parent = false;  // it has lists below
+    std::filesystem::path dir;  // its folder ("Unsorted": the chosen one)
+    bool loose = false;         // "Unsorted"
+    std::string own;            // its name when not renamed
+    bool renamed = false;
+    std::string inside;         // a main list whose folder is inside another chosen one: that one's name
+  };
+  void BuildCloneHeroLists();
+  std::vector<SongList> songs_lists_;
+  std::vector<std::string> songs_places_;       // each song's list's key
+  std::vector<std::string> songs_place_names_;  // and its names, "Main › A › B"
+  void AskSongListName(const std::string& key);  // the sheet that renames a list
+  // "" its own name again. Why it cannot, else "" (renamed).
+  std::string RenameSongList(const std::string& key, const std::string& name);
+  std::string songs_list_;                      // the list shown, "" none
+  std::set<std::string> songs_open_;            // the lists unfolded (all folded at first)
+  std::string songs_lists_key_;                 // the folders they were made from
+  bool songs_lists_stale_ = true;
+  ImGuiID songs_back_to_ = 0;                   // the list above the one with the focus (B goes there)
   std::unique_ptr<CloneHeroJob> songs_job_;
   std::shared_ptr<DialogResult> songs_dialog_ = std::make_shared<DialogResult>();
   CloneHeroLibrary songs_library_;
@@ -271,11 +339,9 @@ class GuitarHero final : public Module {
   std::vector<int> songs_shown_;  // indices into the library's songs, or its songs left out
   std::string songs_search_;
   int songs_filter_ = 0;  // 0 all, 1 guitar, 2 bass, 3 drums, 4 the songs left out
-  int songs_folder_ = -1; // the board's folder view (an index of clonehero_folders), -1 for every folder
-  std::vector<int> songs_root_;       // each song's folder of clonehero_folders (-1: none), for songs_folder_
-  std::string songs_root_key_;        // what songs_root_ was made from
   ImGuiID songs_last_button_ = 0;     // the board's folder card button last used
-  int songs_folder_remove_ = -1;      // a folder view's menu: the folder to stop reading
+  int songs_folder_remove_ = -1;      // a main list's menu: the folder to stop reading
+  bool songs_list_focused_ = false;   // the footer's hints: a list of the column has the focus (X is its options)
   int songs_sort_ = 0;    // the column: 0 title, 1 artist, 2 year, 3 charter, 4 length, 5 level
   bool songs_descending_ = false;
   int songs_index_ = 0;   // the row chosen

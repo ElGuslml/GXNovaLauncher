@@ -1028,6 +1028,13 @@ const Texts kEnglish = {
     .gx_pack_state_preparing = "Preparing",
     .gx_pack_files = "Files it replaces",
     .gx_delete_pack = "Delete",
+    .keyboard_type = "Type",
+    .keyboard_erase = "Erase",
+    .keyboard_space = "Space",
+    .keyboard_shift = "Shift",
+    .keyboard_symbols = "Symbols",
+    .keyboard_cursor = "Cursor",
+    .keyboard_done = "Done",
 };
 
 const Texts kGerman = {
@@ -2049,6 +2056,13 @@ const Texts kGerman = {
     .gx_pack_state_preparing = "Wird vorbereitet",
     .gx_pack_files = "Ersetzte Dateien",
     .gx_delete_pack = "Löschen",
+    .keyboard_type = "Schreiben",
+    .keyboard_erase = "Löschen",
+    .keyboard_space = "Leerzeichen",
+    .keyboard_shift = "Umschalt",
+    .keyboard_symbols = "Symbole",
+    .keyboard_cursor = "Cursor",
+    .keyboard_done = "Fertig",
 };
 
 const Texts kFrench = {
@@ -3070,6 +3084,13 @@ const Texts kFrench = {
     .gx_pack_state_preparing = "En préparation",
     .gx_pack_files = "Fichiers remplacés",
     .gx_delete_pack = "Supprimer",
+    .keyboard_type = "Écrire",
+    .keyboard_erase = "Effacer",
+    .keyboard_space = "Espace",
+    .keyboard_shift = "Maj",
+    .keyboard_symbols = "Symboles",
+    .keyboard_cursor = "Curseur",
+    .keyboard_done = "Terminer",
 };
 
 const Texts kSpanish = {
@@ -4090,6 +4111,13 @@ const Texts kSpanish = {
     .gx_pack_state_preparing = "Preparándose",
     .gx_pack_files = "Archivos que reemplaza",
     .gx_delete_pack = "Eliminar",
+    .keyboard_type = "Escribir",
+    .keyboard_erase = "Borrar",
+    .keyboard_space = "Espacio",
+    .keyboard_shift = "Mayús",
+    .keyboard_symbols = "Símbolos",
+    .keyboard_cursor = "Cursor",
+    .keyboard_done = "Aceptar",
 };
 
 const Texts kItalian = {
@@ -5110,6 +5138,13 @@ const Texts kItalian = {
     .gx_pack_state_preparing = "In preparazione",
     .gx_pack_files = "File che sostituisce",
     .gx_delete_pack = "Elimina",
+    .keyboard_type = "Scrivi",
+    .keyboard_erase = "Cancella",
+    .keyboard_space = "Spazio",
+    .keyboard_shift = "Maiusc",
+    .keyboard_symbols = "Simboli",
+    .keyboard_cursor = "Cursore",
+    .keyboard_done = "Fine",
 };
 
 }  // namespace

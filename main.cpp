@@ -53,6 +53,7 @@
 #include "launcher_log.h"
 #include "launcher_version.h"
 #include "ui/gfx.h"
+#include "ui/keyboard.h"
 #include "ui/ui.h"
 
 namespace {
@@ -747,10 +748,17 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       logged_page = app.page();
       launcher::Log("page: %s", launcher::PageName(logged_page));
     }
-    if (primed && !app.Listening() && !app.GamepadLocked() && !app.GameRunning()) {
+    // Nor while the on-screen keyboard is open (ui/keyboard.h): it alone reads the controller and the keyboard.
+    const bool typing = ui::KeyboardOpen();
+    if (primed && !app.Listening() && !app.GamepadLocked() && !app.GameRunning() && !typing) {
       io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     } else {
       io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+    }
+    if (typing) {
+      io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+    } else {
+      io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     }
 
     ImGui_ImplDX11_NewFrame();

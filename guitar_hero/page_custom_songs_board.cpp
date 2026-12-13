@@ -1,8 +1,10 @@
 // GXNova's Custom > Songs page (GHWoRRecomp 2026-12-12, Gustavo: "ahora vamos por la pantalla de Custom -> Custom Songs";
 // his answers: the page is ours, in the style of Custom > Characters; at the left the views, the parts' filters and the
 // player's folders; the songs as a table with sortable columns). Page::kDlcCustomSongs draws its own column: the way
-// back to Custom, the views (All, Guitar, Bass, Drums, the songs left out, then each folder with its count and Add a
-// folder…) and the note; in the middle the folders' card (Add / Choose…, Scan again, Take out, the scan's progress), the
+// back to Custom, the views (All, Guitar, Bass, Drums, the songs left out, then the library as its lists and Add a
+// folder…) and the note. The lists (GHWoRRecomp's local_docs/143): each chosen folder and the folders below it, folded
+// at first, each with its songs; Right unfolds and Left folds or goes up; a main list's menu (its "…", the right button
+// or X) stops reading its folder. In the middle the folders' card (Add / Choose…, Scan again, Take out, the scan's progress), the
 // search with the sort's menu, and the table, a row each, drawn only in view (a library has thousands); at the right the
 // panel: the chosen song's album picture and facts. The folders are read and the charts converted by clonehero_import.h
 // on a thread, and the audio stays where it is (the same as the older page, page_custom_songs.cpp, shown with
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
@@ -45,6 +48,9 @@ constexpr float kListLeft = 402.0f;
 constexpr float kPanelWidth = 550.0f;
 constexpr float kMargin = 72.0f;
 constexpr float kPanelGap = 40.0f;
+// Past this many songs the page says that the game takes longer to start and to open its song list (Gustavo,
+// 2026-12-12).
+constexpr size_t kManySongs = 25000;
 
 std::filesystem::path PathOf(const std::string& utf8) {
   return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
@@ -71,19 +77,6 @@ std::string Grouped(int n) {
   std::string s = std::to_string(n);
   for (int at = int(s.size()) - 3; at > 0; at -= 3) s.insert(size_t(at), "\xC2\xA0");
   return s;
-}
-
-// Whether `path` is `root` or something inside it.
-bool Under(const std::filesystem::path& path, const std::filesystem::path& root) {
-  const auto ends = std::mismatch(root.begin(), root.end(), path.begin(), path.end());
-  return ends.first == root.end();
-}
-
-// A folder's name for its view: its last part, else the whole path.
-std::string FolderName(const std::string& folder) {
-  std::filesystem::path p = PathOf(folder);
-  if (p.has_filename()) return Utf8Of(p.filename());
-  return folder;
 }
 
 // `text` cut in its middle to fit `room`, so that the ends that tell folders apart ("... Pack #1", "... Pack #3") stay.
@@ -113,28 +106,12 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   if (!songs_read_) ReadCloneHero();
   const std::vector<std::string>& folders = own_.clonehero_folders;
 
-  // Each song's folder (the one it is in), for the folders' views; made again when the library or the folders change.
+  // The lists are made again when the chosen folders change (FilterCloneHero makes them).
   {
-    std::string key = std::to_string(songs_library_.songs.size()) + "|";
+    std::string key;
     for (const std::string& f : folders) key += f + "|";
-    if (key != songs_root_key_) {
-      songs_root_key_ = key;
-      songs_root_.assign(songs_library_.songs.size(), -1);
-      std::vector<std::filesystem::path> roots;
-      for (const std::string& f : folders) roots.push_back(PathOf(f));
-      for (size_t i = 0; i < songs_library_.songs.size(); ++i) {
-        size_t best = 0;
-        for (size_t r = 0; r < roots.size(); ++r) {
-          if (!Under(songs_library_.songs[i].folder, roots[r])) continue;
-          const size_t length = std::distance(roots[r].begin(), roots[r].end());
-          if (songs_root_[i] < 0 || length > best) songs_root_[i] = int(r), best = length;
-        }
-      }
-      if (songs_folder_ >= int(folders.size())) songs_folder_ = -1;
-      songs_dirty_ = true;
-    }
+    if (key != songs_lists_key_) songs_lists_key_ = key, songs_lists_stale_ = true, songs_dirty_ = true;
   }
-  if (songs_folder_ >= int(folders.size())) songs_folder_ = -1, songs_dirty_ = true;
   const std::vector<CloneHeroSong>& songs = songs_library_.songs;
   const std::vector<CloneHeroLeftOut>& left_out = songs_library_.left_out;
   if (left_out.empty() && songs_filter_ == 4) songs_filter_ = 0, songs_dirty_ = true;
@@ -142,7 +119,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
 
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || app_.confirm_.open || app_.info_.open ||
                      app_.text_sheet_.open || app_.game_running_;
-  const bool scanning = songs_job_ != nullptr;
+  const bool scanning = songs_job_ != nullptr || songs_rescan_;
   const bool chosen = !folders.empty();
   const bool any = !songs.empty() || !left_out.empty();
   const bool left_list = songs_filter_ == 4;
@@ -166,7 +143,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   };
 
   // What the frame asks for, done after it.
-  bool browse = false, scan = false, remove = false, cancel = false, x_used = false;
+  bool browse = false, scan = false, remove = false, cancel = false, generate = false, x_used = false, list_focused = false;
   int remove_folder = -1;
   ImGuiID first_card_button = 0;
   std::vector<ImGuiID> card_buttons;  // the folders' card buttons, from the left
@@ -202,7 +179,8 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   y += DrawParagraph(kIntro, ImVec2(left, y), right - left, 1.4f, ink::kWarmQuiet, gt().gx_custom_songs_text);
   y += Px(18.0f);
   {
-    const ImRect card(ImVec2(left, y), ImVec2(right, y + Px(scanning ? 128.0f : 104.0f)));
+    const bool stacked = !scanning && chosen && !songs.empty() && right - left < Px(1020);
+    const ImRect card(ImVec2(left, y), ImVec2(right, y + Px(stacked ? 139.0f : scanning ? 128.0f : 104.0f)));
     FillRect(card, Hex(0xFFFFFF, 8), 18.0f);
     StrokeRect(card, Hex(0xFFFFFF, 18), 18.0f);
     const float cy = card.Min.y + Px(52.0f);
@@ -223,6 +201,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     } else {
       controls.push_back({0, chosen ? gt().songs_folder_add : gt().custom_choose, chosen ? PillLook::kSoft : PillLook::kPrimary, Icon::kFolder});
       if (chosen) controls.push_back({1, gt().songs_scan, PillLook::kPrimary, Icon::kRefresh});
+      if (!songs.empty()) controls.push_back({4, gt().gen_generate, PillLook::kSoft, Icon::kSparkles});
       if (any) controls.push_back({2, gt().songs_remove, PillLook::kDanger, Icon::kTrash});
     }
     float x = card.Max.x - Px(22.0f);
@@ -233,16 +212,18 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       spec.has_key = false;
       spec.icon = c.icon;
       spec.height = 44.0f;
-      spec.font = 17.0f;
-      spec.pad = 20.0f;
+      spec.font = stacked ? 15.0f : 17.0f;
+      spec.pad = stacked ? 14.0f : 20.0f;
       const float w = PillWidth(spec, c.label);
-      const char* id = c.kind == 0 ? "##songs_add" : c.kind == 1 ? "##songs_scan" : c.kind == 2 ? "##songs_remove" : "##songs_cancel";
-      const ItemState state = PillButton(id, ImVec2(x - w, cy - Px(22.0f)), spec, c.label);
+      const char* id = c.kind == 0 ? "##songs_add" : c.kind == 1 ? "##songs_scan" : c.kind == 2 ? "##songs_remove" : c.kind == 3 ? "##songs_cancel" : "##songs_generate";
+      const float button_y = stacked ? card.Max.y - Px(55.0f) : cy - Px(22.0f);
+      const ItemState state = PillButton(id, ImVec2(x - w, button_y), spec, c.label);
       if (state.pressed) {
         browse = browse || c.kind == 0;
         scan = scan || c.kind == 1;
         remove = remove || c.kind == 2;
         cancel = cancel || c.kind == 3;
+        generate = generate || c.kind == 4;
       }
       placed.push_back({c.kind, ImGui::GetItemID()});
       x -= w + Px(12.0f);
@@ -252,7 +233,8 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     if (!card_buttons.empty()) first_card_button = card_buttons.front();
 
     const float text_x = square.Max.x + Px(22.0f);
-    const float text_width = std::max(Px(60.0f), x - Px(8.0f) - text_x);
+    const float text_right = stacked ? card.Max.x - Px(22.0f) : x - Px(8.0f);
+    const float text_width = std::max(Px(60.0f), text_right - text_x);
     constexpr Type kLabel{Font::kMono, 12, 0.14f};
     constexpr Type kPath{Font::kMonoMedium, 17};
     constexpr Type kState{Font::kUiRegular, 16};
@@ -268,7 +250,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     std::string state;
     ImU32 state_color = ink::kWarmQuiet;
     if (scanning) {
-      const int total = songs_job_->total, done = songs_job_->done;
+      const int total = songs_job_ ? songs_job_->total.load() : 0, done = songs_job_ ? songs_job_->done.load() : 0;
       state = total ? Text(gt().songs_converting, done, total) : std::string(gt().songs_searching);
     } else if (!songs_notice_.empty()) {
       state = songs_notice_;
@@ -278,15 +260,36 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     } else {
       state = chosen ? gt().songs_none : gt().songs_choose_text;
     }
-    DrawLabel(kState, ImVec2(text_x, ty), state_color, Ellipsize(kState, state, text_width));
+    // A notice too long for the card's narrow column (a folder refused, naming the one that covers it) goes whole
+    // under the card.
+    const bool below = !scanning && !songs_notice_.empty() && MeasureText(kState, state).x > text_width;
+    if (!below) DrawLabel(kState, ImVec2(text_x, ty), state_color, Ellipsize(kState, state, text_width));
     if (scanning) {
-      const int total = songs_job_->total, done = songs_job_->done;
+      const int total = songs_job_ ? songs_job_->total.load() : 0, done = songs_job_ ? songs_job_->done.load() : 0;
       const ImRect bar(ImVec2(text_x, card.Max.y - Px(26.0f)), ImVec2(card.Max.x - Px(22.0f), card.Max.y - Px(22.0f)));
       FillRect(bar, Hex(0xFFFFFF, 30), 2.0f);
       const float fraction = total ? float(done) / float(total) : 0.0f;
       FillRect(ImRect(bar.Min, ImVec2(bar.Min.x + bar.GetWidth() * fraction, bar.Max.y)), col::kAccent, 2.0f);
     }
     y = card.Max.y + Px(22.0f);
+    if (below) {
+      y = card.Max.y + Px(12.0f);
+      y += DrawParagraph(kState, ImVec2(card.Min.x + Px(22.0f), y), card.GetWidth() - Px(44.0f), 1.35f, state_color,
+                         state, true) +
+           Px(14.0f);
+    }
+    // A library this large starts more slowly in the game (GHWoRRecomp's local_docs/149: ~20-25 s at 100,000 songs).
+    if (!scanning && songs.size() > kManySongs) {
+      if (!below) y = card.Max.y + Px(12.0f);
+      y += DrawParagraph(kState, ImVec2(card.Min.x + Px(22.0f), y), card.GetWidth() - Px(44.0f), 1.35f, ink::kWarm,
+                         Text(gt().songs_many, Grouped(int(songs.size())).c_str()), true) +
+           Px(14.0f);
+    }
+  }
+
+  if (generation_queue_.choice != CloneHeroDrums::kNone || !generation_error_.empty()) {
+    DrawSongGeneration(ImRect(ImVec2(left, y), ImVec2(right, y + Px(57))), card_buttons);
+    y += Px(65);
   }
 
   // The sort's menu: the columns; the same one again turns the order round.
@@ -351,18 +354,17 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     std::vector<std::array<ImGuiID, 2>> view_ids;
     constexpr Type kViewName{Font::kUiSemiBold, 18};
     constexpr Type kViewCount{Font::kUiRegular, 14};
+    constexpr Type kSubName{Font::kUiSemiBold, 16};
     constexpr Type kSection{Font::kMonoBold, 13, 0.16f};
     struct View {
-      int kind;  // 0 a parts' filter, 1 a folder, 2 add a folder
-      int index;
+      int kind;  // 0 a parts' filter, 1 a list, 2 add a folder
+      int index;  // the filter's, or the list's in songs_lists_
       std::string title, count;
       Icon icon;
     };
     int parts_count[3] = {0, 0, 0};
-    std::vector<int> folder_count(folders.size(), 0);
     for (size_t i = 0; i < songs.size(); ++i) {
       for (int p = 0; p < 3; ++p) parts_count[p] += (songs[i].parts >> p) & 1u;
-      if (i < songs_root_.size() && songs_root_[i] >= 0) ++folder_count[size_t(songs_root_[i])];
     }
     auto songs_word = [&](int n) { return Text(n == 1 ? "%s song" : "%s songs", Grouped(n).c_str()); };
     std::vector<View> views;
@@ -371,24 +373,161 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     views.push_back({0, 2, gt().songs_filter_bass, songs_word(parts_count[1]), Icon::kGuitar});
     views.push_back({0, 3, gt().songs_filter_drums, songs_word(parts_count[2]), Icon::kDrum});
     if (!left_out.empty()) views.push_back({0, 4, Text(gt().songs_filter_left_out, int(left_out.size())), std::string(), Icon::kAlert});
-    const size_t first_folder = views.size();
-    for (size_t f = 0; f < folders.size(); ++f) {
-      views.push_back({1, int(f), FolderName(folders[f]), songs_word(folder_count[f]), Icon::kFolder});
+    const size_t first_list = views.size();
+    // The lists in view: none below a folded one.
+    int folded = INT_MAX;  // the depth of the folded list the next ones are below
+    for (size_t l = 0; l < songs_lists_.size(); ++l) {
+      const SongList& list = songs_lists_[l];
+      if (list.depth > folded) continue;
+      folded = list.parent && !songs_open_.count(list.key) ? list.depth : INT_MAX;
+      std::string count = list.depth ? Grouped(list.count) : list.count ? songs_word(list.count) : gt().songs_list_empty;
+      views.push_back({1, int(l), list.name, std::move(count), Icon::kFolder});
     }
     views.push_back({2, 0, chosen ? gt().songs_folder_add : gt().custom_choose, std::string(), Icon::kPlus});
 
     app_.side_ids_.clear();
     app_.side_active_id_ = 0;
+    std::vector<ImGuiID> above;  // the list rows above the one being drawn, by depth
+    ImGuiID focused_above = 0;    // the list above the one with the focus
     for (size_t v = 0; v < views.size(); ++v) {
       const View& view = views[v];
-      if (v == first_folder && !folders.empty()) {
+      if (v == first_list && !folders.empty()) {
         // The folders' title.
         const std::string title = Upper(gt().gx_cs_folders);
         vy += Px(14.0f);
         DrawLabel(kSection, ImVec2(o.x + Px(6.0f), vy), ink::kWarmNote, title);
         vy += LineHeight(kSection) + Px(10.0f);
       }
-      ImGui::PushID(3000 + int(v));
+      if (view.kind == 1) {
+        // A list: a main one (a chosen folder) or one below it, set in by its depth.
+        const SongList& list = songs_lists_[size_t(view.index)];
+        const bool main = list.depth == 0;
+        const float indent = Px(16.0f) * float(std::min(list.depth, 4));
+        const ImRect entry(ImVec2(o.x + indent, vy), ImVec2(o.x + w, vy + Px(main ? 62.0f : 48.0f)));
+        const bool open = songs_open_.count(list.key) > 0;
+        ImGui::PushID("list");
+        ImGui::PushID(list.folder);  // the same folder twice (chosen before it was refused): one key, two rows
+        ImGui::PushID(list.key.c_str());
+        const ItemState state = Item("##list", entry);
+        list_focused = list_focused || state.focused;
+        const ImGuiID id = ImGui::GetItemID();
+        view_ids.push_back({id, id});
+        app_.side_ids_.push_back(id);
+        above.resize(size_t(list.depth) + 1);
+        above[size_t(list.depth)] = id;
+        if (state.focused && list.depth > 0) focused_above = above[size_t(list.depth - 1)];
+        const bool current = songs_list_ == list.key;
+        // The list shown, or the folded one it is below: marked, and where Left from the songs goes.
+        const bool marked = current || (!open && songs_list_.size() > list.key.size() && songs_list_.starts_with(list.key) &&
+                                        songs_list_[list.key.size()] == '|');
+        if (marked) app_.side_active_id_ = id;
+        FillRect(entry, current ? Hex(0xFFFFFF, 18) : Hex(0xFFFFFF, main ? 8 : 5), 14.0f);
+        if (marked) FillRect(ImRect(ImVec2(entry.Min.x + Px(2.0f), entry.Min.y + Px(14.0f)), ImVec2(entry.Min.x + Px(5.0f), entry.Max.y - Px(14.0f))), col::kAccent, 2.0f);
+        RowLook(entry, state.focused, state.hovered);
+        const float cy = entry.GetCenter().y;
+        if (list.parent) {
+          DrawIcon(open ? Icon::kChevronDown : Icon::kChevronRight, ImVec2(entry.Min.x + Px(14.0f), cy - Px(9.0f)), 18.0f,
+                   marked ? col::kAccent : ink::kWarmNote, 2.2f);
+        } else if (main) {
+          DrawIcon(Icon::kFolder, ImVec2(entry.Min.x + Px(14.0f), cy - Px(9.0f)), 18.0f, ink::kWarmOff, 1.9f);
+        }
+        const float title_x = entry.Min.x + Px(40.0f);
+        const ImU32 title_color = current ? col::kText : list.count ? ink::kWarm : ink::kWarmQuiet;
+        // Its menu's three dots: always on a main list, on the others while on them.
+        const bool has_dots = main || state.focused || state.hovered;
+        if (main) {
+          const float room = entry.Max.x - Px(44.0f) - title_x;
+          LabelMid(kViewName, title_x, cy - Px(11.0f), title_color, MiddleEllipsize(kViewName, view.title, room));
+          if (list.inside.empty()) {
+            LabelMid(kViewCount, title_x, cy + Px(13.0f), ink::kWarmQuiet, view.count);
+          } else {
+            LabelMid(kViewCount, title_x, cy + Px(13.0f), ink::kRed,
+                     Ellipsize(kViewCount, Text(gt().songs_folder_covered, list.inside.c_str()), room));
+          }
+        } else {
+          const float count_x = entry.Max.x - Px(has_dots ? 44.0f : 14.0f) - MeasureText(kViewCount, view.count).x;
+          LabelMid(kViewCount, count_x, cy, ink::kWarmQuiet, view.count);
+          LabelMid(kSubName, title_x, cy, title_color, MiddleEllipsize(kSubName, view.title, count_x - Px(10.0f) - title_x));
+        }
+        if (has_dots) {
+          const ImU32 dots = state.focused || state.hovered ? col::kText : ink::kWarmNote;
+          for (int d = 0; d < 3; ++d) {
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(entry.Max.x - Px(30.0f) + Px(7.0f) * float(d), cy), Px(2.2f), dots);
+          }
+        }
+        const bool mouse = state.pressed && !PressedByNav();
+        const bool on_fold = list.parent && ImGui::IsMouseHoveringRect(entry.Min, ImVec2(entry.Min.x + Px(38.0f), entry.Max.y));
+        const bool on_menu = has_dots && ImGui::IsMouseHoveringRect(ImVec2(entry.Max.x - Px(44.0f), entry.Min.y), entry.Max);
+        // Right unfolds and Left folds, or goes to the list above; Right from one without lists goes to the songs
+        // (SideColumnNav).
+        if (g.NavId == id && g.NavMoveSubmitted && !popup) {
+          if (g.NavMoveDir == ImGuiDir_Right && list.parent && !open) {
+            songs_open_.insert(list.key);
+            ImGui::NavMoveRequestCancel();
+          } else if (g.NavMoveDir == ImGuiDir_Left && list.parent && open) {
+            songs_open_.erase(list.key);
+            ImGui::NavMoveRequestCancel();
+          } else if (g.NavMoveDir == ImGuiDir_Left && list.depth > 0) {
+            RequestFocus(above[size_t(list.depth - 1)]);
+            ImGui::NavMoveRequestCancel();
+          }
+        }
+        // A list's menu (rename it; a main one: stop reading its folder): its dots, the right button, or X.
+        const bool by_pad = state.focused && ButtonPressed(PadButton::kX);
+        x_used = x_used || by_pad;
+        const bool menu = (mouse && on_menu) || (state.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || by_pad;
+        if (menu && !scanning) {
+          enum Action { kRename, kOwnName, kStop };
+          std::vector<Action> actions{kRename};
+          CustomMenu m;
+          m.open = true;
+          m.anchor = entry;
+          m.labels.push_back(gt().custom_list_rename);
+          m.icons.push_back(Icon::kPencil);
+          if (list.renamed) {
+            actions.push_back(kOwnName);
+            m.labels.push_back(gt().songs_list_own_name);
+            m.icons.push_back(Icon::kRefresh);
+          }
+          if (main) {
+            actions.push_back(kStop);
+            m.labels.push_back(Text(gt().songs_folder_remove,
+                                    MiddleEllipsize(Type{Font::kUiSemiBold, 14}, list.name, Px(120.0f)).c_str()));
+            m.icons.push_back(Icon::kClose);
+          }
+          m.pick = [this, actions, key = list.key, which = list.folder](int i) {
+            if (actions[size_t(i)] == kRename) {
+              AskSongListName(key);
+            } else if (actions[size_t(i)] == kOwnName) {
+              const std::string error = RenameSongList(key, "");
+              if (!error.empty()) songs_notice_ = error, songs_notice_error_ = true;
+            } else {
+              songs_folder_remove_ = which;
+            }
+          };
+          custom_menu_ = std::move(m);
+        } else if (state.pressed) {
+          // The arrow folds and unfolds only; the row shows the list's songs, and A on the list shown folds it too.
+          const bool arrow = mouse && on_fold;
+          if (list.parent && (arrow || current)) {
+            if (open) songs_open_.erase(list.key);
+            else songs_open_.insert(list.key);
+          }
+          if (!arrow) {
+            songs_filter_ = 0;
+            songs_list_ = list.key;
+            songs_dirty_ = true;
+            songs_index_ = 0;
+            songs_scroll_top_ = true;
+          }
+        }
+        ImGui::PopID();
+        ImGui::PopID();
+        ImGui::PopID();
+        vy = entry.Max.y + Px(main ? 8.0f : 4.0f);
+        continue;
+      }
+      ImGui::PushID(view.kind == 2 ? 3100 : 3000 + view.index);
       const bool is_add = view.kind == 2;
       const bool has_count = !view.count.empty();
       const ImRect entry(ImVec2(o.x, vy), ImVec2(o.x + w, vy + Px(is_add ? 52.0f : has_count ? 62.0f : 52.0f)));
@@ -404,47 +543,22 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
         LabelMid(kViewName, entry.Min.x + Px(46.0f), cy, ink::kWarm, Ellipsize(kViewName, view.title, w - Px(62.0f)));
         if (state.pressed && !scanning) browse = true;
       } else {
-        const bool current = view.kind == 0 ? songs_folder_ < 0 && songs_filter_ == view.index : songs_folder_ == view.index;
+        const bool current = songs_list_.empty() && songs_filter_ == view.index;
         if (current) app_.side_active_id_ = id;
         FillRect(entry, current ? Hex(0xFFFFFF, 18) : Hex(0xFFFFFF, 8), 14.0f);
         if (current) FillRect(ImRect(ImVec2(entry.Min.x + Px(2.0f), entry.Min.y + Px(14.0f)), ImVec2(entry.Min.x + Px(5.0f), entry.Max.y - Px(14.0f))), col::kAccent, 2.0f);
         RowLook(entry, state.focused, state.hovered);
         const float title_x = entry.Min.x + Px(46.0f);
-        const float room = entry.Max.x - Px(view.kind == 1 ? 52.0f : 16.0f) - title_x;
-        const bool alert = view.kind == 0 && view.index == 4;
+        const float room = entry.Max.x - Px(16.0f) - title_x;
+        const bool alert = view.index == 4;
         DrawIcon(view.icon, ImVec2(entry.Min.x + Px(16.0f), cy - Px(9.0f)), 18.0f,
                  alert ? ink::kRed : current ? col::kAccent : ink::kWarmNote, 1.9f);
         LabelMid(kViewName, title_x, has_count ? cy - Px(11.0f) : cy, current ? col::kText : ink::kWarm,
-                 view.kind == 1 ? MiddleEllipsize(kViewName, view.title, room) : Ellipsize(kViewName, view.title, room));
+                 Ellipsize(kViewName, view.title, room));
         if (has_count) LabelMid(kViewCount, title_x, cy + Px(13.0f), ink::kWarmQuiet, view.count);
-        // A folder's menu (stop reading it): its chevron, the right button, or X on the controller.
-        bool menu = false;
-        if (view.kind == 1) {
-          DrawIcon(Icon::kChevronDown, ImVec2(entry.Max.x - Px(14.0f) - Px(18.0f), cy - Px(9.0f)), 18.0f,
-                   state.focused || state.hovered ? col::kText : ink::kWarmNote, 2.0f);
-          const bool on_chevron = ImGui::IsMouseHoveringRect(ImVec2(entry.Max.x - Px(52.0f), entry.Min.y), entry.Max);
-          const bool by_pad = state.focused && ButtonPressed(PadButton::kX);
-          x_used = x_used || by_pad;
-          menu = (state.pressed && on_chevron && !PressedByNav()) || (state.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || by_pad;
-        }
-        if (menu && !scanning) {
-          CustomMenu m;
-          m.open = true;
-          m.anchor = entry;
-          m.labels.push_back(Text(gt().songs_folder_remove,
-                                  MiddleEllipsize(Type{Font::kUiSemiBold, 14}, FolderName(folders[size_t(view.index)]), Px(120.0f)).c_str()));
-          m.icons.push_back(Icon::kClose);
-          const int which = view.index;
-          m.pick = [this, which](int) { songs_folder_remove_ = which; };
-          custom_menu_ = std::move(m);
-        } else if (state.pressed) {
-          if (view.kind == 0) {
-            songs_filter_ = view.index;
-            songs_folder_ = -1;
-          } else {
-            songs_filter_ = 0;
-            songs_folder_ = view.index;
-          }
+        if (state.pressed) {
+          songs_filter_ = view.index;
+          songs_list_.clear();
           songs_dirty_ = true;
           songs_index_ = 0;
           songs_scroll_top_ = true;
@@ -452,6 +566,11 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       }
       ImGui::PopID();
       vy = entry.Max.y + Px(8.0f);
+    }
+    // B on a list below another goes to that one (not to Custom). Kept from the frame before: ImGui's own cancel moves
+    // the focus first.
+    if (!ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+      songs_back_to_ = focused_above;
     }
     ImGui::SetCursorScreenPos(o);
     ImGui::Dummy(ImVec2(w, std::max(0.0f, vy - o.y + Px(8.0f))));
@@ -541,6 +660,8 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     constexpr Type kTitleCell{Font::kUiBold, 18};
     constexpr Type kCell{Font::kUiRegular, 16};
     constexpr Type kLetter{Font::kUiBold, 11};
+    constexpr Type kWhere{Font::kUiRegular, 13};
+    const bool searching = songs_search_.find_first_not_of(' ') != std::string::npos;
     int move = -1;
     for (int i = from; i < to; ++i) {
       const ImRect row(ImVec2(origin.x, origin.y + pitch * float(i)), ImVec2(origin.x + width, origin.y + pitch * float(i) + row_h));
@@ -575,8 +696,16 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
         LabelMid(kCell, columns[2].x, cy, ink::kRed, Ellipsize(kCell, reason(o), columns[2].width - pad));
         continue;
       }
-      const CloneHeroSong& s = songs[size_t(songs_shown_[size_t(i)])];
-      LabelMid(kTitleCell, columns[0].x + pad, cy, col::kText, Ellipsize(kTitleCell, s.title, columns[0].width - pad * 2.0f));
+      const size_t song_at = size_t(songs_shown_[size_t(i)]);
+      const CloneHeroSong& s = songs[song_at];
+      const std::string* list_names = searching && song_at < songs_place_names_.size() ? &songs_place_names_[song_at] : nullptr;
+      const float room = columns[0].width - pad * 2.0f;
+      if (list_names && !list_names->empty()) {
+        LabelMid(kTitleCell, columns[0].x + pad, cy - Px(10.0f), col::kText, Ellipsize(kTitleCell, s.title, room));
+        LabelMid(kWhere, columns[0].x + pad, cy + Px(12.0f), ink::kWarmNote, MiddleEllipsize(kWhere, *list_names, room));
+      } else {
+        LabelMid(kTitleCell, columns[0].x + pad, cy, col::kText, Ellipsize(kTitleCell, s.title, room));
+      }
       LabelMid(kCell, columns[1].x, cy, ink::kWarm, Ellipsize(kCell, s.artist, columns[1].width - pad));
       LabelMid(kCell, columns[2].x, cy, ink::kWarmQuiet, s.year);
       LabelMid(kCell, columns[3].x, cy, ink::kWarmQuiet, Length(s.duration));
@@ -639,13 +768,15 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   const bool from_views = std::find(app_.side_ids_.begin(), app_.side_ids_.end(), g.NavId) != app_.side_ids_.end();
   page_focus_ = from_views && current_row ? current_row : first_card_button;
   settings_row_focus_ = first_card_button;
-  back_focus_ = 0;  // B: back to Custom
+  back_focus_ = songs_back_to_;  // B: the list above a list below another; else back to Custom
   app_.SideColumnNav();  // left from the table or the card: the view shown; right from a view: the page
 
   // --- The panel: the chosen song ---
   ui::DrawPanel(panel, 24.0f);
   const ImRect inner(ImVec2(panel.Min.x + Px(36.0f), panel.Min.y + Px(36.0f)), ImVec2(panel.Max.x - Px(36.0f), panel.Max.y - Px(30.0f)));
-  const float keys_top = PanelKeys(inner, {{PadButton::kX, gt().songs_folder_add}, {PadButton::kY, t_.more_info}});
+  songs_list_focused_ = list_focused;
+  const float keys_top = PanelKeys(
+      inner, {{PadButton::kX, list_focused ? gt().custom_list_options : gt().songs_folder_add}, {PadButton::kY, t_.more_info}});
   std::filesystem::path folder, package;
   std::string key;
   const CloneHeroSong* song = nullptr;
@@ -706,7 +837,17 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       }
       w.Kicker(parts);
       w.Title(song->title, 26.0f);
+      if (!song->drum_note.empty()) {
+        const char* message = song->drum_note.starts_with("AI ") ? gt().gen_ai_unavailable :
+                              song->drum_note == "record unreadable" ? gt().gen_failed_record : gt().gen_failed_audio;
+        w.Text(message, ink::kRed, 17.0f);
+        w.Text(song->drum_note, ink::kWarmQuiet, 14.0f);
+      }
       if (w.y < limit && !song->artist.empty()) w.Fact(gt().songs_col_artist, song->artist);
+      const size_t song_at = size_t(song - songs.data());
+      if (w.y < limit && song_at < songs_place_names_.size() && !songs_place_names_[song_at].empty()) {
+        w.y += PanelFact(inner, w.y, gt().songs_list, songs_place_names_[song_at], true);
+      }
       std::string album = song->album;
       if (!song->year.empty()) album += album.empty() ? song->year : " (" + song->year + ")";
       if (w.y < limit && !album.empty()) w.Fact("Album", album);
@@ -735,15 +876,18 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     std::vector<std::string>& all = own_.clonehero_folders;
     if (which < int(all.size())) remove_folder = which;
   }
-  if (cancel && songs_job_) {
-    songs_job_->cancel = true;
+  if (cancel) {
+    if (songs_job_) songs_job_->cancel = true;
+    else songs_rescan_ = false;
   } else if (remove) {
     AskConfirm(gt().songs_remove_title, gt().songs_remove_text, gt().songs_remove, [this] {
+      ForgetSongGeneration();
       RemoveCloneHero(CloneHeroFolder(exe_dir_));
       own_.clonehero_folders.clear();
       songs_notice_.clear();
       songs_filter_ = 0;
-      songs_folder_ = -1;
+      songs_list_.clear();
+      songs_open_.clear();
       Changed();
       ReadCloneHero();
       Log("clone hero: the songs taken out of the game");
@@ -751,8 +895,9 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   } else if (remove_folder >= 0) {
     std::vector<std::string>& all = own_.clonehero_folders;
     Log("clone hero: %s no longer read", all[size_t(remove_folder)].c_str());
+    ForgetSongGeneration(PathOf(all[size_t(remove_folder)]));
     all.erase(all.begin() + remove_folder);
-    songs_folder_ = -1;
+    songs_list_.clear();
     songs_dirty_ = true;
     Changed();
     if (all.empty()) {
@@ -762,6 +907,10 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     } else {
       StartCloneHero();
     }
+  } else if (generate) {
+    const auto list = std::find_if(songs_lists_.begin(), songs_lists_.end(),
+                                 [this](const SongList& entry) { return entry.key == songs_list_; });
+    BeginSongAnalysis(list == songs_lists_.end() ? std::filesystem::path{} : list->dir, false);
   } else if (scan) {
     StartCloneHero();
   } else if (browse || x_pressed) {

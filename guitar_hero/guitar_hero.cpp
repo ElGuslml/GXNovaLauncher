@@ -63,20 +63,42 @@ GuitarHero::~GuitarHero() = default;
 void GuitarHero::Poll() {
   PollCharacters();
   PollCloneHero();
+  PollSongGeneration();
 }
 
 std::vector<const char*> GuitarHero::BusyWith() const {
   std::vector<const char*> busy;
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
+  if (songs_analysis_ || generation_job_) busy.push_back("custom song generation");
   if (songs_job_ || songs_art_loading_.valid()) busy.push_back("Clone Hero's songs");
   if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
   if (preview_shown_ && (page_ == Page::kCustomCharacters || page_ == Page::kDlcCustomCharacters)) busy.push_back("a character's preview");
   return busy;
 }
 
-bool GuitarHero::HoldsPlay() const { return character_import_ || songs_job_; }
+bool GuitarHero::HoldsPlay() const { return character_import_ || songs_job_ || generation_job_ || songs_analysis_; }
+
+void GuitarHero::PreparePlay() {
+  if (generation_job_) generation_job_->cancel = true;
+  if (songs_analysis_) songs_analysis_->cancel = true;
+}
+
+void GuitarHero::DrawOverlay() {
+  DrawSongAnalysis();
+  if (page_ == Page::kPlay && generation_job_ && !app_.GameRunning()) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 at = viewport->Pos + ImVec2(viewport->Size.x - Px(315), viewport->Size.y - Px(79));
+    DrawIcon(Icon::kSparkles, at, 17.0f, col::kAccent);
+    DrawLabel({Font::kUiRegular, 15}, at + ImVec2(Px(25), 0), col::kTextMuted, gt().gen_title);
+  }
+}
 
 void GuitarHero::WaitForTasks() {
+  if (songs_analysis_) {
+    songs_analysis_->cancel = true;
+    WaitLogged(songs_analysis_->result, "the custom songs' analysis");
+  }
+  FinishSongGeneration();
   WaitLogged(character_scan_, "the imported characters' reading");
   // An import stops between two looks, nothing of it left in the Mods folder.
   if (character_import_) {
@@ -488,7 +510,9 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
       return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
     case Page::kCustomSongs:
     case Page::kDlcCustomSongs:
-      return Hints{{HintKey::kX, gt().songs_hint_folder}, {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+      return Hints{{HintKey::kX, songs_list_focused_ ? gt().custom_list_options : gt().songs_hint_folder},
+                   {HintKey::kY, t_.more_info},
+                   {HintKey::kB, t_.hint_back}};
     case Page::kModsImport:
       // GHWoRRecomp 2026-12-02: a game's buttons, or a kind's tick (A ticks it).
       return Hints{{HintKey::kA, import_focus_kind_ == 1 ? t_.dlc_hint_toggle : t_.hint_select}, {HintKey::kY, t_.more_info},

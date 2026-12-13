@@ -56,6 +56,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/page_characters.cpp"
       "${module}/page_custom.cpp"
       "${module}/page_custom_songs.cpp"
+      "${module}/page_song_generation.cpp"
       "${module}/page_custom_board.cpp"
       "${module}/page_custom_songs_board.cpp"
       "${module}/clonehero_import.cpp"
@@ -70,6 +71,8 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/hair_cloth.cpp"
       "${module}/highway_import.cpp"
       "${module}/gh_qb_files.cpp"
+      "${module}/drum_ai.cpp"
+      "${module}/drum_hits.cpp"
       "${module}/lip_sync.cpp"
       "${module}/song_import.cpp"
       "${module}/stage_show.cpp"
@@ -81,9 +84,26 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/qb_script.cpp"
       "${dir}/thirdparty/meshoptimizer/simplifier.cpp"
       "${dir}/thirdparty/meshoptimizer/allocator.cpp")
-  target_include_directories(${target} PRIVATE "${module}" "${dir}/thirdparty/meshoptimizer")
+  target_include_directories(${target} PRIVATE "${module}" "${dir}/thirdparty/meshoptimizer"
+      "${dir}/thirdparty/onnxruntime")
   recomp_launcher_audio()
-  target_link_libraries(${target} PRIVATE recomp_launcher_audio)
+  target_link_libraries(${target} PRIVATE recomp_launcher_audio dxgi)
+
+  set(RECOMP_LAUNCHER_DRUM_AI_DIR "" CACHE PATH "Directory containing the optional drum AI redistributables")
+  if(RECOMP_LAUNCHER_DRUM_AI_DIR)
+    set(drum_ai_files)
+    foreach(file onnxruntime.dll DirectML.dll drums.fp16.onnx)
+      set(source "${RECOMP_LAUNCHER_DRUM_AI_DIR}/${file}")
+      if(NOT EXISTS "${source}")
+        message(FATAL_ERROR "Missing drum AI asset: ${source}")
+      endif()
+      list(APPEND drum_ai_files "${source}")
+    endforeach()
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${drum_ai_files}")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${drum_ai_files} "$<TARGET_FILE_DIR:${target}>"
+        VERBATIM)
+  endif()
 endfunction()
 
 function(recomp_launcher_add target)
@@ -143,6 +163,7 @@ function(recomp_launcher_add target)
       "${dir}/ui/ui.cpp"
       "${dir}/ui/board.cpp"
       "${dir}/ui/backdrop.cpp"
+      "${dir}/ui/keyboard.cpp"
       "${ARG_GAME_DIR}/game.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_sdl3.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp"

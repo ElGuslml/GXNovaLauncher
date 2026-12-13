@@ -4,6 +4,50 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+Custom songs with large libraries (GHWoRRecomp's local_docs/149, measured with 10,000 songs):
+- The scan let go of each chart after reading it: `w.chart = {}` kept the vector's memory, so every chart stayed until
+  the scan ended (722 MB at its peak; 107 MB now). Adding a folder (its analysis) 1.0 GB -> 0.4 GB.
+- The drummer generation writes library.txt and generation.txt at most every 15 s and when it stops, instead of after
+  every song (7.4 MB written a song; 0.5 MB now, the song's own pak). The page reads the library again only when it
+  was written.
+- Accepting the generation dialog takes the chosen songs out of the queue in one pass (124 ms of frozen page -> 14 ms).
+- A new song id is kept off another id's QBKey and off dlc1..dlc2999's (the game knows a song by that 32-bit key; at
+  100,000 songs about one clash is expected). Ids songs already have are kept.
+- Past 25,000 songs, Custom > Songs says under the folders' card that the game takes longer to start and to open its
+  song list (`songs_many`, five languages; ~27 s and ~11 s with 100,000 songs).
+
+Custom Songs analyzes folders before adding them and estimates the time to generate drummers with or without AI.
+Generate can also retry failed songs and refresh records made with an older version or a different method. The
+background queue saves progress after each song and can pause, resume or cancel. It stops for Play, scans and
+imports. Completed songs keep their animation. Generation stores hit times only.
+
+An on-screen keyboard: every text field can be typed with a controller.
+- ui/keyboard.{h,cpp}: the SDK's keyboard (recomp change 128) in the launcher's look. The same keys, four sets of
+  characters and buttons: move, A press, X erase, Y space, LB / RB the caret, LT Shift, RT symbols, Start done, B
+  cancel; the hints draw the controller's own buttons.
+- It opens with A on a text field (searches, a profile's name and motto) and by itself with a text sheet opened from a
+  controller (a list's new name), whose Done is Save. Nothing under it gets the controller, the keyboard or the mouse.
+  With the mouse or the keyboard a field is typed as before.
+
+Custom songs: a drummer heard in the audio, lists renamed, no folder inside another.
+- drum_hits.{h,cpp}: for a song without a drum chart, the drummer's hits (kick, snare, cymbal) heard in its audio, in
+  its drums stem alone when it has one. For the drummer's animation only; no part, note or highway comes from them.
+  Kept for good in clonehero\drums\<key>.txt, the key made from the audio itself (library.txt's audio_key=), so a song
+  taken out and put back, moved or renamed finds them. The launcher schedules new records through the generation queue.
+- Any list can be renamed from Custom > Songs (its menu: the controller's X or F, the right button, its dots); an empty
+  name gives the folder's own back. Names kept in clonehero\list_names.txt; library.txt's list= carries them.
+- A folder inside a chosen one, holding one or chosen twice is not added, and a notice says which. One inside another
+  from before is marked in its list.
+- A controller's X that opens a menu no longer leaves it without a focused item; with a list focused the footer says
+  "options" for X; a notice too long for the folder card is written whole under it.
+
+Custom songs: lists from the player's folders, and ids kept for good.
+- clonehero_import.cpp: every song in library.txt gets `list=`, the chosen folder's name and each folder down to the
+  song's own (`|` between them; two chosen folders of one name: " (2)"). ids.txt keeps every id ever given, by the
+  chart's hash, so a song taken out and put back, renamed or moved keeps its id and its scores.
+- Custom > Songs shows the folders as lists, folded at first, each with its number of songs; a folder's loose songs are
+  "Unsorted". The search looks in all of them and shows each song's list.
+
 GXNova: Custom > Songs.
 - page_custom_songs_board.cpp: views (All, Guitar, Bass, Drums, Can't be used) and the folders in the left column, the
   folder card, search and sort, a table of songs with its parts, and the album and facts at the right. Custom's two cards
