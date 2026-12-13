@@ -4,6 +4,9 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero's highway preview: a game may give a width row (`HighwayGallery::width_cvar`), and may scale the highway
+  toward a y other than its strike line (`HighwayAssets::scale_anchor`).
+
 Custom > Songs' counts in the launcher's language and in the singular: the views' "%s songs" was English in every
 language, and one song read "1 canciones · 1 charters". Counts are pairs of forms (`n_songs`, `n_charters`,
 `n_excluded`, `n_drum_charts`, `n_drum_stems`, `n_generated`, `n_failed`, `songs_done_one`; `CountText`) in five

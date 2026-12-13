@@ -127,6 +127,7 @@ highway::Look GuitarHero::HighwayLook(std::string_view picture) const {
   highway::Look look;
   look.scale = Percent(o, g.scale_cvar);
   look.length = Percent(o, g.length_cvar);
+  if (g.width_cvar) look.width = Percent(o, g.width_cvar);
   look.perspective = Percent(o, g.perspective_cvar);
   if (g.keep_speed_cvar) {
     for (size_t i = 0; i < game::kToggles.size(); ++i) {

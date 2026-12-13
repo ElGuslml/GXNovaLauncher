@@ -120,6 +120,8 @@ struct HighwayGallery {
   // GXNova: the pictures switched off (DLC > Import, a game's highways; names separated by |): out of the gallery and of
   // a random choice. Null: none.
   const char* hidden_cvar = nullptr;
+  // The row that narrows or widens the highway at the same height (game::kChoices' cvar, percentages); null: none.
+  const char* width_cvar = nullptr;
 };
 
 // The preview's assets in the installed game (launcher 3.30): a Neversoft pak (CHNK-compressed; launcher 3.34: or one

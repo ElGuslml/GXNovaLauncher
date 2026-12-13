@@ -601,7 +601,8 @@ void Draw(const ImRect& area, const GameTextures& game, const Texture* picture, 
     return ImVec2(center.x + float(x * s) * unit, center.y + float(sy - region_top) * unit);
   };
   const double top_y = a.playline - shape.height;
-  auto width_at = [&](double place) { return shape.top_width + (a.bottom_width - shape.top_width) * place; };
+  auto side_at = [&](double place) { return shape.top_width + (a.bottom_width - shape.top_width) * place; };
+  auto width_at = [&](double place) { return side_at(place) * look.width; };
   auto y_at = [&](double place) { return top_y + shape.height * place; };
   // A place below the strike line continues its lines (the highway goes on to the screen's bottom).
   const double below = 45.0 / shape.height;
@@ -657,7 +658,8 @@ void Draw(const ImRect& area, const GameTextures& game, const Texture* picture, 
   }
   const double lane_step = 0.18;  // of the width, between lanes' middles
   auto lane_x = [&](int lane, double place) { return (lane - 2) * lane_step * width_at(place); };
-  auto factor = [&](double place) { return width_at(place) / a.bottom_width; };
+  // How far down the highway a place is, as a size: the thickness of what the width leaves alone (rails, beat lines).
+  auto factor = [&](double place) { return side_at(place) / a.bottom_width; };
   // A note's place: rows are linear in time, the strike line at the last.
   auto place_of = [&](double ahead) { return PlaceAt(shape.place, a.rows * (1.0 - ahead / crossing)); };
 
@@ -665,7 +667,7 @@ void Draw(const ImRect& area, const GameTextures& game, const Texture* picture, 
   {
     const Texture& string = game.Get(Part::kString);
     for (int lane = 0; lane < 5; ++lane) {
-      const double w0 = 2.0 * factor(0.0), w1 = 2.0 * factor(1.0 + below);
+      const double w0 = 2.0 * look.width * factor(0.0), w1 = 2.0 * look.width * factor(1.0 + below);
       const double x0 = lane_x(lane, 0.0), x1 = lane_x(lane, 1.0 + below);
       draw->AddImageQuad(string.id, at(x0 - w0, y_at(0.0)), at(x0 + w0, y_at(0.0)), at(x1 + w1, y_at(1.0 + below)),
                          at(x1 - w1, y_at(1.0 + below)), ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1),

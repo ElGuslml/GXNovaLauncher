@@ -168,6 +168,7 @@ std::string Utf8Of(const std::filesystem::path& path);
 struct Look {
   double scale = 1.0;        // the one-player highway's scale (game::kChoices' ghwor_highway_scale)
   double length = 1.0;       // its length, the time on it
+  double width = 1.0;        // its width at the same height (the rails keep their thickness)
   double perspective = 1.0;  // its compression
   bool keep_speed = false;   // the notes at the console's speed at the strike line (launcher 3.32)
   bool dark = false;         // the community's black highway: the texture's multiplier black
