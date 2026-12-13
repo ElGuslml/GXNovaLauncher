@@ -537,7 +537,9 @@ const Shape& ShapeFor(const Look& look) {
     scale = look.scale;
     // The length that fits, as the game finds it: the far end, with the scale, no higher than highest_top.
     const game::HighwayAssets& a = game::kHighwayAssets;
-    const double room = (a.playline - a.highest_top) / std::max(1.0, scale);
+    const double anchor = a.scale_anchor > 0.0f ? a.scale_anchor : a.playline;
+    const double larger = std::max(1.0, scale);
+    const double room = (anchor - (anchor - a.playline) * larger - a.highest_top) / larger;
     double length = k;
     shape = MakeShape(p, length);
     while (length > 1.0 + 1e-9 && shape.height > room) {
@@ -594,7 +596,8 @@ void Draw(const ImRect& area, const GameTextures& game, const Texture* picture, 
   const float unit = area.GetHeight() / region_height;
   const ImVec2 center(area.GetCenter().x, area.Min.y);
   auto at = [&](double x, double y) {  // game coordinates (x from the highway's middle) to the area's
-    const double sy = a.playline + (y - a.playline) * s;
+    const double anchor = a.scale_anchor > 0.0f ? a.scale_anchor : a.playline;
+    const double sy = anchor + (y - anchor) * s;
     return ImVec2(center.x + float(x * s) * unit, center.y + float(sy - region_top) * unit);
   };
   const double top_y = a.playline - shape.height;

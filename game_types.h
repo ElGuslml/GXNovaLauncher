@@ -152,6 +152,8 @@ struct HighwayAssets {
   // Launcher 3.39: the gem's cap drawn this much narrower than the gem (GH Metallica's nb_cap1_base_01, a chrome cap
   // that sits inside the cup's ring); 1: as wide, as GH5's layers.
   float gem_cap_scale = 1.0f;
+  // The y the highway's scale keeps still (the strike line and the far end move toward it); 0: the strike line.
+  float scale_anchor = 0.0f;
 };
 
 // A control's keys by default where they are not the SDK's (game.h's kKeyboardDefaults: the Keyboard page's "Reset to
