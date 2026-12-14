@@ -40,7 +40,7 @@
 
 namespace launcher {
 
-// The parts a chart has, for the page's letters (the game does not play the vocals yet).
+// The parts a chart has, for the page's letters (vocals: it has lyrics the game can write, vocal_chart.h).
 enum CloneHeroPart : uint32_t { kChartGuitar = 1, kChartBass = 2, kChartDrums = 4, kChartVocals = 8 };
 
 struct CloneHeroSong {

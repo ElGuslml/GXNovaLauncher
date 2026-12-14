@@ -432,6 +432,7 @@ std::optional<RockBandSong> SongOf(const Node& n, const Finder& file, const fs::
   tier("diff_guitar", "guitar", {139, 176, 221, 267, 333, 409});
   tier("diff_bass", "bass", {135, 181, 228, 293, 364, 436});
   tier("diff_drums", "drum", {124, 151, 178, 242, 345, 448});
+  tier("diff_vocals", "vocals", {132, 175, 218, 279, 353, 427});
   tier("diff_band", "band", {165, 215, 243, 267, 292, 345});
   // Its notes by Rock Band's rules: the HOPOs' distance (in ticks, 480 a beat), and 103 a solo, never star power.
   const std::string hopo = song->Value("hopo_threshold");

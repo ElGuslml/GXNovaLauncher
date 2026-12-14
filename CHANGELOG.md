@@ -4,6 +4,11 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero's custom songs have vocals: the lyrics become the game's vocal chart (`guitar_hero/vocal_chart.*`):
+  `PART VOCALS`'s notes (else `HARM1`'s), slides, talkies where there is no pitch (a `.chart`, a whole line split into
+  words), phrases, lines and star power, in the characters of the game's lyric font (another alphabet: no vocals). Rock
+  Band's vocal difficulty rates them. Converter version 7: the next scan converts the songs again.
+
 - Guitar Hero's highway preview: a game may give a width row (`HighwayGallery::width_cvar`), and may scale the highway
   toward a y other than its strike line (`HighwayAssets::scale_anchor`).
 

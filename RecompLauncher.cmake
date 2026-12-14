@@ -77,6 +77,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/song_import.cpp"
       "${module}/stage_show.cpp"
       "${module}/venue_import.cpp"
+      "${module}/vocal_chart.cpp"
       "${module}/venue_wt_anims.cpp"
       "${module}/venue_wt_models.cpp"
       "${module}/wtde_skin.cpp"

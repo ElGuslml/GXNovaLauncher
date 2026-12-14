@@ -35,6 +35,7 @@
 #include "rockband_import.h"
 #include "sng_file.h"
 #include "song_import.h"
+#include "vocal_chart.h"
 
 #pragma clang fp contract(off)
 
@@ -45,7 +46,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 6;
+constexpr int kConverterVersion = 7;
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 1;
 
@@ -308,7 +309,17 @@ struct Source {
     int64_t tick = 0, end = 0;  // end 0: not said
     std::string text;
   };
-  std::vector<Sung> lyrics;  // in order
+  std::vector<Sung> lyrics;  // in order, for the singer's mouth and the show
+  // The singer's part (vocal_chart.h), in ticks.
+  struct SungNote {
+    int64_t tick = 0, end = 0;
+    int pitch = 0;
+  };
+  struct {
+    std::vector<SungNote> notes;
+    std::vector<std::pair<int64_t, std::string>> texts;  // the lyric events, as written
+    std::vector<std::pair<int64_t, int64_t>> phrases, star;
+  } sing;
   Ini song;  // a .chart's [Song]
 };
 
@@ -537,6 +548,8 @@ struct Converted {
   uint32_t parts = 0;
   double guitar_rate = 0, bass_rate = 0, drums_rate = 0;  // the hardest difficulty's notes a second
   bool double_kick = false;                               // the drums have the second pedal's notes
+  double vocals_rate = 0;                                 // the singer's notes a second of singing
+  std::string vocals_why;                                 // why the song has no vocals
 };
 
 // E "section <name>" (or "[section <name>]"), its name, or nothing.
@@ -576,6 +589,29 @@ void LyricEvent(std::vector<Source::Sung>& lyrics, int64_t tick, std::string_vie
     AddLyric(lyrics, tick, 0, text.substr(kLyric.size()));
   } else if (text == "phrase_end" && !lyrics.empty() && !lyrics.back().end && tick > lyrics.back().tick) {
     lyrics.back().end = tick;
+  }
+}
+
+// The singer's words and phrases among a song's event texts (a .chart's [Events], a .mid's EVENTS): "lyric Hel-",
+// "phrase_start" and "phrase_end".
+void LyricTexts(std::vector<std::pair<int64_t, std::string>> texts, Source& out) {
+  std::stable_sort(texts.begin(), texts.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  constexpr std::string_view kLyric = "lyric ";
+  const bool phrases = out.sing.phrases.empty();  // a part's own 105 / 106 rule over these
+  int64_t open = -1;
+  for (const auto& [tick, text] : texts) {
+    if (text.compare(0, kLyric.size(), kLyric) == 0) {
+      out.sing.texts.emplace_back(tick, text.substr(kLyric.size()));
+    } else if (phrases && text == "phrase_start") {
+      if (open >= 0 && tick > open) out.sing.phrases.emplace_back(open, tick);
+      open = tick;
+    } else if (phrases && text == "phrase_end" && open >= 0) {
+      if (tick > open) out.sing.phrases.emplace_back(open, tick);
+      open = -1;
+    }
+  }
+  if (open >= 0 && !out.sing.texts.empty() && out.sing.texts.back().first >= open) {
+    out.sing.phrases.emplace_back(open, out.sing.texts.back().first + out.resolution);
   }
 }
 
@@ -735,11 +771,16 @@ Source ChartSource(const Chart& chart, const Ini& ini) {
       if (!t.notes.empty()) out.drums[size_t(d)] = std::move(t);
     }
   }
+  std::vector<std::pair<int64_t, std::string>> texts;
   for (const auto& [tick, value] : track("Events")) {
     if (std::optional<std::string> name = SectionEvent(value)) out.sections.emplace_back(tick, std::move(*name));
-    if (std::optional<std::string_view> text = TextEvent(value)) LyricEvent(out.lyrics, tick, *text);
+    if (std::optional<std::string_view> text = TextEvent(value)) {
+      LyricEvent(out.lyrics, tick, *text);
+      texts.emplace_back(tick, *text);
+    }
   }
   std::stable_sort(out.lyrics.begin(), out.lyrics.end(), [](const auto& a, const auto& b) { return a.tick < b.tick; });
+  LyricTexts(texts, out);
   return out;
 }
 
@@ -972,7 +1013,8 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
   Source out;
   const std::vector<MidiTrack> tracks = ReadMidi(file, out.resolution);
   // A track's part: the first of its names that is one (some files have a stray name before it).
-  static constexpr const char* kNames[] = {"PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS", "PART VOCALS", "EVENTS"};
+  static constexpr const char* kNames[] = {"PART GUITAR", "T1 GEMS",     "PART BASS", "PART RHYTHM",
+                                           "PART DRUMS",  "PART VOCALS", "HARM1",     "EVENTS"};
   std::map<std::string, const MidiTrack*> named;
   for (const MidiTrack& t : tracks) {
     for (const MidiEvent& e : t) {
@@ -1073,35 +1115,65 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
     }
     out.hits = KitPieces(std::move(lanes), told, five, out.resolution);
   }
-  out.vocals = any_note("PART VOCALS", 36, 84);
-  // The lyrics: PART VOCALS's, each as long as the note it starts with; else EVENTS's, as a .chart's.
-  if (const auto it = named.find("PART VOCALS"); it != named.end()) {
+  // The singer's part: PART VOCALS, else HARM1 (the first that has sung notes, else the first that has words).
+  const MidiTrack* voice = nullptr;
+  auto words = [](const MidiEvent& e) {
+    if (e.kind != 0x01 && e.kind != 0x05) return false;
+    const std::string t = MidiText(e);
+    return !t.empty() && t[0] != '[';  // the band's: [play]
+  };
+  for (const bool sung : {true, false}) {
+    for (const char* name : {"PART VOCALS", "HARM1"}) {
+      const auto it = named.find(name);
+      if (voice || it == named.end()) continue;
+      if (sung ? any_note(name, 36, 84) : std::any_of(it->second->begin(), it->second->end(), words)) voice = it->second;
+    }
+  }
+  // Its notes, its phrases (105 and 106), its overdrive (116), and its lyrics, each as long as the note it starts with
+  // (the mouth's and the show's).
+  if (voice) {
     std::map<int64_t, int64_t> ends;  // a sung note's start: its end
-    int64_t begun[128];
-    std::fill(std::begin(begun), std::end(begun), -1);
-    for (const MidiEvent& e : *it->second) {
-      if (e.note < 36 || e.note > 84 || (e.kind != 0x90 && e.kind != 0x80)) continue;
+    std::array<int64_t, 128> begun;
+    begun.fill(-1);
+    for (const MidiEvent& e : *voice) {
+      if (e.kind != 0x90 && e.kind != 0x80) continue;
       if (e.kind == 0x90) {
-        begun[e.note] = e.tick;
-      } else if (begun[e.note] >= 0) {
-        ends[begun[e.note]] = e.tick;
-        begun[e.note] = -1;
+        if (begun[e.note] < 0) begun[e.note] = e.tick;
+        continue;
+      }
+      const int64_t from = begun[e.note];
+      begun[e.note] = -1;
+      if (from < 0) continue;
+      if (e.note >= 36 && e.note <= 84) {
+        ends[from] = e.tick;
+        out.sing.notes.push_back({from, e.tick, e.note});
+      } else if (e.note == 105 || e.note == 106) {
+        out.sing.phrases.emplace_back(from, e.tick);
+      } else if (e.note == 116) {
+        out.sing.star.emplace_back(from, e.tick);
       }
     }
-    for (const MidiEvent& e : *it->second) {
-      if (e.kind != 0x01 && e.kind != 0x05) continue;
+    std::sort(out.sing.notes.begin(), out.sing.notes.end(),
+              [](const Source::SungNote& a, const Source::SungNote& b) { return a.tick < b.tick; });
+    std::sort(out.sing.phrases.begin(), out.sing.phrases.end());
+    std::sort(out.sing.star.begin(), out.sing.star.end());
+    for (const MidiEvent& e : *voice) {
+      if (!words(e)) continue;
       const std::string t = MidiText(e);
-      if (t.empty() || t[0] == '[') continue;  // the band's: [play]
+      out.sing.texts.emplace_back(e.tick, t);
       const auto end = ends.find(e.tick);
       AddLyric(out.lyrics, e.tick, end == ends.end() ? 0 : end->second, t);
     }
   }
+  out.vocals = !out.sing.notes.empty();
   const bool vocals_lyrics = !out.lyrics.empty();
+  std::vector<std::pair<int64_t, std::string>> texts;  // EVENTS's, for a part without words
   if (const auto it = named.find("EVENTS"); it != named.end()) {
     for (const MidiEvent& e : *it->second) {
       if (e.kind < 0x01 || e.kind > 0x07 || e.kind == 0x03) continue;
       std::string t = MidiText(e);
       if (!vocals_lyrics) LyricEvent(out.lyrics, e.tick, t);
+      texts.emplace_back(e.tick, t.size() >= 2 && t.front() == '[' && t.back() == ']' ? t.substr(1, t.size() - 2) : t);
       if (t.size() >= 2 && t.front() == '[' && t.back() == ']') t = t.substr(1, t.size() - 2);
       const bool practice = t.rfind("prc_", 0) == 0;  // Rock Band's: [prc_verse_1a]
       if (!practice && t.rfind("section ", 0) != 0 && t.rfind("section_", 0) != 0) continue;
@@ -1112,6 +1184,7 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
       out.sections.emplace_back(e.tick, std::move(name));
     }
   }
+  if (out.sing.texts.empty()) LyricTexts(std::move(texts), out);
   return out;
 }
 
@@ -1134,8 +1207,8 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
   if (Any(guitar)) out.parts |= kChartGuitar;
   if (Any(bass)) out.parts |= kChartBass;
   if (Any(source.drums)) out.parts |= kChartDrums;
-  if (source.vocals) out.parts |= kChartVocals;
   int64_t last_tick = 0;
+  for (const auto& [tick, text] : source.sing.texts) last_tick = std::max(last_tick, tick);
   for (const Part* p : {&guitar, &bass, &source.drums}) {
     for (const auto& t : *p) {
       if (t) last_tick = std::max(last_tick, t->notes.back().tick + t->notes.back().length);
@@ -1209,6 +1282,19 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
     markers.U32(CustomMarkerKey(text));
   }
   out.song.sections["guitarmarkers"] = std::move(markers.s);
+
+  // The singer's part.
+  VocalSource voice;
+  for (const Source::SungNote& n : source.sing.notes) voice.notes.push_back({map.Ms(n.tick), map.Ms(n.end), n.pitch});
+  for (const auto& [tick, text] : source.sing.texts) voice.texts.push_back({map.Ms(tick), text});
+  for (const auto& [a, b] : source.sing.phrases) voice.phrases.push_back({map.Ms(a), map.Ms(b)});
+  for (const auto& [a, b] : source.sing.star) voice.star.push_back({map.Ms(a), map.Ms(b)});
+  voice.beats = beats;
+  VocalChart sung = MakeVocalChart(voice);
+  if (!sung.sections.empty()) out.parts |= kChartVocals;
+  out.vocals_rate = sung.rate;
+  out.vocals_why = sung.why;
+  for (auto& [name, section] : sung.sections) out.song.sections[name] = std::move(section);
 
   // The singer's mouth. A phrase's end comes a while after its last syllable's.
   std::vector<Lyric> lyrics;
@@ -2054,6 +2140,7 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   if (bass_level < 0) bass_level = Number(Get(w.ini, "diff_rhythm"), -1);
   const int bass = c.parts & kChartBass ? Rating(bass_level, c.bass_rate) : 0;
   const int drums = c.parts & kChartDrums ? Rating(Number(Get(w.ini, "diff_drums"), -1), c.drums_rate / 2) : 0;
+  const int vocals = c.parts & kChartVocals ? Rating(Number(Get(w.ini, "diff_vocals"), -1), c.vocals_rate) : 0;
   const int band_level = Number(Get(w.ini, "diff_band"), -1);
   char gain[32];
   std::snprintf(gain, sizeof gain, "%.1f", audio.gain_db);
@@ -2072,6 +2159,8 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   b.Add("parts", std::to_string(c.parts));
   b.Add("guitar", std::to_string(guitar));
   b.Add("bass", std::to_string(bass));
+  b.Add("vocals", std::to_string(vocals));
+  if (c.vocals_why == "alphabet") b.Add("vocals_note", c.vocals_why);
   b.Add("band", std::to_string(band_level >= 0 ? Rating(band_level, 0) : std::max({guitar, bass, drums})));
   if (drums) {
     b.Add("drums", std::to_string(drums));

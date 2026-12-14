@@ -3002,6 +3002,10 @@ Bytes CustomSongPak(const CustomSong& song) {
     s.n = c.size ? uint32_t(c.data.size() / c.size) : 0;
     sec[name] = std::move(s);
   }
+  // The singer's star power where the chart says none: by the imported songs' rule.
+  if (sec.at("vocals").n && !sec.at("vocalstarpower").n) {
+    Put(sec, "vocalstarpower", "gh5_star_note", 6, VocalStarRule(sec));
+  }
   // A text for every marker's own spelling: a marker whose key no .qs has crashes the game at the song's load.
   std::vector<Row> rows;
   std::unordered_set<uint32_t> have;
