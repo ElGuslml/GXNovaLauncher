@@ -334,6 +334,7 @@ void ResetGame(Options& o);
 void ResetModsHighway(Options& o);
 void ResetModsStage(Options& o);
 void ResetModsGameplay(Options& o);
+void ResetModsTiming(Options& o);
 void ResetModsSound(Options& o);
 void ResetModsTools(Options& o);
 void ResetAudio(Options& o);

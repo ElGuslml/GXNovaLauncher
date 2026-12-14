@@ -190,6 +190,7 @@ void App::SettingsBoard(const ImRect& window) {
   }
   const char* title = page_ == Page::kModsHighway ? t_.group_highway
                       : page_ == Page::kModsGameplay ? t_.group_gameplay
+                      : page_ == Page::kModsTiming ? t_.group_timing
                       : page_ == Page::kModsStage ? t_.group_stage
                       : page_ == Page::kGame       ? t_.nav_general
                       : page_ == Page::kDisplay  ? t_.nav_display
@@ -199,6 +200,7 @@ void App::SettingsBoard(const ImRect& window) {
                                                  : t_.nav_updates;
   const char* intro = page_ == Page::kModsHighway ? t_.gx_intro_highway
                       : page_ == Page::kModsGameplay ? t_.gx_intro_gameplay
+                      : page_ == Page::kModsTiming ? t_.gx_intro_timing
                       : page_ == Page::kModsStage ? t_.gx_intro_stage
                       : page_ == Page::kGame       ? t_.board_intro_general
                       : page_ == Page::kDisplay  ? t_.settings_intro_display
@@ -223,6 +225,7 @@ void App::SettingsBoard(const ImRect& window) {
     ResetOnline(d);
     ResetModsHighway(d);
     ResetModsGameplay(d);
+    ResetModsTiming(d);
     ResetModsStage(d);
     ResetModsSound(d);
     ResetModsTools(d);

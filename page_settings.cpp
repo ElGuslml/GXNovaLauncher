@@ -62,7 +62,7 @@ constexpr Type kNoticeText{Font::kRegular, 15};
 // (Page::kModsImport to Page::kModsInstruments, Page::kDisplay to Page::kUpdates).
 // GHWoRRecomp 2026-12-10: the Custom tab's sections between them (Page::kCustomCharacters to Page::kCustomSongs).
 enum Category {
-  kCategoryImport, kCategoryHighway, kCategoryGameplay, kCategoryStage, kCategorySound, kCategoryTools, kCategoryPacks,
+  kCategoryImport, kCategoryHighway, kCategoryGameplay, kCategoryTiming, kCategoryStage, kCategorySound, kCategoryTools, kCategoryPacks,
   kCategoryCharacters, kCategoryInstruments, kCategoryCustomCharacters, kCategoryCustomSongs, kCategoryDisplay,
   kCategoryGraphics, kCategoryEffects, kCategoryAudio, kCategoryGame, kCategoryOnline, kCategoryUpdates, kCategoryCount
 };
@@ -119,6 +119,8 @@ bool ModsSectionHasRows(const Module& module, int category) {
                   game::ToggleGroup::kModsNoteEffects});
     case kCategoryGameplay:
       return has({game::ToggleGroup::kModsGameplay});
+    case kCategoryTiming:
+      return has({game::ToggleGroup::kModsTiming});
     case kCategoryStage:
       return has({game::ToggleGroup::kModsStage, game::ToggleGroup::kModsVenues});
     case kCategorySound:
@@ -253,6 +255,7 @@ std::vector<App::SettingsSection> App::ModsSections() const {
   if (ModsSectionHasRows(*module_, kCategoryGameplay) || ModsSectionHasRows(*module_, kCategorySound)) {
     sections.push_back({Page::kModsGameplay, t_.group_gameplay, Icon::kBolt});
   }
+  if (ModsSectionHasRows(*module_, kCategoryTiming)) sections.push_back({Page::kModsTiming, t_.group_timing, Icon::kTimer});
   if (ModsSectionHasRows(*module_, kCategoryStage)) sections.push_back({Page::kModsStage, t_.group_stage, Icon::kVenue});
   if (ModsSectionHasRows(*module_, kCategoryPacks)) sections.push_back({Page::kModsPacks, t_.group_packs, Icon::kPackage});
   return sections;
@@ -454,7 +457,45 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
           }
         }
       }
-      row.apply = [&o, i](int index) { o.choices[i] = index; };
+      // GXNova: a row a preset governs, locked with the preset's value unless that row is at kPresetCustom.
+      if (const int p = choice_index(choice.preset); p >= 0) {
+        const game::Choice& preset = game::kChoices[size_t(p)];
+        const std::string_view chosen = preset.values[size_t(std::clamp(o.choices[size_t(p)], 0, int(preset.values.size()) - 1))];
+        row.child = true;
+        if (chosen != game::kPresetCustom) {
+          row.locked = true;
+          row.locked_value = "-";
+          for (const game::PresetValue& v : game::kPresetValues) {
+            if (std::string_view(v.preset_cvar) != preset.cvar || chosen != v.preset || std::string_view(v.cvar) != choice.cvar) continue;
+            for (size_t j = 0; j < choice.values.size(); ++j) {
+              if (std::string_view(choice.values[j]) == v.value) row.locked_value = row.values[j];
+            }
+          }
+          size_t preset_at = 0;
+          while (preset_at + 1 < preset.values.size() && std::string_view(preset.values[preset_at]) != chosen) ++preset_at;
+          const char* label = preset_at < own.choice_values[size_t(p)].size() ? own.choice_values[size_t(p)][preset_at] : nullptr;
+          char set_by[200];
+          std::snprintf(set_by, sizeof(set_by), t_.set_by_preset, label ? label : preset.values[preset_at]);
+          row.sub = set_by;
+        }
+      }
+      row.apply = [&o, i, choice_index](int index) {
+        const game::Choice& choice = game::kChoices[i];
+        const int before = o.choices[i];
+        o.choices[i] = index;
+        // A preset row turned to kPresetCustom: the rows it governs start from the preset chosen before.
+        if (before == index || std::string_view(choice.values[size_t(index)]) != game::kPresetCustom) return;
+        const std::string_view previous = choice.values[size_t(std::clamp(before, 0, int(choice.values.size()) - 1))];
+        for (const game::PresetValue& v : game::kPresetValues) {
+          if (std::string_view(v.preset_cvar) != choice.cvar || previous != v.preset) continue;
+          const int row = choice_index(v.cvar);
+          if (row < 0) continue;
+          const game::Choice& governed = game::kChoices[size_t(row)];
+          for (size_t j = 0; j < governed.values.size(); ++j) {
+            if (std::string_view(governed.values[j]) == v.value) o.choices[size_t(row)] = int(j);
+          }
+        }
+      };
       push(std::move(row));
       // The switches that need this row, right under it (launcher 3.32).
       for (size_t k = 0; k < game::kToggles.size(); ++k) {
@@ -1215,6 +1256,9 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       group(t_.gx_group_sounds);
       toggle_rows(game::ToggleGroup::kModsSound);
     }
+  } else if (category == kCategoryTiming) {
+    // GXNova's Customize > Hit window (GHWoRRecomp 2026-12-13): the preset, then the rows it governs.
+    toggle_rows(game::ToggleGroup::kModsTiming);
   } else if (category == kCategoryStage) {
     toggle_rows(game::ToggleGroup::kModsStage);
     // Launcher 3.37: the venues the game may pick at random, a switch each.
@@ -1455,13 +1499,13 @@ void App::SettingsPage(const ImRect& rect) {
 
   // --- The rows of the category ---
   const char* online_intro = game::kOnlineByAddress ? t_.settings_intro_online : t_.settings_intro_online_steam;
-  const char* const category_labels[] = {t_.group_import,  t_.group_highway, t_.group_gameplay,   t_.group_stage,
+  const char* const category_labels[] = {t_.group_import,  t_.group_highway, t_.group_gameplay,   t_.group_timing, t_.group_stage,
                                          t_.group_sound,   t_.group_tools,   t_.group_packs,      t_.group_characters,
                                          t_.group_instruments, t_.group_custom_characters, t_.group_custom_songs,
                                          t_.nav_display,   t_.nav_graphics,
                                          t_.nav_effects,   t_.nav_audio,      t_.nav_game,     t_.nav_online,
                                          t_.nav_updates};
-  const char* const intros[] = {t_.mods_intro_import,      t_.mods_intro_highway,     t_.mods_intro_gameplay,
+  const char* const intros[] = {t_.mods_intro_import,      t_.mods_intro_highway,     t_.mods_intro_gameplay,    t_.gx_intro_timing,
                                 t_.mods_intro_stage,       t_.mods_intro_sound,       t_.mods_intro_tools,
                                 t_.mods_intro_packs,       t_.mods_intro_characters,  t_.mods_intro_instruments,
                                 t_.custom_intro_characters, t_.custom_intro_songs,
@@ -1992,6 +2036,9 @@ void App::SettingsPage(const ImRect& rect) {
           break;
         case kCategoryGameplay:
           ResetModsGameplay(o);
+          break;
+        case kCategoryTiming:
+          ResetModsTiming(o);
           break;
         case kCategoryStage:
           ResetModsStage(o);

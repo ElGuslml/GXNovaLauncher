@@ -430,7 +430,8 @@ struct Texts {
   const char* from_monitor;  // %s: the monitor's resolution
   const char* from_monitor_hint;
   const char* screen_effects_needs;  // %s: the switch it needs
-  const char* needs_other_value;  // launcher 3.32: %s the row with several values a switch needs, %s its default
+  const char* needs_other_value;
+  const char* set_by_preset;  // GXNova: %s the preset that sets a row (Choice::preset)  // launcher 3.32: %s the row with several values a switch needs, %s its default
   const char* renderer_title;
   const char* renderer_native_sub;
   const char* renderer_xenos_sub;
@@ -795,6 +796,7 @@ struct Texts {
   const char* group_venues;
   // Launcher 3.38: the Mods tab's Gameplay section (game::ToggleGroup::kModsGameplay): its name and intro.
   const char* group_gameplay;
+  const char* group_timing;  // GXNova: Customize > Hit window (game::ToggleGroup::kModsTiming)
   const char* mods_intro_gameplay;
   const char* see_all;
   // Settings > Updates and Play's update button.
@@ -1078,6 +1080,7 @@ struct Texts {
   // gx_pack_preparing: %d percent.
   const char* gx_intro_highway;
   const char* gx_intro_gameplay;
+  const char* gx_intro_timing;
   const char* gx_intro_stage;
   const char* gx_intro_packs;
   const char* gx_group_playing;

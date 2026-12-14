@@ -342,7 +342,7 @@ void App::GameExited(uint32_t exit_code) {
 const char* PageName(Page page) {
   static const char* const kNames[] = {
       "Play",           "DLC",           "Achievements",      "Mods: Import",    "Mods: Highway",
-      "Mods: Gameplay", "Mods: Stage",   "Mods: Sound",       "Mods: Tools",     "Mods: Packs",
+      "Mods: Gameplay", "Mods: Hit window", "Mods: Stage",   "Mods: Sound",       "Mods: Tools",     "Mods: Packs",
       "Mods: Characters", "Mods: Instruments",
       "Custom: Characters", "Custom: Songs",
       "Controls",
@@ -623,6 +623,7 @@ void App::FrameContents(ImVec2 size) {
     case Page::kModsImport:
     case Page::kModsHighway:
     case Page::kModsGameplay:
+    case Page::kModsTiming:
     case Page::kModsStage:
     case Page::kModsSound:
     case Page::kModsTools:

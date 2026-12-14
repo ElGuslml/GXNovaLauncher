@@ -34,7 +34,7 @@ namespace launcher {
 // and highways are imported, and kModsInstruments after Characters, the imported guitars and basses (both with
 // game::kCharacterImport). The tab is kModsImport: a game without it opens on its first section with rows.
 enum class Page : int {
-  kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsStage, kModsSound, kModsTools, kModsPacks,
+  kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsTiming, kModsStage, kModsSound, kModsTools, kModsPacks,
   kModsCharacters, kModsInstruments, kCustomCharacters, kCustomSongs, kControls,
   kDisplay, kGraphics, kEffects, kAudio, kGame, kOnline, kUpdates,
   kProfiles, kProfile, kProfileGame, kProfileEdit,

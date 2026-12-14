@@ -4,6 +4,13 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- GXNova's Customize tab: a Hit window section (`Page::kModsTiming`, `game::ToggleGroup::kModsTiming`), after Gameplay,
+  where the game has rows in it. A row with several values may be governed by a preset row (`Choice::preset`): unless
+  the preset is at `game::kPresetCustom` the row shows the preset's value (`game::kPresetValues`) and is locked;
+  choosing Custom starts the rows from the preset chosen before. Texts in five languages. **Every game's game.h now
+  defines `kPresetValues`** (an empty `std::array<PresetValue, 0>` where it has none). GH Warriors of Rock's: Default,
+  Casual, Precise, Custom.
+
 - Guitar Hero's custom songs have vocals: the lyrics become the game's vocal chart (`guitar_hero/vocal_chart.*`):
   `PART VOCALS`'s notes (else `HARM1`'s), slides, talkies where there is no pitch (a `.chart`, a whole line split into
   words), phrases, lines and star power, in the characters of the game's lyric font (another alphabet: no vocals). Rock

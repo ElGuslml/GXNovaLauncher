@@ -125,6 +125,8 @@ void ResetModsStage(Options& o) { ResetToggles(o, {game::ToggleGroup::kModsStage
 
 void ResetModsGameplay(Options& o) { ResetToggles(o, {game::ToggleGroup::kModsGameplay}); }
 
+void ResetModsTiming(Options& o) { ResetToggles(o, {game::ToggleGroup::kModsTiming}); }
+
 void ResetModsSound(Options& o) { ResetToggles(o, {game::ToggleGroup::kModsSound}); }
 
 void ResetModsTools(Options& o) {

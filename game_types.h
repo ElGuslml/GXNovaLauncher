@@ -47,11 +47,14 @@ struct Language {
 //   each with its group's title only where the game has rows in it;
 // - kModsGameplay (launcher 3.38): the Mods tab's Gameplay section, after Highway (how the game takes your input: GH
 //   Warriors of Rock's infinite front-end and sustain drop leniency), shown where the game has rows in it.
+// - kModsTiming (GXNova, GHWoRRecomp 2026-12-13): the Customize tab's Hit window section, after Gameplay (how the game
+//   judges a note: its window, the strum and HOPO leniencies, anti-ghosting), usually rows governed by a preset (a
+//   Choice's `preset`, kPresetValues), shown where the game has rows in it.
 enum class ToggleGroup {
   kGame, kScreenEffects, kStart, kSmoothness, kUpscaling, kModsSound, kModsTools, kModsHighway, kModsStage,
   kModsHighwayLook, kModsNoteEffects, kModsVenues, kModsGameplay,
   // GXNova: what applies to every imported venue (the module's DLC > Import, a game's venues).
-  kImportedVenues
+  kImportedVenues, kModsTiming
 };
 
 // When a switch under Upscaling is shown (it is ignored otherwise; its value is kept): always, while something enlarges
@@ -91,6 +94,22 @@ struct Choice {
   // GXNova: the cvar of a switch this row replaced (its first value is that switch off, e.g. a strength of 0 %): an
   // options file with that switch false reads as the first value.
   const char* off_switch = nullptr;
+  // GXNova (GHWoRRecomp 2026-12-13): the cvar of a preset row (another Choice) this row is governed by. While that row
+  // is not at kPresetCustom the row shows the preset's value (kPresetValues; "-" where the preset has none) and is
+  // locked; at kPresetCustom it takes its own. Choosing kPresetCustom starts the rows from the preset chosen before.
+  const char* preset = nullptr;
+};
+
+// A preset row's value that leaves the rows it governs to the player (Choice::preset).
+inline constexpr const char* kPresetCustom = "custom";
+
+// What a preset sets (game.h's kPresetValues, GXNova): while the row `preset_cvar` is at `preset`, the row `cvar`
+// (governed by it) shows `value`, one of its values.
+struct PresetValue {
+  const char* preset_cvar;
+  const char* preset;
+  const char* cvar;
+  const char* value;
 };
 
 // Launcher 3.30: the Mods tab's Highway section (game.h's kHighwayPreview): a gallery of the player's pictures for the

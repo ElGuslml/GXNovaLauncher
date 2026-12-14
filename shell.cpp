@@ -60,6 +60,7 @@ Page App::TabOf(Page page) {
       return Page::kDisplay;
     case Page::kModsHighway:
     case Page::kModsGameplay:
+    case Page::kModsTiming:
     case Page::kModsStage:
     case Page::kModsSound:
     case Page::kModsTools:
@@ -562,6 +563,7 @@ std::vector<App::Hint> App::PageHints() const {
       return {{HintKey::kA, t_.hint_select}, {HintKey::kBumpers, t_.hint_sections}, {HintKey::kB, t_.quit}};
     case Page::kModsHighway:
     case Page::kModsGameplay:
+    case Page::kModsTiming:
     case Page::kModsStage:
     case Page::kModsSound:
     case Page::kModsTools:
