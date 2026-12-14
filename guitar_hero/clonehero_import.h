@@ -55,6 +55,7 @@ struct CloneHeroSong {
                                   // songs.dta, and the song's name in it); empty for the others
   std::string search;    // its title, artist, album and charter in lower case, without accents
   std::string drum_note; // why the last attempt to hear its drums failed
+  bool female = false;   // its singer: the player's choice (singers.txt), else the song's own, else male
 };
 
 // Why a song is left out: "sng" (a .sng file that could not be read), "chart" (its chart could not be read or has no
@@ -113,6 +114,10 @@ CloneHeroOverlap FindCloneHeroOverlap(const std::filesystem::path& folder,
 std::filesystem::path CloneHeroFolder(const std::filesystem::path& exe_dir);
 // What the last scan left (empty before the first).
 CloneHeroLibrary ReadCloneHeroLibrary(const std::filesystem::path& folder);
+// The player's choice of a song's singer, written at once to <folder>\singers.txt ("<id>=male|female" a line; the
+// game reads it over library.txt's singer=). Kept apart from the library: a scan writes that one anew, and RemoveCloneHero
+// leaves it, as the scores. False when it could not be written.
+bool SetCloneHeroSinger(const std::filesystem::path& folder, const std::string& id, bool female);
 
 struct CloneHeroResult {
   bool ok = false;

@@ -2435,12 +2435,49 @@ std::string SearchText(std::string_view text) {
 
 fs::path CloneHeroFolder(const fs::path& exe_dir) { return GameUserDataFolder(exe_dir) / L"clonehero"; }
 
+namespace {
+
+// singers.txt: the songs whose singer the player chose, by id.
+std::map<std::string, std::string> ReadSingers(const fs::path& folder) {
+  std::map<std::string, std::string> out;
+  std::error_code ec;
+  if (!fs::exists(folder / L"singers.txt", ec)) return out;
+  EachLine(TextOf(ReadBytes(folder / L"singers.txt")), [&](std::string_view line) {
+    const size_t eq = line.find('=');
+    if (eq == std::string_view::npos) return;
+    const std::string_view id = Trim(line.substr(0, eq)), sex = Trim(line.substr(eq + 1));
+    if (!id.empty() && (sex == "male" || sex == "female")) out[std::string(id)] = std::string(sex);
+  });
+  return out;
+}
+
+}  // namespace
+
+bool SetCloneHeroSinger(const fs::path& folder, const std::string& id, bool female) {
+  try {
+    std::map<std::string, std::string> singers = ReadSingers(folder);
+    singers[id] = female ? "female" : "male";
+    std::string text;
+    for (const auto& [song, sex] : singers) text += song + "=" + sex + "\n";
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    WriteWhole(folder / L"singers.txt", text.data(), text.size());
+    return true;
+  } catch (const std::exception& e) {
+    Log("clone hero: the singer not saved: %s", e.what());
+    return false;
+  }
+}
+
 CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
   CloneHeroLibrary out;
   try {
+    const std::map<std::string, std::string> singers = ReadSingers(folder);
     for (const Block& b : ReadBlocks(folder / L"library.txt")) {
       CloneHeroSong s;
       s.id = b.Get("id");
+      const auto chosen = singers.find(s.id);
+      s.female = (chosen != singers.end() ? chosen->second : b.Get("singer")) == "female";
       s.drum_note = b.Get("drum_note");
       s.title = b.Get("title");
       s.artist = b.Get("artist");

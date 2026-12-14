@@ -236,6 +236,9 @@ struct GuitarHeroTexts {
   const char* songs_col_length;
   const char* songs_col_parts;
   const char* songs_col_level;
+  const char* songs_singer_gender;
+  const char* songs_singer_male;
+  const char* songs_singer_female;
   const char* songs_col_reason;
   const char* songs_letter_guitar;
   const char* songs_letter_bass;

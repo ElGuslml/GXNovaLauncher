@@ -6,7 +6,8 @@
 // at first, each with its songs; Right unfolds and Left folds or goes up; a main list's menu (its "…", the right button
 // or X) stops reading its folder. In the middle the folders' card (Add / Choose…, Scan again, Take out, the scan's progress), the
 // search with the sort's menu, and the table, a row each, drawn only in view (a library has thousands); at the right the
-// panel: the chosen song's album picture and facts. The folders are read and the charts converted by clonehero_import.h
+// panel: the chosen song's album picture and facts, and its singer's gender, the player's to choose (saved as picked,
+// SetCloneHeroSinger). The folders are read and the charts converted by clonehero_import.h
 // on a thread, and the audio stays where it is (the same as the older page, page_custom_songs.cpp, shown with
 // --launcher_old_pages, whose state and reading this page shares).
 
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
@@ -148,6 +150,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   ImGuiID first_card_button = 0;
   std::vector<ImGuiID> card_buttons;  // the folders' card buttons, from the left
   ImGuiID field_id = 0, sort_id = 0, current_row = 0, first_row = 0;
+  const ImGuiID singer_id = ImGui::GetID("##songs_singer");  // the panel's singer choice: Right from a row
 
   // --- The column: the way back and the note (the views are drawn after the menus' makers) ---
   float note_h = 0.0f;
@@ -674,7 +677,11 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       if (i == 0) first_row = id;
       const ItemState state = Item(id, row);
       if (state.focused || state.pressed) songs_index_ = i;
-      if (state.hovered && mouse_moved && songs_index_ != i) {
+      // Not while the mouse heads right, to the panel (the singer's choice there is the chosen song's): the rows crossed
+      // on the way keep the song chosen.
+      const ImVec2 delta = ImGui::GetIO().MouseDelta;
+      const bool to_panel = delta.x > 0.0f && delta.x >= std::fabs(delta.y);
+      if (state.hovered && mouse_moved && !to_panel && songs_index_ != i) {
         songs_index_ = i;
         RequestFocus(id, false);
       }
@@ -691,7 +698,10 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
           ImGui::NavMoveRequestCancel();
         }
         if (g.NavMoveDir == ImGuiDir_Down && i + 1 >= rows) ImGui::NavMoveRequestCancel();
-        if (g.NavMoveDir == ImGuiDir_Right) ImGui::NavMoveRequestCancel();
+        if (g.NavMoveDir == ImGuiDir_Right) {
+          if (!left_list) RequestFocus(singer_id);
+          ImGui::NavMoveRequestCancel();
+        }
       }
       const float cy = row.GetCenter().y;
       if (left_list) {
@@ -773,7 +783,12 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   const bool from_views = std::find(app_.side_ids_.begin(), app_.side_ids_.end(), g.NavId) != app_.side_ids_.end();
   page_focus_ = from_views && current_row ? current_row : first_card_button;
   settings_row_focus_ = first_card_button;
-  back_focus_ = songs_back_to_;  // B: the list above a list below another; else back to Custom
+  // B: the list above a list below another; else back to Custom. From the singer's choice, back to its song.
+  back_focus_ = g.NavId == singer_id && current_row ? current_row : songs_back_to_;
+  if (g.NavId == singer_id && g.NavMoveSubmitted && !popup) {
+    if (g.NavMoveDir == ImGuiDir_Left && current_row) RequestFocus(current_row);
+    ImGui::NavMoveRequestCancel();
+  }
   app_.SideColumnNav();  // left from the table or the card: the view shown; right from a view: the page
 
   // --- The panel: the chosen song ---
@@ -799,7 +814,17 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       key = song->id;
     }
   }
-  const float side = std::min(inner.GetWidth(), Px(340.0f));
+  float side = std::min(inner.GetWidth(), Px(340.0f));
+  const float singer_h = Px(48.0f);  // the singer's row, as a fact's
+  if (song) {
+    // The picture gives way where the facts (six at most) and the singer's row would not fit under it.
+    constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
+    constexpr Type kSongTitle{Font::kTitle, 26, -0.01f};
+    const float heading = LineHeight(kKicker) + Px(12.0f) +
+                          DrawParagraph(kSongTitle, ImVec2(0, 0), inner.GetWidth(), 1.15f, 0, song->title, false) + Px(12.0f);
+    const float room = keys_top - (inner.Min.y - Px(22.0f)) - Px(16.0f) - heading - Px(48.0f) * 6.0f - singer_h - Px(8.0f);
+    side = std::clamp(room, std::min(side, Px(160.0f)), side);
+  }
   const ImRect art(ImVec2(inner.Min.x, inner.Min.y - Px(22.0f)), ImVec2(inner.Min.x + side, inner.Min.y - Px(22.0f) + side));
   if (key != songs_art_shown_ && !songs_art_loading_.valid()) {
     songs_art_wanted_ = key;
@@ -833,7 +858,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   }
   if (song || out) {
     PanelWriter w{inner, art.Max.y + Px(16.0f)};
-    const float limit = keys_top - Px(56.0f);
+    const float limit = keys_top - Px(56.0f) - (song ? singer_h : 0.0f);
     if (song) {
       std::string parts;
       const char* letters[3] = {gt().songs_filter_guitar, gt().songs_filter_bass, gt().songs_filter_drums};
@@ -859,6 +884,38 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       if (w.y < limit && !song->charter.empty()) w.Fact(song->package.empty() ? gt().songs_col_charter : "Game", song->charter);
       if (w.y < limit) w.Fact(gt().songs_col_length, Length(song->duration) + (song->genre.empty() ? "" : " \xC2\xB7 " + song->genre));
       if (w.y < limit && song->level >= 0) w.Fact(gt().songs_col_level, std::to_string(song->level) + " / 6");
+
+      // The singer's gender: the game picks who sings the song by it. Chosen from a list, saved as picked.
+      constexpr Type kName{Font::kUiRegular, 18};
+      constexpr Type kValue{Font::kUiBold, 18};
+      const char* sexes[2] = {gt().songs_singer_male, gt().songs_singer_female};
+      const float cy = w.y + singer_h * 0.5f;
+      const float chip_w = Px(14.0f + 10.0f + 16.0f + 12.0f) +
+                           std::max(MeasureText(kValue, sexes[0]).x, MeasureText(kValue, sexes[1]).x);
+      const ImRect chip(ImVec2(inner.Max.x - chip_w, cy - Px(19.0f)), ImVec2(inner.Max.x, cy + Px(19.0f)));
+      LabelMid(kName, inner.Min.x, cy, ink::kWarmQuiet,
+               Ellipsize(kName, gt().songs_singer_gender, chip.Min.x - Px(12.0f) - inner.Min.x));
+      const ItemState state = Item(singer_id, chip);
+      FillRect(chip, Hex(0xFFFFFF, state.hovered || state.focused ? 24 : 12), 10.0f);
+      StrokeRect(chip, Hex(0xFFFFFF, state.focused ? 220 : 40), 10.0f, state.focused ? 2.0f : 1.0f);
+      LabelMid(kValue, chip.Min.x + Px(14.0f), cy, ink::kWhite, sexes[song->female ? 1 : 0]);
+      DrawIcon(Icon::kChevronDown, ImVec2(chip.Max.x - Px(12.0f + 16.0f), cy - Px(8.0f)), 16.0f, ink::kWarmNote, 2.0f);
+      if (state.pressed) {
+        CustomMenu m;
+        m.open = true;
+        m.anchor = chip;
+        m.labels = {sexes[0], sexes[1]};
+        m.icons = {Icon::kMicrophone, Icon::kMicrophone};
+        m.checked = song->female ? 1 : 0;
+        m.pick = [this, id = song->id](int i) {
+          const bool female = i == 1;
+          if (!SetCloneHeroSinger(CloneHeroFolder(exe_dir_), id, female)) return;
+          for (CloneHeroSong& s : songs_library_.songs) {
+            if (s.id == id) s.female = female;
+          }
+        };
+        custom_menu_ = std::move(m);
+      }
     } else {
       w.Kicker(gt().songs_col_reason);
       w.Title(out->title, 26.0f);
