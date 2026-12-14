@@ -32,6 +32,7 @@
 #include "drum_hits.h"
 #include "gh_formats.h"
 #include "launcher_log.h"
+#include "loudness.h"
 #include "rockband_import.h"
 #include "sng_file.h"
 #include "song_import.h"
@@ -46,7 +47,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 7;
+constexpr int kConverterVersion = 8;  // 8: the loudness by BS.1770 over the whole song, a limiter
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 1;
 
@@ -550,7 +551,37 @@ struct Converted {
   bool double_kick = false;                               // the drums have the second pedal's notes
   double vocals_rate = 0;                                 // the singer's notes a second of singing
   std::string vocals_why;                                 // why the song has no vocals
+  size_t notes_cut = 0;                                   // notes past kMaxTrackNotes left out (CapNotes)
 };
+
+// The game keeps the notes of the part a player plays in arrays of 8,192 floats inside its note track (the object
+// sub_8218BF88 works on: arrays at +0x80C4 and +0x100C4, then the track's own fields, +0x180FC an array pointer). A song
+// with more crashed the game as it loaded (a 15-minute solo medley's 9,252 notes; GHWoRRecomp's local_docs/155). So a
+// section keeps the first kMaxTrackNotes (one under, in case the game adds an entry of its own), and the star power
+// phrases and tap spans that start after the last note kept are left out with them. Every section's entries start with
+// their time in ms (big-endian).
+constexpr size_t kMaxTrackNotes = 8191;
+
+size_t CapNotes(std::map<std::string, CustomSection>& sections, const std::string& key) {
+  const auto notes = sections.find(key + "instrument");
+  if (notes == sections.end() || !notes->second.size) return 0;
+  CustomSection& n = notes->second;
+  const size_t count = n.data.size() / n.size;
+  if (count <= kMaxTrackNotes) return 0;
+  const uint32_t last = gh::BE32(n.data, (kMaxTrackNotes - 1) * n.size);
+  n.data.resize(kMaxTrackNotes * n.size);
+  for (const char* other : {"starpower", "tapping"}) {
+    const auto it = sections.find(key + other);
+    if (it == sections.end() || !it->second.size) continue;
+    CustomSection& s = it->second;
+    std::vector<uint8_t> kept;
+    for (size_t at = 0; at + s.size <= s.data.size(); at += s.size) {
+      if (gh::BE32(s.data, at) <= last) kept.insert(kept.end(), s.data.begin() + at, s.data.begin() + at + s.size);
+    }
+    s.data = std::move(kept);
+  }
+  return count - kMaxTrackNotes;
+}
 
 // E "section <name>" (or "[section <name>]"), its name, or nothing.
 std::optional<std::string> SectionEvent(std::string_view value) {
@@ -1239,6 +1270,7 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
         const double span = (map.Ms(t->notes.back().tick) - map.Ms(t->notes.front().tick)) / 1000.0;
         *rate = span > 1.0 ? double(t->notes.size()) / span : 1.0;
       }
+      out.notes_cut += CapNotes(out.song.sections, key);
     }
   }
 
@@ -1346,16 +1378,19 @@ struct Audio {
   uint64_t frames = 0;
   int channels = 0;  // the first file's
   float gain_db = 0;
+  double lufs = loudness::Meter::kSilence;       // the integrated loudness of every stem summed
+  double true_peak = loudness::Meter::kSilence;  // dBTP, before the gain
+  std::vector<uint8_t> limit;                    // the limiter's envelope (loudness.h), empty: none
 };
 
-// Frames from `first` on added to `out` (two channels).
-void AddAudio(AudioFile& audio, const SongFile& file, uint64_t first, std::vector<float>& out) {
-  if (!audio.Seek(first)) return;
+// The next frames of a file added to `out` (two channels), as many as `out` holds, times its weight.
+void AddNext(AudioFile& audio, const SongFile& file, std::vector<float>& out) {
   const size_t frames = out.size() / 2;
+  const float weight = file.weight_db <= -200.0f ? 0.0f : std::pow(10.0f, file.weight_db / 20.0f);
   if (file.mix.empty()) {
     std::vector<float> pcm(out.size());
     const size_t got = audio.ReadStereo(pcm.data(), frames);
-    for (size_t i = 0; i < got * 2; ++i) out[i] += pcm[i];
+    for (size_t i = 0; i < got * 2; ++i) out[i] += pcm[i] * weight;
     return;
   }
   const size_t channels = size_t(audio.channels());
@@ -1371,12 +1406,10 @@ void AddAudio(AudioFile& audio, const SongFile& file, uint64_t first, std::vecto
   }
 }
 
-// The rate and length, and the gain that makes the song as loud as the game's own: as GHWoRRecomp's
-// src/clonehero_audio.cpp measures a song whose library gives no gain (Loudness, kTargetLoudnessDb): the files decoded
-// at 20 places, half a second each, summed; the median RMS of the half-seconds at least 0.3 of the loudest.
+// The rate and length, and the gain that makes the song as loud as the game's own songs (local_docs/155): its
+// integrated loudness by BS.1770 (loudness.h), the whole song with every file summed as the game plays them, brought to
+// kTargetLufs; when that gain takes its true peak over -1 dBTP, a limiter's envelope (the game applies it as it reads).
 Audio MeasureAudio(const std::vector<SongFile>& song, bool measure_gain = true) {
-  constexpr float kTargetDb = -18.0f;
-  constexpr int kWindows = 20;
   Audio a;
   std::vector<std::unique_ptr<AudioFile>> files;
   for (const SongFile& file : song) {
@@ -1389,26 +1422,22 @@ Audio MeasureAudio(const std::vector<SongFile>& song, bool measure_gain = true) 
   }
   if (!a.rate || !a.frames) throw std::runtime_error("its audio is empty");
   if (!measure_gain) return a;
-  const uint32_t window = a.rate / 2;
-  if (a.frames < uint64_t(window) * 2) return a;
-  std::vector<double> rms;
-  std::vector<float> mix(size_t(window) * 2);
-  for (int w = 0; w < kWindows; ++w) {
-    std::fill(mix.begin(), mix.end(), 0.0f);
-    const uint64_t first = (a.frames - window) * uint64_t(w + 1) / (kWindows + 1);
-    for (size_t i = 0; i < files.size(); ++i) AddAudio(*files[i], song[i], first, mix);
-    double sum = 0;
-    for (float s : mix) sum += double(s) * s;
-    rms.push_back(std::sqrt(sum / double(mix.size())));
+  for (const std::unique_ptr<AudioFile>& f : files) {
+    if (!f->Seek(0)) throw std::runtime_error("its audio could not be read from its start");
   }
-  const double loudest = *std::max_element(rms.begin(), rms.end());
-  std::vector<double> loud;
-  for (double r : rms) {
-    if (r >= loudest * 0.3) loud.push_back(r);
+  loudness::Meter meter(a.rate, 2);
+  std::vector<float> mix;
+  for (uint64_t done = 0; done < a.frames;) {
+    const size_t n = size_t(std::min<uint64_t>(a.rate, a.frames - done));
+    mix.assign(n * 2, 0.0f);
+    for (size_t i = 0; i < files.size(); ++i) AddNext(*files[i], song[i], mix);
+    meter.Add(mix.data(), n);
+    done += n;
   }
-  std::sort(loud.begin(), loud.end());
-  const double median = loud[loud.size() / 2];
-  if (median > 1e-6) a.gain_db = std::clamp(kTargetDb - float(20.0 * std::log10(median)), -30.0f, 6.0f);
+  a.lufs = meter.Integrated();
+  a.true_peak = meter.TruePeak();
+  a.gain_db = float(loudness::GainFor(a.lufs));
+  a.limit = loudness::LimiterEnvelope(meter.StepPeaks(), a.gain_db);
   return a;
 }
 
@@ -2053,7 +2082,11 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   Audio audio;
   try {
     std::vector<SongFile> files;
-    for (const auto& [name, span] : w.stems) files.push_back({span, {}});
+    for (const auto& [name, span] : w.stems) {
+      // A song of one file plays it as its band's track (Make: "song"); the crowd is read for the length only.
+      const double weight = w.stems.size() == 1 ? 0.0 : loudness::StemWeightDb(name);
+      files.push_back({span, {}, std::isinf(weight) ? -200.0f : float(weight)});
+    }
     if (w.rock_band) {
       const auto all = w.rock_band->mixes.find("preview");  // everything but the crowd
       if (all == w.rock_band->mixes.end()) throw std::runtime_error("its package does not say where its audio plays");
@@ -2105,6 +2138,10 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   Bytes pak;
   try {
     c = Convert(source, w.ini, w.id, int64_t(audio.frames * 1000 / audio.rate), heard ? &drummer.hits : nullptr);
+    if (c.notes_cut) {
+      Log("clone hero: %s: %d notes past the game's %d a part left out (local_docs/155)", Utf8Of(w.folder).c_str(),
+          int(c.notes_cut), int(kMaxTrackNotes));
+    }
     if (c.parts & (kChartGuitar | kChartBass | kChartDrums)) pak = CustomSongPak(c.song);
   } catch (const std::exception& e) {
     w.LeaveOut("chart", e.what());
@@ -2177,6 +2214,12 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   b.Add("rate", std::to_string(audio.rate));
   b.Add("frames", std::to_string(audio.frames));
   b.Add("gain_db", gain);
+  {
+    char lufs[64];
+    std::snprintf(lufs, sizeof lufs, "%.2f %.2f", audio.lufs, audio.true_peak);
+    b.Add("loudness", lufs);  // integrated LUFS and true peak (dBTP) before the gain: for the record
+    if (!audio.limit.empty()) b.Add("limit", loudness::EnvelopeToText(audio.limit));
+  }
   b.Add("folder", Utf8Of(w.folder));
   b.Add("chart", w.hash);
   b.Add("stamp", w.stamp);

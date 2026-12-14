@@ -36,7 +36,7 @@ function(recomp_launcher_audio)
   target_include_directories(recomp_launcher_opus PRIVATE "${dir}/thirdparty/opus/celt" "${dir}/thirdparty/opus/silk")
   target_compile_options(recomp_launcher_opus PRIVATE -w)
   add_library(recomp_launcher_audio STATIC "${dir}/guitar_hero/audio_file.cpp"
-      "${dir}/guitar_hero/vorbis.cpp")
+      "${dir}/guitar_hero/vorbis.cpp" "${dir}/guitar_hero/loudness.cpp")
   target_compile_definitions(recomp_launcher_audio PRIVATE UNICODE _UNICODE NOMINMAX)
   target_include_directories(recomp_launcher_audio PUBLIC "${dir}/guitar_hero" PRIVATE "${dir}")
   target_link_libraries(recomp_launcher_audio PRIVATE recomp_launcher_opus)

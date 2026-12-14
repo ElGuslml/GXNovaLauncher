@@ -1220,6 +1220,17 @@ Settings LoadSettings(const std::filesystem::path& exe_dir) {
   return s;
 }
 
+void ReloadGameRows(Settings& s) {
+  Config config;
+  ReadToml(s.options_path.parent_path() / game::kConfigFile, config);
+  ReadToml(s.options_path, config);
+  const Options read = OptionsFromConfig(config, s.primary_dpi);
+  s.o.toggles = read.toggles;
+  s.o.choices = read.choices;
+  // The module's own (Guitar Hero: the highway's picture and its darkening, which GH Warriors of Rock's menu changes).
+  LoadModuleOptions(config, s.options_path.parent_path());
+}
+
 bool SaveOptions(const Settings& s) {
   const Options& o = s.o;
   Size scale = s.EffectiveScale();

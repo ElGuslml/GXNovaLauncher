@@ -36,6 +36,7 @@ struct RockBandChannel {
 struct SongFile {
   FileSpan span;
   std::vector<RockBandChannel> mix;
+  float weight_db = 0;  // the loudness measure's weight (clonehero_import.cpp: the game's own level for the stem)
 };
 
 struct RockBandSong {

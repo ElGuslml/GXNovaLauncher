@@ -4,6 +4,22 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- The game's own rows read again when the game ends (`ReloadGameRows`, called by `App::GameExited`; The Beatles: Rock
+  Band's 3.46.0 on its own branch): its switches and rows with several values, and the module's options (Guitar Hero:
+  the highway's picture and its darkening), as the game left them in the options file. GH Warriors of Rock's in-game
+  menu (BACK in a song's pause) changes them while it runs; the launcher's next save no longer undoes that.
+
+- Guitar Hero's custom songs at the game's loudness: `guitar_hero/loudness.*` (in `recomp_launcher_audio`, which the
+  game links too) measures a song's integrated loudness by ITU-R BS.1770-4 over the whole song, its stems weighted as
+  the game mixes them (guitar +0.7 dB, bass +6, drums +2, vocals +1.5 against the band's track; the crowd left out), and
+  brings it to `kTargetLufs` (-11.64: WoR's disc songs play at -24.2 LUFS in the game's mix) from -30 to +12 dB. Where
+  the gain would take the true peak over -1 dBTP, a limiter's envelope (10 ms steps) is kept in the library (`limit=`)
+  and the game applies it to every stem. The library also notes `loudness=<LUFS> <dBTP>`.
+- A part's notes are kept to 8,191 a section: the game holds them in arrays of 8,192 inside its note track, and a song
+  with more (solo medleys, whole albums) crashed it as it loaded. The notes past them, and the star power phrases and tap
+  spans after the last kept, are left out (the launcher's log says how many). Converter version 8: the next scan
+  converts and measures every song again.
+
 - GXNova's Customize tab: a Hit window section (`Page::kModsTiming`, `game::ToggleGroup::kModsTiming`), after Gameplay,
   where the game has rows in it. A row with several values may be governed by a preset row (`Choice::preset`): unless
   the preset is at `game::kPresetCustom` the row shows the preset's value (`game::kPresetValues`) and is locked;

@@ -497,4 +497,9 @@ Settings LoadSettings(const std::filesystem::path& exe_dir);
 // Writes the options file. False if it could not be written.
 bool SaveOptions(const Settings& s);
 
+// Reads the game's own rows (its switches and its rows with several values, game::kToggles and game::kChoices, and the
+// module's options) from the options file again, as LoadSettings does: the game may have changed them while it ran
+// (the SDK's game menu, which writes them into the file), and the launcher's next SaveOptions would undo that.
+void ReloadGameRows(Settings& s);
+
 }  // namespace launcher
