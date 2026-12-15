@@ -691,7 +691,7 @@ void FindCopies(const std::filesystem::path& exe_dir, std::vector<LibraryDlc>& p
     std::error_code ec;
     for (const auto& entry : std::filesystem::directory_iterator(parent, ec)) {
       std::error_code dir_ec;
-      if (!entry.is_directory(dir_ec)) continue;
+      if (!entry.is_directory(dir_ec) || IsLauncherFolder(Utf8(entry.path().filename().wstring()))) continue;
       Extracted e;
       e.path = entry.path();
       e.folder = Utf8(entry.path().filename().wstring());
@@ -833,6 +833,107 @@ bool IsImportedSongsFolder(const std::string& folder) {
   return Lower(folder).rfind(kImportedSongsPrefix, 0) == 0;
 }
 
+bool IsLauncherFolder(const std::string& folder) {
+  return Lower(folder).rfind(kLauncherFolderPrefix, 0) == 0;
+}
+
+std::vector<std::filesystem::path> GameContentSources(const std::filesystem::path& exe_dir) {
+  std::vector<std::filesystem::path> sources;
+  std::ifstream list(ContentPackagesPath(exe_dir), std::ios::binary);
+  std::string line;
+  while (std::getline(list, line)) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    if (line.size() >= 3 && static_cast<uint8_t>(line[0]) == 0xEF && static_cast<uint8_t>(line[1]) == 0xBB &&
+        static_cast<uint8_t>(line[2]) == 0xBF) {
+      line.erase(0, 3);
+    }
+    if (line.empty() || line[0] == '#') continue;
+    sources.emplace_back(WideFromUtf8(line));
+  }
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(DlcFolder(exe_dir), ec)) {
+    std::error_code dir_ec;
+    if (entry.is_directory(dir_ec) && !IsLauncherFolder(Utf8(entry.path().filename().wstring()))) {
+      sources.push_back(entry.path());
+    }
+  }
+  return sources;
+}
+
+bool ReadRootFiles(const std::filesystem::path& source, const std::function<bool(const std::string&)>& want,
+                   size_t max_bytes, std::vector<RootFile>& out, std::string* name) {
+  std::error_code ec;
+  if (std::filesystem::is_directory(source, ec)) {
+    if (name) *name = Utf8(source.filename().wstring());
+    for (const auto& entry : std::filesystem::directory_iterator(source, ec)) {
+      std::error_code file_ec;
+      if (!entry.is_regular_file(file_ec)) continue;
+      RootFile f;
+      f.name = Lower(Utf8(entry.path().filename().wstring()));
+      if (!want(f.name)) continue;
+      std::ifstream in(entry.path(), std::ios::binary);
+      f.data.resize(size_t(std::min<uintmax_t>(entry.file_size(file_ec), max_bytes)));
+      in.read(reinterpret_cast<char*>(f.data.data()), std::streamsize(f.data.size()));
+      f.data.resize(size_t(in.gcount()));
+      out.push_back(std::move(f));
+    }
+    return true;
+  }
+  if (!std::filesystem::is_regular_file(source, ec) || std::filesystem::file_size(source, ec) < kHeaderBytes) {
+    return false;
+  }
+  std::ifstream file(source, std::ios::binary);
+  std::array<uint8_t, kHeaderBytes> header{};
+  if (!file.read(reinterpret_cast<char*>(header.data()), header.size()) || !IsPackage(header.data())) {
+    return false;
+  }
+  if (name) {
+    name->clear();
+    for (size_t i = 0; i < kLanguages && name->empty(); ++i) {
+      *name = Utf16BeToUtf8(&header[kDisplayNameOffset + i * kNameBytes], kNameBytes);
+    }
+    if (name->empty()) *name = Utf8(source.filename().wstring());
+  }
+  if (ReadU32(&header[kVolumeTypeOffset]) != 0) {
+    return false;  // SVOD: no file table
+  }
+  const uint32_t header_size = ReadU32(&header[kHeaderSizeOffset]);
+  const uint8_t* descriptor = &header[kVolumeDescriptorOffset];
+  const uint32_t tables_per_level = (descriptor[2] & 1) ? 1 : 2;
+  const uint32_t table_blocks = uint32_t(descriptor[3] | descriptor[4] << 8);
+  uint32_t block = uint32_t(descriptor[5] | descriptor[6] << 8 | descriptor[7] << 16);
+  struct Found {
+    std::string name;
+    uint32_t block, size;
+    bool contiguous;
+  };
+  std::vector<Found> found;
+  std::array<uint8_t, kBlockSize> directory{};
+  for (uint32_t n = 0; n < table_blocks && n < 1024 && block != 0xFFFFFF; ++n) {
+    file.seekg(std::streamoff(BlockOffset(header_size, block, tables_per_level)));
+    if (!file.read(reinterpret_cast<char*>(directory.data()), directory.size())) break;
+    for (size_t i = 0; i < kBlockSize / kDirectoryEntryBytes; ++i) {
+      const uint8_t* entry = &directory[i * kDirectoryEntryBytes];
+      if (!entry[0]) break;
+      const uint8_t flags = entry[40];
+      const uint16_t parent = uint16_t(entry[50] << 8 | entry[51]);
+      if ((flags & 0x80) || parent != 0xFFFF) continue;
+      std::string file_name;
+      for (size_t c = 0; c < size_t(flags & 0x3F); ++c) file_name.push_back(char(std::tolower(entry[c])));
+      if (!want(file_name)) continue;
+      found.push_back({std::move(file_name), uint32_t(entry[47] | entry[48] << 8 | entry[49] << 16),
+                       ReadU32(&entry[52]), (flags & 0x40) != 0});
+    }
+    block = n + 1 < table_blocks ? NextBlock(file, header_size, block, tables_per_level) : 0xFFFFFF;
+  }
+  for (Found& f : found) {
+    file.clear();
+    const std::string data = ReadPackageFile(file, header_size, tables_per_level, f.block, f.size, f.contiguous, max_bytes);
+    out.push_back({std::move(f.name), std::vector<uint8_t>(data.begin(), data.end())});
+  }
+  return true;
+}
+
 std::set<std::wstring> ImportedSongPaks(const std::filesystem::path& exe_dir) {
   std::set<std::wstring> paks;
   std::error_code ec;
@@ -862,6 +963,9 @@ std::vector<InstalledDlc> ListInstalledDlc(const std::filesystem::path& exe_dir)
       std::wstring folder = entry.path().filename().wstring();
       if (IsImportedSongsFolder(Utf8(folder))) {
         continue;  // the songs imported from the player's discs: the Import page's
+      }
+      if (IsLauncherFolder(Utf8(folder))) {
+        continue;  // the launcher's own (the merged content index)
       }
       dlc.folder = Utf8(folder);
       dlc.display_name = dlc.folder;

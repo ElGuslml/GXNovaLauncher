@@ -4,6 +4,22 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the content index of every package (`guitar_hero/dlc_index.*`, `game::kDlcIndex`; GHWoRRecomp's
+  local_docs/159). A game of Guitar Hero 5's engine loads the song lists of one package only, the one whose content
+  index (`cdl<N>.pak`) has the highest number, so a community package's songs were missing whenever another package's
+  number was higher (GH Warriors of Rock: "El Noa Noa" behind "GH World Tour Missing Exports", the official track packs'
+  83 songs behind it too unless "GH:WoR Customs Database" was on, which leaves out every package it does not list).
+  Before each Play the launcher merges the indexes of everything the game reads into one of its own, numbered
+  2147483647, in the DLC folder (`gxnova-dlc-index`): each source's song list and its props, the disc's first, the
+  higher index winning a song both define; `gh_songlist` left out (the game's own sources, Clone Hero's among them,
+  stay), what a package changes of a disc source's heading or icon written to `songlist_sources.txt` for the game to
+  apply ("BH2 Missing Exports" names the disc's "GH 5 2" "Band Hero 2"); a list that comes out as the disc's not
+  written; the texts the written items name. Made again only when a source's index files or the disc's scripts change
+  (`sources.txt`), off the UI thread, Play waiting for it. Past 960 KB (the game's `heap_downloads` is 1 MiB) it is not
+  written and the game loads the highest package's, as before.
+- `dlc.h`: `ReadRootFiles` (the files at a package's root, STFS or a folder), `GameContentSources` (the game's package
+  list and the DLC folder's folders), `IsLauncherFolder` (`gxnova-`: left out of the DLC page and the copies' search).
+
 - A row a preset governs shows every value the preset sets: one the row does not list (a preset may set a value the
   player cannot choose, e.g. GH Warriors of Rock's 216 ms window) as the value and the row's suffix instead of "-", and
   a game may name them in its own texts (`GameTexts::preset_values`, in `kPresetValues`' order; optional, read only

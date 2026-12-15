@@ -366,6 +366,12 @@ inline constexpr bool kCharacterImport = false;
 // The Mods tab's Highway section's preview (launcher 3.30), the Guitar Hero module's. False: the section has the game's
 // switches only, where it has any.
 inline constexpr bool kHighwayPreview = false;
+// The Guitar Hero module's content index of every package (dlc_index.h; GHWoRRecomp's local_docs/159): the games of
+// Guitar Hero 5's engine load the song lists of one package only, the one whose content index (cdl<N>.pak) has the
+// highest number, so a community package's songs were missing whenever another package's number was higher. Before
+// each Play the launcher merges every package's index into one of its own (DLC folder\gxnova-dlc-index), numbered
+// above all of them. False: nothing is written.
+inline constexpr bool kDlcIndex = false;
 // The looks the game takes switched on at once (its cap; GHWoRRecomp's local_docs/112). Mods > Characters counts the
 // looks on in the packs that are on against it, and says past it how many the game leaves out. 0: no count.
 inline constexpr int kCharacterImportMaxLooks = 0;

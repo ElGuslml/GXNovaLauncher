@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <set>
 #include <string>
@@ -106,6 +107,27 @@ inline constexpr char kImportedSongsPrefix[] = "imported-songs-";
 bool IsImportedSongsFolder(const std::string& folder);
 // The song paks of the imported songs' folders, in lower case ("bdlc586_song.pak.xen").
 std::set<std::wstring> ImportedSongPaks(const std::filesystem::path& exe_dir);
+
+// Folders the launcher makes in the DLC folder for the game's own use, named with this prefix (the Guitar Hero module's
+// content index of every package, "gxnova-dlc-index"; GHWoRRecomp's local_docs/159): left out of the DLC page's list,
+// of the extracted copies' search and of GameContentSources.
+inline constexpr char kLauncherFolderPrefix[] = "gxnova-";
+bool IsLauncherFolder(const std::string& folder);
+
+// What the game reads as downloadable content: the package files of its list (content_packages.txt) and the folders in
+// its DLC folder, the launcher's own left out.
+std::vector<std::filesystem::path> GameContentSources(const std::filesystem::path& exe_dir);
+
+// A file at the root of a package file or of a folder.
+struct RootFile {
+  std::string name;  // lower case
+  std::vector<uint8_t> data;
+};
+// The files at the root of `source` (an Xbox 360 content package file, STFS: LIVE, PIRS or CON; or a folder) whose
+// lower-case names `want` takes, each read whole up to `max_bytes`, and the source's name (a package's display name,
+// else the file's or the folder's). False when it is neither a folder nor a package with a file table (SVOD has none).
+bool ReadRootFiles(const std::filesystem::path& source, const std::function<bool(const std::string&)>& want,
+                   size_t max_bytes, std::vector<RootFile>& out, std::string* name = nullptr);
 
 // The player's DLC folder, kept in <title ID>\dlc_library.txt beside the DLC folder with the player's choices (a
 // package turned on although the game does not read it, or off although it does; by its path in the folder).

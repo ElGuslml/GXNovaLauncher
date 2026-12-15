@@ -27,6 +27,7 @@
 #include "character_import.h"
 #include "character_preview.h"
 #include "clonehero_import.h"
+#include "dlc_index.h"
 #include "gh_options.h"
 #include "gh_texts.h"
 #include "highway.h"
@@ -184,6 +185,12 @@ class GuitarHero final : public Module {
     std::future<ImportResult> result;
     std::chrono::steady_clock::time_point start;
   };
+  // The content index of every package (game::kDlcIndex, dlc_index.h): made off the UI thread when Play is pressed,
+  // Play waiting for it (HoldsPlay); not again within kDlcIndexRepeat of the last (Play pressed again once it is done).
+  void PollDlcIndex();
+  std::future<DlcIndexResult> dlc_index_job_;
+  std::chrono::steady_clock::time_point dlc_index_at_{};
+
   void CharactersCategory(const ImRect& rect);
   void PollCharacters();
   void ReadCharacterSources();

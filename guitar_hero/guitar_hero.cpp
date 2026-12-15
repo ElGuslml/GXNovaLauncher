@@ -10,6 +10,7 @@
 
 #include "game.h"
 #include "highway_import.h"
+#include "install.h"
 #include "launcher_log.h"
 #include "ui/gfx.h"
 
@@ -18,6 +19,9 @@ namespace launcher {
 using namespace ui;
 
 namespace {
+
+// Play pressed again within this of the last content index: not made again (Play's own retry once it is done).
+constexpr auto kDlcIndexRepeat = std::chrono::seconds(10);
 
 const char* SourceGameName(SourceGame game) {
   for (const SourceGameInfo& info : SourceGames()) {
@@ -64,10 +68,22 @@ void GuitarHero::Poll() {
   PollCharacters();
   PollCloneHero();
   PollSongGeneration();
+  PollDlcIndex();
+}
+
+void GuitarHero::PollDlcIndex() {
+  if (!dlc_index_job_.valid() || dlc_index_job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return;
+  }
+  const DlcIndexResult r = dlc_index_job_.get();
+  dlc_index_at_ = std::chrono::steady_clock::now();
+  Log("DLC index of every package: %s (%.2f s)", r.summary.c_str(), r.seconds);
+  for (const std::string& note : r.notes) Log("DLC index of every package: %s", note.c_str());
 }
 
 std::vector<const char*> GuitarHero::BusyWith() const {
   std::vector<const char*> busy;
+  if (dlc_index_job_.valid()) busy.push_back("the DLC index of every package");
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
   if (songs_analysis_ || generation_job_) busy.push_back("custom song generation");
   if (songs_job_ || songs_art_loading_.valid()) busy.push_back("Clone Hero's songs");
@@ -76,11 +92,24 @@ std::vector<const char*> GuitarHero::BusyWith() const {
   return busy;
 }
 
-bool GuitarHero::HoldsPlay() const { return character_import_ || songs_job_ || generation_job_ || songs_analysis_; }
+bool GuitarHero::HoldsPlay() const {
+  return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || dlc_index_job_.valid();
+}
 
 void GuitarHero::PreparePlay() {
   if (generation_job_) generation_job_->cancel = true;
   if (songs_analysis_) songs_analysis_->cancel = true;
+  // The content index of every package, before the game reads its downloadable content. Play is pressed again once
+  // it is done (a launcher with mod packs waits for HoldsPlay; without them it is made here, at once).
+  if (game::kDlcIndex && !dlc_index_job_.valid() &&
+      (dlc_index_at_ == std::chrono::steady_clock::time_point{} ||
+       std::chrono::steady_clock::now() - dlc_index_at_ > kDlcIndexRepeat)) {
+    dlc_index_job_ = std::async(std::launch::async, BuildDlcIndex, exe_dir_, GameDataRoot(exe_dir_));
+    if (!game::kHasModPacks) {
+      dlc_index_job_.wait();
+      PollDlcIndex();
+    }
+  }
 }
 
 void GuitarHero::DrawOverlay() {
@@ -100,6 +129,7 @@ void GuitarHero::WaitForTasks() {
   }
   FinishSongGeneration();
   WaitLogged(character_scan_, "the imported characters' reading");
+  WaitLogged(dlc_index_job_, "the DLC index of every package");
   // An import stops between two looks, nothing of it left in the Mods folder.
   if (character_import_) {
     Log("closing: the characters' import cancelled");
