@@ -523,7 +523,7 @@ void App::SettingsBoard(const ImRect& window) {
       DrawLabel(kTitle, ImVec2(inner.Min.x, py), col::kText, Ellipsize(kTitle, row.title, text_w));
       py += LineHeight(kTitle) + Px(8.0f);
       // Its help, as many whole sentences as fit (Y has all of it).
-      const std::string help = row.help.empty() ? row.Sub() : row.help;
+      const std::string help = row.Help();
       std::string desc;
       for (size_t at = 0; at < help.size();) {
         size_t end = help.find(". ", at);
@@ -602,7 +602,7 @@ void App::SettingsBoard(const ImRect& window) {
     py += LineHeight(kKicker) + Px(12.0f);
     py += DrawParagraph(kPanelTitle, ImVec2(inner.Min.x, py), inner.GetWidth(), 1.2f, col::kText, row.title);
     py += Px(14.0f);
-    const std::string desc = row.help.empty() ? row.Sub() : row.help;
+    const std::string desc = row.Help();
     py += DrawParagraph(kDesc, ImVec2(inner.Min.x, py), inner.GetWidth(), 1.45f, kPanelText, desc);
 
     // The reset at the foot.

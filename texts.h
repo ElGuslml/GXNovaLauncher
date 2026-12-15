@@ -432,6 +432,7 @@ struct Texts {
   const char* screen_effects_needs;  // %s: the switch it needs
   const char* needs_other_value;
   const char* set_by_preset;  // GXNova: %s the preset that sets a row (Choice::preset)  // launcher 3.32: %s the row with several values a switch needs, %s its default
+  const char* group_preset_values;  // Customize > Hit window: the title over what the preset sets (GHWoRRecomp 2026-12-15)
   const char* renderer_title;
   const char* renderer_native_sub;
   const char* renderer_xenos_sub;

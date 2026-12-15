@@ -19,7 +19,14 @@ struct OptionRow {
   std::string title;
   std::string sub;   // the short line under the title (one per value when `subs` is given)
   std::vector<std::string> subs;
-  std::string help;  // the help panel's text
+  // The help panel's text. A row with several values may give each its own part after a common one, separated by '|':
+  // "what the row is|the first value|the second|..." (a part may be empty): the panel shows the common part and the
+  // chosen value's only (Help(); GHWoRRecomp 2026-12-15, Gustavo: the panel explained every value at once and left the
+  // values no room). `help_parts`: each value's part where the parts' order is not the values'; `help_part`: the part of
+  // a locked row, whose value is not its index's (-1: the index's).
+  std::string help;
+  std::vector<int> help_parts;
+  int help_part = -1;
   std::vector<std::string> values;
   std::vector<std::string> tags;  // per value: "" or a badge ("RECOMMENDED", "EXPERIMENTAL")
   std::vector<bool> tag_accent;   // the badge on accent (recommended), else on the warning yellow
@@ -59,6 +66,20 @@ struct OptionRow {
   std::string Value() const {
     if (locked) return locked_value;
     return values.empty() ? std::string() : values[size_t(std::clamp(index, 0, int(values.size()) - 1))];
+  }
+  std::string Help() const {
+    const std::string text = help.empty() ? Sub() : help;
+    const size_t common_end = text.find('|');
+    if (common_end == std::string::npos) return text;
+    const std::string common = text.substr(0, common_end);
+    int part = help_part >= 0                                     ? help_part
+               : index >= 0 && size_t(index) < help_parts.size() ? help_parts[size_t(index)]
+                                                                 : index;
+    size_t start = common_end;
+    for (; part > 0 && start != std::string::npos; --part) start = text.find('|', start + 1);
+    if (start == std::string::npos) return common;
+    const std::string own = text.substr(start + 1, text.find('|', start + 1) - start - 1);
+    return common.empty() || own.empty() ? common + own : common + " " + own;
   }
   std::string Sub() const { return subs.empty() ? sub : subs[size_t(std::clamp(index, 0, int(subs.size()) - 1))]; }
   std::string Tag() const {

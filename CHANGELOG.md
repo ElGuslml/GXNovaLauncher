@@ -4,6 +4,16 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- The detail panel explains the chosen value only (GHWoRRecomp 2026-12-15, Gustavo: every value's explanation at once took
+  the room of the values): a row's help may be split by value with '|' ("what the row is|first value|second|...",
+  `OptionRow::Help`, `help_parts`, `help_part`), in the shared rows (renderer, upscaling, its quality, DLSS's model, what a
+  lower resolution lowers, ambient occlusion, texture detail, the channels, hosting or joining) and in the games' own
+  (`GameTexts::choice_help`); a text without '|' shows whole, so other games need no change.
+- A row with several values may be shown only while another one uses it (`Choice::shown_row` / `shown_values`), and
+  Customize > Hit window lists the preset, the switches that work with any preset, then what the preset sets under a title
+  of its own (`group_preset_values`, five languages), no longer indented. GH Warriors of Rock's went from thirteen rows to
+  ten at most.
+
 - Guitar Hero: the content index of every package (`guitar_hero/dlc_index.*`, `game::kDlcIndex`; GHWoRRecomp's
   local_docs/159). A game of Guitar Hero 5's engine loads the song lists of one package only, the one whose content
   index (`cdl<N>.pak`) has the highest number, so a community package's songs were missing whenever another package's

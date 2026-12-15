@@ -98,6 +98,10 @@ struct Choice {
   // is not at kPresetCustom the row shows the preset's value (kPresetValues; "-" where the preset has none) and is
   // locked; at kPresetCustom it takes its own. Choosing kPresetCustom starts the rows from the preset chosen before.
   const char* preset = nullptr;
+  // GHWoRRecomp 2026-12-15: the row is shown only while another row (a Choice's cvar) is at one of these values,
+  // separated by '|' (the preset's value where a preset governs that row): a setting the other one does not use.
+  const char* shown_row = nullptr;
+  const char* shown_values = nullptr;
 };
 
 // A preset row's value that leaves the rows it governs to the player (Choice::preset).

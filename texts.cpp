@@ -101,8 +101,23 @@ const Texts kEnglish = {
     .debug_keys_conflict = "These press a control and open nothing: %s",
     .scaling = "Upscaling",
     .scaling_hint = "Draws the game smaller and enlarges it to the screen: for modest graphics cards and 4K screens.",
-    .scaling_help = "Off: the image at the internal resolution you choose. AMD FSR 1 and NVIDIA Image Scaling draw it smaller (the Quality says how much) and enlarge the finished image to the screen, keeping edges and text sharp; both work on any graphics card. AMD FSR 3.1 and NVIDIA DLSS, in the games that offer them, rebuild the 3D scene from several frames and smooth its edges too; at Native they only smooth the edges, at the screen's resolution. DLSS needs an NVIDIA RTX card.",
-    .scaling_help_low = "Off: the image at the internal resolution you choose. AMD FSR 1 and NVIDIA Image Scaling draw the game smaller (the Quality says how much, below its own 720 lines too; the 3D scene only or the whole image, where the game offers the choice) and enlarge it to the screen's resolution, keeping the edges sharp; both work on any graphics card. AMD FSR 3.1 and NVIDIA DLSS rebuild the 3D scene from several frames and smooth its edges too; at Native they only smooth the edges, at the screen's resolution. DLSS needs an NVIDIA RTX card.",
+    .scaling_help =
+        "|The image at the internal resolution you choose.|AMD's: the image is drawn smaller (the Quality says "
+        "how much) and enlarged to the screen with its edges and text kept sharp. Works on any graphics "
+        "card.|NVIDIA's: the image is drawn smaller (the Quality says how much) and enlarged to the screen with "
+        "its edges and text kept sharp. Works on any graphics card.|AMD's: rebuilds the 3D scene from several "
+        "frames and smooths its edges too. At Native it only smooths the edges, at the screen's "
+        "resolution.|NVIDIA's: rebuilds the 3D scene from several frames and smooths its edges too. At Native it "
+        "only smooths the edges, at the screen's resolution. Needs an NVIDIA RTX card.",
+    .scaling_help_low =
+        "|The image at the internal resolution you choose.|AMD's: the image is drawn smaller (the Quality says "
+        "how much, below the game's own 720 lines too) and enlarged to the screen with its edges kept sharp. "
+        "Works on any graphics card.|NVIDIA's: the image is drawn smaller (the Quality says how much, below the "
+        "game's own 720 lines too) and enlarged to the screen with its edges kept sharp. Works on any graphics "
+        "card.|AMD's: rebuilds the 3D scene from several frames and smooths its edges too. At Native it only "
+        "smooths the edges, at the screen's resolution.|NVIDIA's: rebuilds the 3D scene from several frames and "
+        "smooths its edges too. At Native it only smooths the edges, at the screen's resolution. Needs an NVIDIA "
+        "RTX card.",
     .scaling_off = "Off",
     .scaling_off_sub = "The image at the internal resolution",
     .scaling_fsr_sub = "Enlarges the image; any GPU",
@@ -110,8 +125,14 @@ const Texts kEnglish = {
     .scaling_fsr3_sub = "Several frames; any GPU",
     .scaling_dlss_sub = "AI-based; NVIDIA RTX only",
     .quality = "Quality",
-    .quality_help = "How much smaller the image is drawn before it is enlarged: Ultra Quality 77 % of the screen's lines, Quality 67 %, Balanced 59 %, Performance 50 %, Ultra Performance 33 %. FSR 1 and NIS draw at least the game's own 720 lines, so a smaller screen offers fewer steps. With FSR 3.1 and DLSS, Native keeps the screen's resolution and only smooths the edges (DLAA); their other steps are experimental.",
-    .quality_help_low = "How much smaller the game is drawn before it is enlarged: Ultra Quality 77 % of the screen's lines, Quality 67 %, Balanced 59 %, Performance 50 %, Ultra Performance 33 % (on a 1080p screen 831, 720, 635, 540 and 360 lines). With FSR 3.1 and DLSS, Native keeps the screen's resolution and only smooths the edges (DLAA); their other steps are experimental.",
+    .quality_help =
+        "How much smaller the image is drawn before it is enlarged.|The screen's resolution: only the edges are "
+        "smoothed.|77 % of the screen's lines.|67 % of the screen's lines.|59 % of the screen's lines.|50 % of "
+        "the screen's lines.|33 % of the screen's lines.",
+    .quality_help_low =
+        "How much smaller the image is drawn before it is enlarged.|The screen's resolution: only the edges are "
+        "smoothed.|77 % of the screen's lines.|67 % of the screen's lines.|59 % of the screen's lines.|50 % of "
+        "the screen's lines.|33 % of the screen's lines.",
     .quality_native = "Native",
     .quality_ultra = "Ultra Quality",
     .quality_quality = "Quality",
@@ -125,7 +146,10 @@ const Texts kEnglish = {
     .internal_scene_help = "Only the 3D scene is drawn at this size. The upscaling brings it to the screen's resolution, and the HUD and the game's effects are drawn at that one.",
     .lower_for = "Lower resolution for",
     .lower_for_hint = "What a lower internal resolution or FSR 1 / NIS draws smaller.",
-    .lower_for_help = "When the internal resolution or FSR 1's and NIS's quality draws fewer lines than the screen's. The 3D scene only: the world and the characters are drawn smaller and enlarged, while the HUD, the menus and the game's effects stay sharp at the screen's resolution. The whole image: everything is drawn smaller, the HUD and the text too; softer, but the lightest for the graphics card, since the game's effects and its HUD cost as much as its 3D scene.",
+    .lower_for_help =
+        "|The world and the characters are drawn smaller and enlarged; the HUD, the menus and the game's effects "
+        "stay sharp at the screen's resolution.|Everything is drawn smaller, the HUD and the text too: softer, "
+        "but the lightest for the graphics card.",
     .lower_scene = "The 3D scene only",
     .lower_scene_sub = "The HUD and the menus stay sharp",
     .lower_image = "The whole image",
@@ -411,6 +435,7 @@ const Texts kEnglish = {
     .screen_effects_needs = "Needs %s",
     .needs_other_value = "Only when %s is not %s",
     .set_by_preset = "Set by the preset: %s",
+    .group_preset_values = "Preset values",
     .renderer_title = "Renderer",
     .renderer_native_sub = "Draws the game natively with Vulkan.",
     .renderer_xenos_sub = "Emulates the Xbox 360's GPU. Try it if the game looks wrong.",
@@ -628,7 +653,10 @@ const Texts kEnglish = {
     .audio_channels_auto_sub = "5.1 on surround speakers, stereo on the rest.",
     .audio_channels_stereo_sub = "The surround sound mixed into two channels.",
     .audio_channels_mono_sub = "The same sound on both sides: one earphone or one speaker.",
-    .audio_channels_help = "The game mixes its sound in 5.1. Automatic plays it in 5.1 on a device with surround speakers and mixes it into stereo on the others. Stereo always mixes it into two channels (for headsets that report virtual 7.1). Mono plays the same sound on both sides, for one earphone, one speaker, or hearing on one side.",
+    .audio_channels_help =
+        "|5.1 on a device with surround speakers, stereo on the others.|Always two channels, for headsets that "
+        "report virtual 7.1 too.|The same sound on both sides, for one earphone, one speaker, or hearing on one "
+        "side.",
     .audio_volume = "Volume",
     .audio_volume_hint = "The game's volume, on top of Windows'.",
     .audio_volume_help = "The game's volume, from 0 to 200 %, applied on top of Windows' volume and the game's own sliders. Above 100 % the loudest moments can distort.",
@@ -663,7 +691,9 @@ const Texts kEnglish = {
     .online_mode_join = "Join a friend",
     .online_mode_host_sub = "Your friends join your game with your address.",
     .online_mode_join_sub = "Your game joins your friend's, at the address below.",
-    .online_mode_help = "Host: the others join your game. Give them your address (Your address, below); over the internet, your router must forward the port to this PC. Join a friend: your game connects to your friend's at the address you type. With Steam on, friends also find each other through Steam, whoever hosts.",
+    .online_mode_help =
+        "|The others join your game. Give them your address (Your address, below); over the internet, your "
+        "router must forward the port to this PC.|Your game connects to your friend's at the address you type.",
     .online_address = "Friend's address",
     .online_address_hint = "The address your friend's launcher shows under Your address.",
     .online_address_none = "Not set",
@@ -706,7 +736,11 @@ const Texts kEnglish = {
     .gameinput_text = "Xbox One guitars and drum kits, such as the PDP Riffmaster, are read through Microsoft GameInput, which this PC does not have. Its installer comes with the game; Windows will ask for your permission to install it.",
     .gameinput_action = "Install",
     .dlss_model = "DLSS model",
-    .dlss_model_help = "Transformer: NVIDIA's current models, sharper and steadier, a little heavier; NVIDIA picks one for each mode. Transformer K: NVIDIA's first Transformer model (render preset K) in every mode; NVIDIA's own choice takes heavier models for Performance and Ultra Performance, so K is lighter there, and the same in DLAA, Quality and Balanced. CNN: the earlier model, lighter; NVIDIA marks it deprecated. A DLSS override in the NVIDIA App wins over this choice. Applied when the game starts.",
+    .dlss_model_help =
+        "|NVIDIA's current models, sharper and steadier, a little heavier; NVIDIA picks one for each "
+        "mode.|NVIDIA's first Transformer model (render preset K) in every mode: lighter than NVIDIA's choice at "
+        "Performance and Ultra Performance, the same in the others.|The earlier model, lighter. NVIDIA marks it "
+        "deprecated.",
     .dlss_model_transformer_sub = "NVIDIA's current models: sharper, steadier",
     .dlss_model_transformer_k_sub = "The first Transformer model in every mode: lighter",
     .dlss_model_cnn_sub = "The earlier model: lighter",
@@ -748,10 +782,18 @@ const Texts kEnglish = {
     .hint_update = "Update",
     .ambient_occlusion = "Ambient occlusion",
     .ambient_occlusion_hint = "Soft shadows in corners, folds and where things touch.",
-    .ambient_occlusion_help = "Original keeps the game's own, a light shading of the stage drawn before the band. Low to Ultra replace it with a finer one over the whole scene, the band included (XeGTAO), which costs the graphics card some work: High takes about 0.25 ms a frame at 1280x720 and about 1.3 ms at 3440x1440 on an RTX 4070 Ti; Low costs the least.",
+    .ambient_occlusion_help =
+        "|The game's own: a light shading of the stage, drawn before the band.|A finer shading of the whole "
+        "scene, the band included (XeGTAO). The lightest.|A finer shading of the whole scene, the band included "
+        "(XeGTAO). A step finer than Low.|A finer shading of the whole scene, the band included (XeGTAO). About "
+        "1.3 ms a frame at 3440x1440 on an RTX 4070 Ti.|A finer shading of the whole scene, the band included "
+        "(XeGTAO). The finest and the heaviest.",
     .texture_detail = "Texture detail",
     .texture_detail_hint = "Sharper textures on the stage, the band and the crowd.",
-    .texture_detail_help = "Normal picks each texture's detail for the image's resolution. Sharper and Sharpest pick a finer level (half a step or a whole one): more detail on the stage, the band and the crowd, at the cost of some shimmer on fine patterns in motion. The note highway and the HUD do not change.",
+    .texture_detail_help =
+        "The textures of the stage, the band and the crowd.|The detail that fits the image's resolution.|Half a "
+        "level finer: more detail, with a little shimmer on fine patterns in motion.|A whole level finer: the "
+        "most detail, with some shimmer on fine patterns in motion.",
     .texture_detail_normal = "Normal",
     .texture_detail_sharper = "Sharper",
     .texture_detail_sharpest = "Sharpest",
@@ -761,7 +803,10 @@ const Texts kEnglish = {
     .audio_channels_auto_speakers_sub = "5.1 on surround speakers, stereo on the rest.",
     .audio_channels_surround_sub = "The game plays its 5.1 (its Dolby Digital) whatever the device.",
     .audio_channels_stereo_speakers_sub = "The game told it has two speakers.",
-    .audio_channels_speakers_help = "The game is told the speakers it plays on. Automatic: 5.1 on a device with surround speakers, stereo on the others. 5.1: always, as before this option (a stereo device gets it mixed into two channels). Stereo and Mono: two speakers (Mono the same sound on both sides). The notes' timing stays the same whatever you choose.",
+    .audio_channels_speakers_help =
+        "|5.1 on a device with surround speakers, stereo on the others.|Always 5.1; a stereo device gets it "
+        "mixed into two channels.|Always two channels, for headsets that report virtual 7.1 too.|The same sound "
+        "on both sides, for one earphone, one speaker, or hearing on one side.",
     .framerate_unlimited = "Unlimited",
     .framerate_above_240 = "Experimental above 240: V-Sync off, the game's timing still being checked.",
     .framerate_vsync_caps = "With V-Sync on, the monitor's %d Hz. Turn V-Sync off for this rate.",
@@ -1131,8 +1176,25 @@ const Texts kGerman = {
     .debug_keys_conflict = "Diese drücken eine Steuerung und öffnen nichts: %s",
     .scaling = "Hochskalierung",
     .scaling_hint = "Zeichnet das Spiel kleiner und vergrößert es auf den Bildschirm: für schwächere Grafikkarten und 4K-Bildschirme.",
-    .scaling_help = "Aus: das Bild in der gewählten internen Auflösung. AMD FSR 1 und NVIDIA Image Scaling zeichnen es kleiner (die Qualität bestimmt, wie viel) und vergrößern das fertige Bild auf den Bildschirm, wobei Kanten und Text scharf bleiben; beide laufen auf jeder Grafikkarte. AMD FSR 3.1 und NVIDIA DLSS, in den Spielen, die sie anbieten, setzen die 3D-Szene aus mehreren Bildern neu zusammen und glätten dabei auch ihre Kanten; bei Nativ glätten sie nur die Kanten, in der Auflösung des Bildschirms. DLSS benötigt eine NVIDIA RTX.",
-    .scaling_help_low = "Aus: das Bild in der gewählten internen Auflösung. AMD FSR 1 und NVIDIA Image Scaling zeichnen das Spiel kleiner (die Qualität bestimmt, wie viel, auch unter seinen 720 Zeilen; nur die 3D-Szene oder das ganze Bild, wo das Spiel die Wahl anbietet) und vergrößern es auf die Auflösung des Bildschirms, wobei die Kanten scharf bleiben; beide laufen auf jeder Grafikkarte. AMD FSR 3.1 und NVIDIA DLSS setzen die 3D-Szene aus mehreren Bildern neu zusammen und glätten dabei auch ihre Kanten; bei Nativ glätten sie nur die Kanten, in der Auflösung des Bildschirms. DLSS benötigt eine NVIDIA RTX.",
+    .scaling_help =
+        "|Das Bild in der gewählten internen Auflösung.|Von AMD: Das Bild wird kleiner gezeichnet (die Qualität "
+        "bestimmt, wie viel) und auf den Bildschirm vergrößert, wobei Kanten und Text scharf bleiben. Läuft auf "
+        "jeder Grafikkarte.|Von NVIDIA: Das Bild wird kleiner gezeichnet (die Qualität bestimmt, wie viel) und "
+        "auf den Bildschirm vergrößert, wobei Kanten und Text scharf bleiben. Läuft auf jeder Grafikkarte.|Von "
+        "AMD: Setzt die 3D-Szene aus mehreren Bildern neu zusammen und glättet dabei auch ihre Kanten. Bei Nativ "
+        "glättet es nur die Kanten, in der Auflösung des Bildschirms.|Von NVIDIA: Setzt die 3D-Szene aus "
+        "mehreren Bildern neu zusammen und glättet dabei auch ihre Kanten. Bei Nativ glättet es nur die Kanten, "
+        "in der Auflösung des Bildschirms. Benötigt eine NVIDIA RTX.",
+    .scaling_help_low =
+        "|Das Bild in der gewählten internen Auflösung.|Von AMD: Das Bild wird kleiner gezeichnet (die Qualität "
+        "bestimmt, wie viel, auch unter den 720 Zeilen des Spiels) und auf den Bildschirm vergrößert, wobei die "
+        "Kanten scharf bleiben. Läuft auf jeder Grafikkarte.|Von NVIDIA: Das Bild wird kleiner gezeichnet (die "
+        "Qualität bestimmt, wie viel, auch unter den 720 Zeilen des Spiels) und auf den Bildschirm vergrößert, "
+        "wobei die Kanten scharf bleiben. Läuft auf jeder Grafikkarte.|Von AMD: Setzt die 3D-Szene aus mehreren "
+        "Bildern neu zusammen und glättet dabei auch ihre Kanten. Bei Nativ glättet es nur die Kanten, in der "
+        "Auflösung des Bildschirms.|Von NVIDIA: Setzt die 3D-Szene aus mehreren Bildern neu zusammen und glättet "
+        "dabei auch ihre Kanten. Bei Nativ glättet es nur die Kanten, in der Auflösung des Bildschirms. Benötigt "
+        "eine NVIDIA RTX.",
     .scaling_off = "Aus",
     .scaling_off_sub = "Das Bild in der internen Auflösung",
     .scaling_fsr_sub = "Vergrößert das Bild; jede GPU",
@@ -1140,8 +1202,14 @@ const Texts kGerman = {
     .scaling_fsr3_sub = "Mehrere Bilder; jede GPU",
     .scaling_dlss_sub = "Mit KI; nur NVIDIA RTX",
     .quality = "Qualität",
-    .quality_help = "Wie viel kleiner das Bild gezeichnet wird, bevor es vergrößert wird: Ultra-Qualität 77 % der Zeilen des Bildschirms, Qualität 67 %, Ausgewogen 59 %, Leistung 50 %, Ultra-Leistung 33 %. FSR 1 und NIS zeichnen mindestens die 720 Zeilen des Spiels, daher bietet ein kleinerer Bildschirm weniger Stufen. Bei FSR 3.1 und DLSS behält Nativ die Auflösung des Bildschirms und glättet nur die Kanten (DLAA); ihre anderen Stufen sind experimentell.",
-    .quality_help_low = "Wie viel kleiner das Spiel gezeichnet wird, bevor es vergrößert wird: Ultra-Qualität 77 % der Zeilen des Bildschirms, Qualität 67 %, Ausgewogen 59 %, Leistung 50 %, Ultra-Leistung 33 % (auf einem 1080p-Bildschirm 831, 720, 635, 540 und 360 Zeilen). Bei FSR 3.1 und DLSS behält Nativ die Auflösung des Bildschirms und glättet nur die Kanten (DLAA); ihre anderen Stufen sind experimentell.",
+    .quality_help =
+        "Wie viel kleiner das Bild gezeichnet wird, bevor es vergrößert wird.|Die Auflösung des Bildschirms: Nur "
+        "die Kanten werden geglättet.|77 % der Zeilen des Bildschirms.|67 % der Zeilen des Bildschirms.|59 % der "
+        "Zeilen des Bildschirms.|50 % der Zeilen des Bildschirms.|33 % der Zeilen des Bildschirms.",
+    .quality_help_low =
+        "Wie viel kleiner das Bild gezeichnet wird, bevor es vergrößert wird.|Die Auflösung des Bildschirms: Nur "
+        "die Kanten werden geglättet.|77 % der Zeilen des Bildschirms.|67 % der Zeilen des Bildschirms.|59 % der "
+        "Zeilen des Bildschirms.|50 % der Zeilen des Bildschirms.|33 % der Zeilen des Bildschirms.",
     .quality_native = "Nativ",
     .quality_ultra = "Ultra-Qualität",
     .quality_quality = "Qualität",
@@ -1155,7 +1223,10 @@ const Texts kGerman = {
     .internal_scene_help = "Nur die 3D-Szene wird in dieser Größe gezeichnet. Die Hochskalierung bringt sie auf die Auflösung des Bildschirms, und HUD und Effekte des Spiels werden in dieser gezeichnet.",
     .lower_for = "Niedrigere Auflösung für",
     .lower_for_hint = "Was eine niedrigere interne Auflösung oder FSR 1 / NIS kleiner zeichnet.",
-    .lower_for_help = "Wenn die interne Auflösung oder die Qualität von FSR 1 und NIS weniger Zeilen zeichnet als der Bildschirm. Nur die 3D-Szene: die Welt und die Figuren werden kleiner gezeichnet und vergrößert, während HUD, Menüs und Effekte des Spiels scharf in der Auflösung des Bildschirms bleiben. Das ganze Bild: alles wird kleiner gezeichnet, auch HUD und Text; weicher, aber am leichtesten für die Grafikkarte, denn die Effekte und das HUD des Spiels kosten so viel wie seine 3D-Szene.",
+    .lower_for_help =
+        "|Die Welt und die Figuren werden kleiner gezeichnet und vergrößert; HUD, Menüs und Effekte des Spiels "
+        "bleiben scharf in der Auflösung des Bildschirms.|Alles wird kleiner gezeichnet, auch HUD und Text: "
+        "weicher, aber am leichtesten für die Grafikkarte.",
     .lower_scene = "Nur die 3D-Szene",
     .lower_scene_sub = "HUD und Menüs bleiben scharf",
     .lower_image = "Das ganze Bild",
@@ -1442,6 +1513,7 @@ const Texts kGerman = {
     .screen_effects_needs = "Braucht %s",
     .needs_other_value = "Nur wenn %s nicht %s ist",
     .set_by_preset = "Vom Profil festgelegt: %s",
+    .group_preset_values = "Werte des Profils",
     .renderer_title = "Renderer",
     .renderer_native_sub = "Zeichnet das Spiel nativ mit Vulkan.",
     .renderer_xenos_sub = "Emuliert die GPU der Xbox 360. Probier ihn aus, wenn das Spiel falsch aussieht.",
@@ -1659,7 +1731,10 @@ const Texts kGerman = {
     .audio_channels_auto_sub = "5.1 auf Surround-Lautsprechern, sonst Stereo.",
     .audio_channels_stereo_sub = "Der Surround-Ton auf zwei Kanäle gemischt.",
     .audio_channels_mono_sub = "Derselbe Ton auf beiden Seiten: ein Ohrhörer oder ein Lautsprecher.",
-    .audio_channels_help = "Das Spiel mischt seinen Ton in 5.1. Automatisch spielt ihn auf Geräten mit Surround-Lautsprechern in 5.1 und mischt ihn sonst auf Stereo. Stereo mischt ihn immer auf zwei Kanäle (für Headsets, die virtuelles 7.1 melden). Mono spielt auf beiden Seiten denselben Ton, für einen Ohrhörer, einen Lautsprecher oder Hören auf einer Seite.",
+    .audio_channels_help =
+        "|5.1 auf Geräten mit Surround-Lautsprechern, sonst Stereo.|Immer zwei Kanäle, auch für Headsets, die "
+        "virtuelles 7.1 melden.|Auf beiden Seiten derselbe Ton, für einen Ohrhörer, einen Lautsprecher oder "
+        "Hören auf einer Seite.",
     .audio_volume = "Lautstärke",
     .audio_volume_hint = "Die Lautstärke des Spiels, zusätzlich zu der von Windows.",
     .audio_volume_help = "Die Lautstärke des Spiels von 0 bis 200 %, zusätzlich zur Lautstärke von Windows und den Reglern des Spiels. Über 100 % können die lautesten Stellen verzerren.",
@@ -1694,7 +1769,10 @@ const Texts kGerman = {
     .online_mode_join = "Einem Freund beitreten",
     .online_mode_host_sub = "Deine Freunde treten deinem Spiel mit deiner Adresse bei.",
     .online_mode_join_sub = "Dein Spiel tritt dem deines Freundes bei, unter der Adresse unten.",
-    .online_mode_help = "Gastgeber sein: Die anderen treten deinem Spiel bei. Gib ihnen deine Adresse (Deine Adresse, unten); über das Internet muss dein Router den Port an diesen PC weiterleiten. Einem Freund beitreten: Dein Spiel verbindet sich mit dem deines Freundes unter der Adresse, die du eingibst. Mit Steam finden sich Freunde auch über Steam, egal wer Gastgeber ist.",
+    .online_mode_help =
+        "|Die anderen treten deinem Spiel bei. Gib ihnen deine Adresse (Deine Adresse, unten); über das Internet "
+        "muss dein Router den Port an diesen PC weiterleiten.|Dein Spiel verbindet sich mit dem deines Freundes "
+        "unter der Adresse, die du eingibst.",
     .online_address = "Adresse des Freundes",
     .online_address_hint = "Die Adresse, die der Launcher deines Freundes unter Deine Adresse zeigt.",
     .online_address_none = "Nicht eingegeben",
@@ -1737,7 +1815,11 @@ const Texts kGerman = {
     .gameinput_text = "Xbox-One-Gitarren und -Schlagzeuge wie die PDP Riffmaster werden über Microsoft GameInput gelesen, das auf diesem PC fehlt. Das Installationsprogramm liegt dem Spiel bei; Windows fragt dich um Erlaubnis, es zu installieren.",
     .gameinput_action = "Installieren",
     .dlss_model = "DLSS-Modell",
-    .dlss_model_help = "Transformer: NVIDIAs aktuelle Modelle, schärfer und stabiler, etwas aufwendiger; NVIDIA wählt eines für jeden Modus. Transformer K: NVIDIAs erstes Transformer-Modell (Render-Preset K) in jedem Modus; NVIDIAs eigene Wahl nimmt für Leistung und Ultra-Leistung aufwendigere Modelle, daher ist K dort leichter und bei DLAA, Qualität und Ausgewogen gleich. CNN: das frühere Modell, leichter; NVIDIA stuft es als veraltet ein. Eine DLSS-Vorgabe in der NVIDIA App hat Vorrang vor dieser Wahl. Gilt beim Start des Spiels.",
+    .dlss_model_help =
+        "|NVIDIAs aktuelle Modelle, schärfer und stabiler, etwas aufwendiger; NVIDIA wählt eines für jeden "
+        "Modus.|NVIDIAs erstes Transformer-Modell (Render-Preset K) in jedem Modus: bei Leistung und "
+        "Ultra-Leistung leichter als NVIDIAs Wahl, sonst gleich.|Das frühere Modell, leichter. NVIDIA stuft es "
+        "als veraltet ein.",
     .dlss_model_transformer_sub = "NVIDIAs aktuelle Modelle: schärfer, stabiler",
     .dlss_model_transformer_k_sub = "Das erste Transformer-Modell in jedem Modus: leichter",
     .dlss_model_cnn_sub = "Das frühere Modell: leichter",
@@ -1779,10 +1861,19 @@ const Texts kGerman = {
     .hint_update = "Update",
     .ambient_occlusion = "Umgebungsverdeckung",
     .ambient_occlusion_hint = "Weiche Schatten in Ecken, Falten und wo sich Dinge berühren.",
-    .ambient_occlusion_help = "Original behält die des Spiels, eine leichte Schattierung der Bühne, gezeichnet vor der Band. Niedrig bis Ultra ersetzen sie durch eine feinere über die ganze Szene, die Band eingeschlossen (XeGTAO), was die Grafikkarte etwas Arbeit kostet: Hoch braucht auf einer RTX 4070 Ti etwa 0,25 ms pro Bild bei 1280x720 und etwa 1,3 ms bei 3440x1440; Niedrig kostet am wenigsten.",
+    .ambient_occlusion_help =
+        "|Die des Spiels: eine leichte Schattierung der Bühne, gezeichnet vor der Band.|Eine feinere "
+        "Schattierung der ganzen Szene, die Band eingeschlossen (XeGTAO). Am leichtesten.|Eine feinere "
+        "Schattierung der ganzen Szene, die Band eingeschlossen (XeGTAO). Eine Stufe feiner als Niedrig.|Eine "
+        "feinere Schattierung der ganzen Szene, die Band eingeschlossen (XeGTAO). Etwa 1,3 ms pro Bild bei "
+        "3440x1440 auf einer RTX 4070 Ti.|Eine feinere Schattierung der ganzen Szene, die Band eingeschlossen "
+        "(XeGTAO). Am feinsten und am aufwendigsten.",
     .texture_detail = "Texturdetails",
     .texture_detail_hint = "Schärfere Texturen auf Bühne, Band und Publikum.",
-    .texture_detail_help = "Normal wählt die Detailstufe jeder Textur für die Auflösung des Bildes. Schärfer und Am schärfsten wählen eine feinere Stufe (eine halbe oder eine ganze): mehr Details auf Bühne, Band und Publikum, dafür etwas Flimmern feiner Muster in Bewegung. Notenbahn und HUD bleiben, wie sie sind.",
+    .texture_detail_help =
+        "Die Texturen von Bühne, Band und Publikum.|Die Detailstufe, die zur Auflösung des Bildes passt.|Eine "
+        "halbe Stufe feiner: mehr Details, mit etwas Flimmern feiner Muster in Bewegung.|Eine ganze Stufe "
+        "feiner: die meisten Details, mit mehr Flimmern feiner Muster in Bewegung.",
     .texture_detail_normal = "Normal",
     .texture_detail_sharper = "Schärfer",
     .texture_detail_sharpest = "Am schärfsten",
@@ -1792,7 +1883,10 @@ const Texts kGerman = {
     .audio_channels_auto_speakers_sub = "5.1 auf Surround-Lautsprechern, sonst Stereo.",
     .audio_channels_surround_sub = "Das Spiel spielt sein 5.1 (sein Dolby Digital) auf jedem Gerät.",
     .audio_channels_stereo_speakers_sub = "Dem Spiel werden zwei Lautsprecher gemeldet.",
-    .audio_channels_speakers_help = "Dem Spiel wird gemeldet, auf welchen Lautsprechern es spielt. Automatisch: 5.1 auf Geräten mit Surround-Lautsprechern, sonst Stereo. 5.1: immer, wie vor dieser Option (ein Stereogerät bekommt es auf zwei Kanäle gemischt). Stereo und Mono: zwei Lautsprecher (Mono auf beiden Seiten derselbe Ton). Das Timing der Noten bleibt bei jeder Wahl gleich.",
+    .audio_channels_speakers_help =
+        "|5.1 auf Geräten mit Surround-Lautsprechern, sonst Stereo.|Immer 5.1; ein Stereogerät bekommt es auf "
+        "zwei Kanäle gemischt.|Immer zwei Kanäle, auch für Headsets, die virtuelles 7.1 melden.|Auf beiden "
+        "Seiten derselbe Ton, für einen Ohrhörer, einen Lautsprecher oder Hören auf einer Seite.",
     .framerate_unlimited = "Unbegrenzt",
     .framerate_above_240 = "Experimentell über 240: V-Sync aus, das Timing des Spiels wird noch geprüft.",
     .framerate_vsync_caps = "Mit V-Sync die %d Hz des Monitors. Für diese Bildrate V-Sync ausschalten.",
@@ -2162,8 +2256,24 @@ const Texts kFrench = {
     .debug_keys_conflict = "Celles-ci appuient sur une commande et n'ouvrent rien : %s",
     .scaling = "Mise à l'échelle",
     .scaling_hint = "Dessine le jeu plus petit et l'agrandit à l'écran : pour les cartes graphiques modestes et les écrans 4K.",
-    .scaling_help = "Désactivée : l'image à la résolution interne choisie. AMD FSR 1 et NVIDIA Image Scaling la dessinent plus petite (la Qualité dit de combien) et agrandissent l'image finie à l'écran en gardant nets les bords et le texte ; les deux fonctionnent sur toute carte graphique. AMD FSR 3.1 et NVIDIA DLSS, dans les jeux qui les proposent, reconstruisent la scène 3D à partir de plusieurs images et lissent aussi ses bords ; en Native, ils lissent seulement les bords, à la résolution de l'écran. DLSS nécessite une NVIDIA RTX.",
-    .scaling_help_low = "Désactivée : l'image à la résolution interne choisie. AMD FSR 1 et NVIDIA Image Scaling dessinent le jeu plus petit (la Qualité dit de combien, aussi sous ses 720 lignes ; la scène 3D seulement ou toute l'image, là où le jeu offre le choix) et l'agrandissent à la résolution de l'écran en gardant nets les bords ; les deux fonctionnent sur toute carte graphique. AMD FSR 3.1 et NVIDIA DLSS reconstruisent la scène 3D à partir de plusieurs images et lissent aussi ses bords ; en Native, ils lissent seulement les bords, à la résolution de l'écran. DLSS nécessite une NVIDIA RTX.",
+    .scaling_help =
+        "|L'image à la résolution interne choisie.|D'AMD : l'image est dessinée plus petite (la Qualité dit de "
+        "combien) puis agrandie à l'écran en gardant nets les bords et le texte. Fonctionne sur toute carte "
+        "graphique.|De NVIDIA : l'image est dessinée plus petite (la Qualité dit de combien) puis agrandie à "
+        "l'écran en gardant nets les bords et le texte. Fonctionne sur toute carte graphique.|D'AMD : "
+        "reconstruit la scène 3D à partir de plusieurs images et lisse aussi ses bords. En Native, il lisse "
+        "seulement les bords, à la résolution de l'écran.|De NVIDIA : reconstruit la scène 3D à partir de "
+        "plusieurs images et lisse aussi ses bords. En Native, il lisse seulement les bords, à la résolution de "
+        "l'écran. Nécessite une NVIDIA RTX.",
+    .scaling_help_low =
+        "|L'image à la résolution interne choisie.|D'AMD : l'image est dessinée plus petite (la Qualité dit de "
+        "combien, aussi sous les 720 lignes du jeu) puis agrandie à l'écran en gardant nets les bords. "
+        "Fonctionne sur toute carte graphique.|De NVIDIA : l'image est dessinée plus petite (la Qualité dit de "
+        "combien, aussi sous les 720 lignes du jeu) puis agrandie à l'écran en gardant nets les bords. "
+        "Fonctionne sur toute carte graphique.|D'AMD : reconstruit la scène 3D à partir de plusieurs images et "
+        "lisse aussi ses bords. En Native, il lisse seulement les bords, à la résolution de l'écran.|De NVIDIA : "
+        "reconstruit la scène 3D à partir de plusieurs images et lisse aussi ses bords. En Native, il lisse "
+        "seulement les bords, à la résolution de l'écran. Nécessite une NVIDIA RTX.",
     .scaling_off = "Désactivée",
     .scaling_off_sub = "L'image à la résolution interne",
     .scaling_fsr_sub = "Agrandit l'image ; tout GPU",
@@ -2171,8 +2281,14 @@ const Texts kFrench = {
     .scaling_fsr3_sub = "Plusieurs images ; tout GPU",
     .scaling_dlss_sub = "Avec IA ; NVIDIA RTX seulement",
     .quality = "Qualité",
-    .quality_help = "De combien l'image est dessinée plus petite avant d'être agrandie : Ultra qualité 77 % des lignes de l'écran, Qualité 67 %, Équilibré 59 %, Performance 50 %, Ultra performance 33 %. FSR 1 et NIS dessinent au moins les 720 lignes du jeu, donc un écran plus petit offre moins de paliers. Avec FSR 3.1 et DLSS, Native garde la résolution de l'écran et lisse seulement les bords (DLAA) ; leurs autres paliers sont expérimentaux.",
-    .quality_help_low = "De combien le jeu est dessiné plus petit avant d'être agrandi : Ultra qualité 77 % des lignes de l'écran, Qualité 67 %, Équilibré 59 %, Performance 50 %, Ultra performance 33 % (sur un écran 1080p, 831, 720, 635, 540 et 360 lignes). Avec FSR 3.1 et DLSS, Native garde la résolution de l'écran et lisse seulement les bords (DLAA) ; leurs autres paliers sont expérimentaux.",
+    .quality_help =
+        "De combien l'image est dessinée plus petite avant d'être agrandie.|La résolution de l'écran : seuls les "
+        "bords sont lissés.|77 % des lignes de l'écran.|67 % des lignes de l'écran.|59 % des lignes de "
+        "l'écran.|50 % des lignes de l'écran.|33 % des lignes de l'écran.",
+    .quality_help_low =
+        "De combien l'image est dessinée plus petite avant d'être agrandie.|La résolution de l'écran : seuls les "
+        "bords sont lissés.|77 % des lignes de l'écran.|67 % des lignes de l'écran.|59 % des lignes de "
+        "l'écran.|50 % des lignes de l'écran.|33 % des lignes de l'écran.",
     .quality_native = "Native",
     .quality_ultra = "Ultra qualité",
     .quality_quality = "Qualité",
@@ -2186,7 +2302,10 @@ const Texts kFrench = {
     .internal_scene_help = "Seule la scène 3D est dessinée à cette taille. La mise à l'échelle la porte à la résolution de l'écran, et le HUD et les effets du jeu sont dessinés à celle-ci.",
     .lower_for = "Résolution réduite pour",
     .lower_for_hint = "Ce qu'une résolution interne plus basse ou FSR 1 / NIS dessine plus petit.",
-    .lower_for_help = "Quand la résolution interne ou la qualité de FSR 1 et NIS dessine moins de lignes que l'écran. La scène 3D seulement : le monde et les personnages sont dessinés plus petits puis agrandis, tandis que le HUD, les menus et les effets du jeu restent nets, à la résolution de l'écran. Toute l'image : tout est dessiné plus petit, le HUD et le texte aussi ; plus doux, mais le plus léger pour la carte graphique, car les effets du jeu et son HUD coûtent autant que sa scène 3D.",
+    .lower_for_help =
+        "|Le monde et les personnages sont dessinés plus petits puis agrandis ; le HUD, les menus et les effets "
+        "du jeu restent nets, à la résolution de l'écran.|Tout est dessiné plus petit, le HUD et le texte aussi "
+        ": plus doux, mais le plus léger pour la carte graphique.",
     .lower_scene = "La scène 3D seulement",
     .lower_scene_sub = "Le HUD et les menus restent nets",
     .lower_image = "Toute l'image",
@@ -2472,6 +2591,7 @@ const Texts kFrench = {
     .screen_effects_needs = "Nécessite %s",
     .needs_other_value = "Seulement si %s n'est pas %s",
     .set_by_preset = "Fixé par le préréglage : %s",
+    .group_preset_values = "Valeurs du préréglage",
     .renderer_title = "Moteur de rendu",
     .renderer_native_sub = "Dessine le jeu nativement avec Vulkan.",
     .renderer_xenos_sub = "Émule le GPU de la Xbox 360. Essayez-le si le jeu s'affiche mal.",
@@ -2690,7 +2810,10 @@ const Texts kFrench = {
     .audio_channels_auto_sub = "5.1 sur des enceintes surround, stéréo sur les autres.",
     .audio_channels_stereo_sub = "Le son surround mixé sur deux canaux.",
     .audio_channels_mono_sub = "Le même son des deux côtés : une oreillette ou une enceinte.",
-    .audio_channels_help = "Le jeu mixe son son en 5.1. Automatique le joue en 5.1 sur un périphérique avec des enceintes surround et le mixe en stéréo sur les autres. Stéréo le mixe toujours sur deux canaux (pour les casques qui annoncent un 7.1 virtuel). Mono joue le même son des deux côtés, pour une oreillette, une enceinte ou une audition d'un seul côté.",
+    .audio_channels_help =
+        "|5.1 sur un périphérique avec des enceintes surround, stéréo sur les autres.|Toujours deux canaux, "
+        "aussi pour les casques qui annoncent un 7.1 virtuel.|Le même son des deux côtés, pour une oreillette, "
+        "une enceinte ou une audition d'un seul côté.",
     .audio_volume = "Volume",
     .audio_volume_hint = "Le volume du jeu, en plus de celui de Windows.",
     .audio_volume_help = "Le volume du jeu, de 0 à 200 %, appliqué en plus du volume de Windows et des curseurs du jeu. Au-delà de 100 %, les moments les plus forts peuvent saturer.",
@@ -2725,7 +2848,10 @@ const Texts kFrench = {
     .online_mode_join = "Rejoindre un ami",
     .online_mode_host_sub = "Vos amis rejoignent votre partie avec votre adresse.",
     .online_mode_join_sub = "Votre jeu rejoint celui de votre ami, à l'adresse ci-dessous.",
-    .online_mode_help = "Héberger : les autres rejoignent votre partie. Donnez-leur votre adresse (Votre adresse, ci-dessous) ; par Internet, votre box doit rediriger le port vers ce PC. Rejoindre un ami : votre jeu se connecte à celui de votre ami à l'adresse que vous saisissez. Avec Steam activé, les amis se trouvent aussi via Steam, quel que soit l'hôte.",
+    .online_mode_help =
+        "|Les autres rejoignent votre partie. Donnez-leur votre adresse (Votre adresse, ci-dessous) ; par "
+        "Internet, votre box doit rediriger le port vers ce PC.|Votre jeu se connecte à celui de votre ami à "
+        "l'adresse que vous saisissez.",
     .online_address = "Adresse de l'ami",
     .online_address_hint = "L'adresse que le launcher de votre ami affiche sous Votre adresse.",
     .online_address_none = "Non saisie",
@@ -2768,7 +2894,11 @@ const Texts kFrench = {
     .gameinput_text = "Les guitares et batteries Xbox One, comme la PDP Riffmaster, sont lues via Microsoft GameInput, absent de ce PC. Son programme d'installation est fourni avec le jeu ; Windows vous demandera l'autorisation de l'installer.",
     .gameinput_action = "Installer",
     .dlss_model = "Modèle DLSS",
-    .dlss_model_help = "Transformer : les modèles actuels de NVIDIA, plus nets et plus stables, un peu plus lourds ; NVIDIA en choisit un pour chaque mode. Transformer K : le premier modèle Transformer de NVIDIA (preset de rendu K) dans tous les modes ; le choix de NVIDIA prend des modèles plus lourds en Performance et Ultra performance, donc K y est plus léger, et identique en DLAA, Qualité et Équilibré. CNN : le modèle précédent, plus léger ; NVIDIA le considère comme obsolète. Un remplacement de DLSS dans l'application NVIDIA l'emporte sur ce choix. Appliqué au lancement du jeu.",
+    .dlss_model_help =
+        "|Les modèles actuels de NVIDIA, plus nets et plus stables, un peu plus lourds ; NVIDIA en choisit un "
+        "pour chaque mode.|Le premier modèle Transformer de NVIDIA (preset de rendu K) dans tous les modes : "
+        "plus léger que le choix de NVIDIA en Performance et Ultra performance, identique dans les autres.|Le "
+        "modèle précédent, plus léger. NVIDIA le considère comme obsolète.",
     .dlss_model_transformer_sub = "Les modèles actuels de NVIDIA : plus nets, plus stables",
     .dlss_model_transformer_k_sub = "Le premier modèle Transformer dans tous les modes : plus léger",
     .dlss_model_cnn_sub = "Le modèle précédent : plus léger",
@@ -2810,10 +2940,18 @@ const Texts kFrench = {
     .hint_update = "Mise à jour",
     .ambient_occlusion = "Occlusion ambiante",
     .ambient_occlusion_hint = "Des ombres douces dans les coins, les plis et là où les choses se touchent.",
-    .ambient_occlusion_help = "Original garde celle du jeu, un léger ombrage de la scène dessiné avant le groupe. De Faible à Ultra, une plus fine la remplace sur toute la scène, groupe compris (XeGTAO), au prix d'un peu de travail pour la carte graphique : Élevée prend environ 0,25 ms par image en 1280x720 et environ 1,3 ms en 3440x1440 sur une RTX 4070 Ti ; Faible coûte le moins.",
+    .ambient_occlusion_help =
+        "|Celle du jeu : un léger ombrage de la scène, dessiné avant le groupe.|Un ombrage plus fin de toute la "
+        "scène, groupe compris (XeGTAO). Le plus léger.|Un ombrage plus fin de toute la scène, groupe compris "
+        "(XeGTAO). Un cran plus fin que Faible.|Un ombrage plus fin de toute la scène, groupe compris (XeGTAO). "
+        "Environ 1,3 ms par image en 3440x1440 sur une RTX 4070 Ti.|Un ombrage plus fin de toute la scène, "
+        "groupe compris (XeGTAO). Le plus fin et le plus lourd.",
     .texture_detail = "Détail des textures",
     .texture_detail_hint = "Des textures plus nettes sur la scène, le groupe et le public.",
-    .texture_detail_help = "Normal choisit le niveau de détail de chaque texture selon la résolution de l'image. Plus net et Le plus net choisissent un niveau plus fin (un demi ou un entier) : plus de détails sur la scène, le groupe et le public, au prix d'un peu de scintillement des motifs fins en mouvement. La piste de notes et l'interface ne changent pas.",
+    .texture_detail_help =
+        "Les textures de la scène, du groupe et du public.|Le détail adapté à la résolution de l'image.|Un "
+        "demi-niveau plus fin : plus de détails, avec un léger scintillement des motifs fins en mouvement.|Un "
+        "niveau entier plus fin : le plus de détails, avec un peu de scintillement des motifs fins en mouvement.",
     .texture_detail_normal = "Normal",
     .texture_detail_sharper = "Plus net",
     .texture_detail_sharpest = "Le plus net",
@@ -2823,7 +2961,11 @@ const Texts kFrench = {
     .audio_channels_auto_speakers_sub = "5.1 sur des enceintes surround, stéréo sur les autres.",
     .audio_channels_surround_sub = "Le jeu joue son 5.1 (son Dolby Digital) sur tout périphérique.",
     .audio_channels_stereo_speakers_sub = "Le jeu est informé qu'il a deux enceintes.",
-    .audio_channels_speakers_help = "Le jeu est informé des enceintes sur lesquelles il joue. Automatique : 5.1 sur un périphérique avec des enceintes surround, stéréo sur les autres. 5.1 : toujours, comme avant cette option (un périphérique stéréo le reçoit mixé sur deux canaux). Stéréo et Mono : deux enceintes (Mono le même son des deux côtés). Le timing des notes reste le même quel que soit le choix.",
+    .audio_channels_speakers_help =
+        "|5.1 sur un périphérique avec des enceintes surround, stéréo sur les autres.|Toujours 5.1 ; un "
+        "périphérique stéréo le reçoit mixé sur deux canaux.|Toujours deux canaux, aussi pour les casques qui "
+        "annoncent un 7.1 virtuel.|Le même son des deux côtés, pour une oreillette, une enceinte ou une audition "
+        "d'un seul côté.",
     .framerate_unlimited = "Illimitée",
     .framerate_above_240 = "Expérimental au-delà de 240 : V-Sync désactivée, le timing du jeu encore en vérification.",
     .framerate_vsync_caps = "Avec la V-Sync, les %d Hz du moniteur. Désactivez la V-Sync pour ce taux.",
@@ -3193,8 +3335,24 @@ const Texts kSpanish = {
     .debug_keys_conflict = "Estas pulsan un control y no abren nada: %s",
     .scaling = "Escalado",
     .scaling_hint = "Dibuja el juego más pequeño y lo amplía a la pantalla: para tarjetas gráficas modestas y pantallas 4K.",
-    .scaling_help = "Desactivado: la imagen a la resolución interna que elijas. AMD FSR 1 y NVIDIA Image Scaling la dibujan más pequeña (la Calidad dice cuánto) y amplían la imagen terminada a la pantalla manteniendo nítidos los bordes y el texto; los dos funcionan en cualquier tarjeta gráfica. AMD FSR 3.1 y NVIDIA DLSS, en los juegos que los ofrecen, reconstruyen la escena 3D con varios fotogramas y además suavizan sus bordes; en Nativa solo suavizan los bordes, a la resolución de la pantalla. DLSS requiere una NVIDIA RTX.",
-    .scaling_help_low = "Desactivado: la imagen a la resolución interna que elijas. AMD FSR 1 y NVIDIA Image Scaling dibujan el juego más pequeño (la Calidad dice cuánto, también por debajo de sus 720 líneas; solo la escena 3D o toda la imagen, donde el juego ofrece elegirlo) y lo amplían a la resolución de la pantalla manteniendo nítidos los bordes; los dos funcionan en cualquier tarjeta gráfica. AMD FSR 3.1 y NVIDIA DLSS reconstruyen la escena 3D con varios fotogramas y además suavizan sus bordes; en Nativa solo suavizan los bordes, a la resolución de la pantalla. DLSS requiere una NVIDIA RTX.",
+    .scaling_help =
+        "|La imagen a la resolución interna que elijas.|De AMD: la imagen se dibuja más pequeña (la Calidad dice "
+        "cuánto) y se amplía a la pantalla manteniendo nítidos los bordes y el texto. Funciona en cualquier "
+        "tarjeta gráfica.|De NVIDIA: la imagen se dibuja más pequeña (la Calidad dice cuánto) y se amplía a la "
+        "pantalla manteniendo nítidos los bordes y el texto. Funciona en cualquier tarjeta gráfica.|De AMD: "
+        "reconstruye la escena 3D con varios fotogramas y además suaviza sus bordes. En Nativa solo suaviza los "
+        "bordes, a la resolución de la pantalla.|De NVIDIA: reconstruye la escena 3D con varios fotogramas y "
+        "además suaviza sus bordes. En Nativa solo suaviza los bordes, a la resolución de la pantalla. Requiere "
+        "una NVIDIA RTX.",
+    .scaling_help_low =
+        "|La imagen a la resolución interna que elijas.|De AMD: la imagen se dibuja más pequeña (la Calidad dice "
+        "cuánto, también por debajo de las 720 líneas del juego) y se amplía a la pantalla manteniendo nítidos "
+        "los bordes. Funciona en cualquier tarjeta gráfica.|De NVIDIA: la imagen se dibuja más pequeña (la "
+        "Calidad dice cuánto, también por debajo de las 720 líneas del juego) y se amplía a la pantalla "
+        "manteniendo nítidos los bordes. Funciona en cualquier tarjeta gráfica.|De AMD: reconstruye la escena 3D "
+        "con varios fotogramas y además suaviza sus bordes. En Nativa solo suaviza los bordes, a la resolución "
+        "de la pantalla.|De NVIDIA: reconstruye la escena 3D con varios fotogramas y además suaviza sus bordes. "
+        "En Nativa solo suaviza los bordes, a la resolución de la pantalla. Requiere una NVIDIA RTX.",
     .scaling_off = "Desactivado",
     .scaling_off_sub = "La imagen a la resolución interna",
     .scaling_fsr_sub = "Amplía la imagen; cualquier GPU",
@@ -3202,8 +3360,16 @@ const Texts kSpanish = {
     .scaling_fsr3_sub = "Varios fotogramas; cualquier GPU",
     .scaling_dlss_sub = "Con IA; solo NVIDIA RTX",
     .quality = "Calidad",
-    .quality_help = "Cuánto más pequeña se dibuja la imagen antes de ampliarla: Ultra calidad el 77 % de las líneas de la pantalla, Calidad el 67 %, Equilibrado el 59 %, Rendimiento el 50 %, Ultra rendimiento el 33 %. FSR 1 y NIS dibujan al menos las 720 líneas del juego, así que una pantalla más pequeña ofrece menos pasos. Con FSR 3.1 y DLSS, Nativa mantiene la resolución de la pantalla y solo suaviza los bordes (DLAA); sus demás pasos son experimentales.",
-    .quality_help_low = "Cuánto más pequeño se dibuja el juego antes de ampliarlo: Ultra calidad el 77 % de las líneas de la pantalla, Calidad el 67 %, Equilibrado el 59 %, Rendimiento el 50 %, Ultra rendimiento el 33 % (en una pantalla de 1080p, 831, 720, 635, 540 y 360 líneas). Con FSR 3.1 y DLSS, Nativa mantiene la resolución de la pantalla y solo suaviza los bordes (DLAA); sus demás pasos son experimentales.",
+    .quality_help =
+        "Cuánto más pequeña se dibuja la imagen antes de ampliarla.|La resolución de la pantalla: solo se "
+        "suavizan los bordes.|El 77 % de las líneas de la pantalla.|El 67 % de las líneas de la pantalla.|El 59 "
+        "% de las líneas de la pantalla.|El 50 % de las líneas de la pantalla.|El 33 % de las líneas de la "
+        "pantalla.",
+    .quality_help_low =
+        "Cuánto más pequeña se dibuja la imagen antes de ampliarla.|La resolución de la pantalla: solo se "
+        "suavizan los bordes.|El 77 % de las líneas de la pantalla.|El 67 % de las líneas de la pantalla.|El 59 "
+        "% de las líneas de la pantalla.|El 50 % de las líneas de la pantalla.|El 33 % de las líneas de la "
+        "pantalla.",
     .quality_native = "Nativa",
     .quality_ultra = "Ultra calidad",
     .quality_quality = "Calidad",
@@ -3217,7 +3383,10 @@ const Texts kSpanish = {
     .internal_scene_help = "Solo la escena 3D se dibuja a este tamaño. El escalado la lleva a la resolución de la pantalla, y el HUD y los efectos del juego se dibujan a esa.",
     .lower_for = "Resolución baja para",
     .lower_for_hint = "Qué dibuja más pequeño una resolución interna menor o FSR 1 / NIS.",
-    .lower_for_help = "Cuando la resolución interna o la calidad de FSR 1 y NIS dibujan menos líneas que la pantalla. Solo la escena 3D: el mundo y los personajes se dibujan más pequeños y se amplían, mientras el HUD, los menús y los efectos del juego siguen nítidos a la resolución de la pantalla. Toda la imagen: todo se dibuja más pequeño, también el HUD y el texto; más suave, pero lo más ligero para la tarjeta gráfica, porque los efectos del juego y su HUD cuestan tanto como su escena 3D.",
+    .lower_for_help =
+        "|El mundo y los personajes se dibujan más pequeños y se amplían; el HUD, los menús y los efectos del "
+        "juego siguen nítidos a la resolución de la pantalla.|Todo se dibuja más pequeño, también el HUD y el "
+        "texto: más suave, pero lo más ligero para la tarjeta gráfica.",
     .lower_scene = "Solo la escena 3D",
     .lower_scene_sub = "El HUD y los menús siguen nítidos",
     .lower_image = "Toda la imagen",
@@ -3503,6 +3672,7 @@ const Texts kSpanish = {
     .screen_effects_needs = "Necesita %s",
     .needs_other_value = "Solo si %s no es %s",
     .set_by_preset = "Lo fija el preset: %s",
+    .group_preset_values = "Valores del preset",
     .renderer_title = "Renderizador",
     .renderer_native_sub = "Dibuja el juego de forma nativa con Vulkan.",
     .renderer_xenos_sub = "Emula la GPU de Xbox 360. Pruébalo si el juego se ve mal.",
@@ -3720,7 +3890,10 @@ const Texts kSpanish = {
     .audio_channels_auto_sub = "5.1 en altavoces envolventes, estéreo en el resto.",
     .audio_channels_stereo_sub = "El sonido envolvente mezclado en dos canales.",
     .audio_channels_mono_sub = "El mismo sonido en los dos lados: un auricular o un altavoz.",
-    .audio_channels_help = "El juego mezcla su sonido en 5.1. Automático lo reproduce en 5.1 en un dispositivo con altavoces envolventes y lo mezcla en estéreo en los demás. Estéreo siempre lo mezcla en dos canales (para auriculares que se anuncian como 7.1 virtual). Mono reproduce el mismo sonido en los dos lados, para un solo auricular, un solo altavoz o si oyes por un solo lado.",
+    .audio_channels_help =
+        "|5.1 en un dispositivo con altavoces envolventes, estéreo en los demás.|Siempre dos canales, también "
+        "para auriculares que se anuncian como 7.1 virtual.|El mismo sonido en los dos lados, para un solo "
+        "auricular, un solo altavoz o si oyes por un solo lado.",
     .audio_volume = "Volumen",
     .audio_volume_hint = "El volumen del juego, sobre el de Windows.",
     .audio_volume_help = "El volumen del juego, de 0 a 200 %, que se aplica sobre el volumen de Windows y los controles del propio juego. Sobre el 100 % los momentos más fuertes pueden distorsionarse.",
@@ -3755,7 +3928,9 @@ const Texts kSpanish = {
     .online_mode_join = "Unirme a un amigo",
     .online_mode_host_sub = "Tus amigos se unen a tu juego con tu dirección.",
     .online_mode_join_sub = "Tu juego se une al de tu amigo, en la dirección de abajo.",
-    .online_mode_help = "Ser anfitrión: los demás se unen a tu juego. Dales tu dirección (Tu dirección, abajo); por internet, tu router debe reenviar el puerto a este PC. Unirme a un amigo: tu juego se conecta al de tu amigo en la dirección que escribas. Con Steam activado, los amigos también se encuentran por Steam, sea quien sea el anfitrión.",
+    .online_mode_help =
+        "|Los demás se unen a tu juego. Dales tu dirección (Tu dirección, abajo); por internet, tu router debe "
+        "reenviar el puerto a este PC.|Tu juego se conecta al de tu amigo en la dirección que escribas.",
     .online_address = "Dirección del amigo",
     .online_address_hint = "La dirección que el launcher de tu amigo muestra en Tu dirección.",
     .online_address_none = "Sin escribir",
@@ -3798,7 +3973,11 @@ const Texts kSpanish = {
     .gameinput_text = "Las guitarras y baterías de Xbox One, como la PDP Riffmaster, se leen con Microsoft GameInput, que este PC no tiene. Su instalador viene con el juego; Windows te pedirá permiso para instalarlo.",
     .gameinput_action = "Instalar",
     .dlss_model = "Modelo de DLSS",
-    .dlss_model_help = "Transformer: los modelos actuales de NVIDIA, más nítidos y estables, algo más pesados; NVIDIA elige uno para cada modo. Transformer K: el primer modelo Transformer de NVIDIA (preset de renderizado K) en todos los modos; la elección de NVIDIA usa modelos más pesados en Rendimiento y Ultra rendimiento, así que K es más ligero ahí e igual en DLAA, Calidad y Equilibrado. CNN: el modelo anterior, más ligero; NVIDIA lo marca como obsoleto. Si la app de NVIDIA fuerza un modelo de DLSS, eso manda sobre esta opción. Se aplica al iniciar el juego.",
+    .dlss_model_help =
+        "|Los modelos actuales de NVIDIA, más nítidos y estables, algo más pesados; NVIDIA elige uno para cada "
+        "modo.|El primer modelo Transformer de NVIDIA (preset de renderizado K) en todos los modos: más ligero "
+        "que la elección de NVIDIA en Rendimiento y Ultra rendimiento, igual en los demás.|El modelo anterior, "
+        "más ligero. NVIDIA lo marca como obsoleto.",
     .dlss_model_transformer_sub = "Los modelos actuales de NVIDIA: más nítidos y estables",
     .dlss_model_transformer_k_sub = "El primer modelo Transformer en todos los modos: más ligero",
     .dlss_model_cnn_sub = "El modelo anterior: más ligero",
@@ -3840,10 +4019,18 @@ const Texts kSpanish = {
     .hint_update = "Actualización",
     .ambient_occlusion = "Oclusión ambiental",
     .ambient_occlusion_hint = "Sombras suaves en rincones, pliegues y donde las cosas se tocan.",
-    .ambient_occlusion_help = "Original deja la del juego, un sombreado ligero del escenario hecho antes de dibujar la banda. De Baja a Ultra la sustituye una más fina en toda la escena, banda incluida (XeGTAO), con un coste para la tarjeta gráfica: Alta lleva unos 0,25 ms por imagen a 1280x720 y unos 1,3 ms a 3440x1440 en una RTX 4070 Ti; Baja es la que menos cuesta.",
+    .ambient_occlusion_help =
+        "|La del juego: un sombreado ligero del escenario, hecho antes de dibujar la banda.|Un sombreado más "
+        "fino de toda la escena, banda incluida (XeGTAO). El más ligero.|Un sombreado más fino de toda la "
+        "escena, banda incluida (XeGTAO). Un paso más fino que Baja.|Un sombreado más fino de toda la escena, "
+        "banda incluida (XeGTAO). Unos 1,3 ms por imagen a 3440x1440 en una RTX 4070 Ti.|Un sombreado más fino "
+        "de toda la escena, banda incluida (XeGTAO). El más fino y el más pesado.",
     .texture_detail = "Detalle de texturas",
     .texture_detail_hint = "Texturas más nítidas en el escenario, la banda y el público.",
-    .texture_detail_help = "Normal elige el detalle de cada textura según la resolución de la imagen. Más nítido y Máximo eligen un nivel más fino (medio o uno entero): más detalle en el escenario, la banda y el público, a cambio de algo de parpadeo en los dibujos finos en movimiento. El highway de notas y la interfaz no cambian.",
+    .texture_detail_help =
+        "Las texturas del escenario, la banda y el público.|El detalle que corresponde a la resolución de la "
+        "imagen.|Medio nivel más fino: más detalle, con un leve parpadeo en los dibujos finos en movimiento.|Un "
+        "nivel entero más fino: el máximo detalle, con algo de parpadeo en los dibujos finos en movimiento.",
     .texture_detail_normal = "Normal",
     .texture_detail_sharper = "Más nítido",
     .texture_detail_sharpest = "Máximo",
@@ -3853,7 +4040,11 @@ const Texts kSpanish = {
     .audio_channels_auto_speakers_sub = "5.1 en altavoces envolventes, estéreo en el resto.",
     .audio_channels_surround_sub = "El juego toca en 5.1 (su Dolby Digital) en cualquier dispositivo.",
     .audio_channels_stereo_speakers_sub = "Al juego se le dice que tiene dos altavoces.",
-    .audio_channels_speakers_help = "Al juego se le dice en qué altavoces suena. Automático: 5.1 en un dispositivo con altavoces envolventes, estéreo en los demás. 5.1: siempre, como antes de esta opción (un dispositivo estéreo lo recibe mezclado en dos canales). Estéreo y Mono: dos altavoces (Mono el mismo sonido en los dos lados). La sincronía de las notas es la misma elijas lo que elijas.",
+    .audio_channels_speakers_help =
+        "|5.1 en un dispositivo con altavoces envolventes, estéreo en los demás.|Siempre 5.1; un dispositivo "
+        "estéreo lo recibe mezclado en dos canales.|Siempre dos canales, también para auriculares que se "
+        "anuncian como 7.1 virtual.|El mismo sonido en los dos lados, para un solo auricular, un solo altavoz o "
+        "si oyes por un solo lado.",
     .framerate_unlimited = "Ilimitado",
     .framerate_above_240 = "Experimental por encima de 240: V-Sync apagado, la sincronía del juego aún en revisión.",
     .framerate_vsync_caps = "Con V-Sync, los %d Hz del monitor. Apaga V-Sync para esta tasa.",
@@ -4223,8 +4414,23 @@ const Texts kItalian = {
     .debug_keys_conflict = "Questi premono un comando e non aprono nulla: %s",
     .scaling = "Upscaling",
     .scaling_hint = "Disegna il gioco più piccolo e lo ingrandisce sullo schermo: per schede grafiche modeste e schermi 4K.",
-    .scaling_help = "Disattivato: l'immagine alla risoluzione interna scelta. AMD FSR 1 e NVIDIA Image Scaling la disegnano più piccola (la Qualità dice di quanto) e ingrandiscono l'immagine finita sullo schermo mantenendo nitidi bordi e testo; funzionano entrambi su qualsiasi scheda grafica. AMD FSR 3.1 e NVIDIA DLSS, nei giochi che li offrono, ricostruiscono la scena 3D da più fotogrammi e ne smussano anche i bordi; in Nativa smussano solo i bordi, alla risoluzione dello schermo. DLSS richiede una NVIDIA RTX.",
-    .scaling_help_low = "Disattivato: l'immagine alla risoluzione interna scelta. AMD FSR 1 e NVIDIA Image Scaling disegnano il gioco più piccolo (la Qualità dice di quanto, anche sotto le sue 720 linee; solo la scena 3D o tutta l'immagine, dove il gioco offre la scelta) e lo ingrandiscono alla risoluzione dello schermo mantenendo nitidi i bordi; funzionano entrambi su qualsiasi scheda grafica. AMD FSR 3.1 e NVIDIA DLSS ricostruiscono la scena 3D da più fotogrammi e ne smussano anche i bordi; in Nativa smussano solo i bordi, alla risoluzione dello schermo. DLSS richiede una NVIDIA RTX.",
+    .scaling_help =
+        "|L'immagine alla risoluzione interna scelta.|Di AMD: l'immagine si disegna più piccola (la Qualità dice "
+        "di quanto) e si ingrandisce sullo schermo mantenendo nitidi bordi e testo. Funziona su qualsiasi scheda "
+        "grafica.|Di NVIDIA: l'immagine si disegna più piccola (la Qualità dice di quanto) e si ingrandisce "
+        "sullo schermo mantenendo nitidi bordi e testo. Funziona su qualsiasi scheda grafica.|Di AMD: "
+        "ricostruisce la scena 3D da più fotogrammi e ne smussa anche i bordi. In Nativa smussa solo i bordi, "
+        "alla risoluzione dello schermo.|Di NVIDIA: ricostruisce la scena 3D da più fotogrammi e ne smussa anche "
+        "i bordi. In Nativa smussa solo i bordi, alla risoluzione dello schermo. Richiede una NVIDIA RTX.",
+    .scaling_help_low =
+        "|L'immagine alla risoluzione interna scelta.|Di AMD: l'immagine si disegna più piccola (la Qualità dice "
+        "di quanto, anche sotto le 720 linee del gioco) e si ingrandisce sullo schermo mantenendo nitidi i "
+        "bordi. Funziona su qualsiasi scheda grafica.|Di NVIDIA: l'immagine si disegna più piccola (la Qualità "
+        "dice di quanto, anche sotto le 720 linee del gioco) e si ingrandisce sullo schermo mantenendo nitidi i "
+        "bordi. Funziona su qualsiasi scheda grafica.|Di AMD: ricostruisce la scena 3D da più fotogrammi e ne "
+        "smussa anche i bordi. In Nativa smussa solo i bordi, alla risoluzione dello schermo.|Di NVIDIA: "
+        "ricostruisce la scena 3D da più fotogrammi e ne smussa anche i bordi. In Nativa smussa solo i bordi, "
+        "alla risoluzione dello schermo. Richiede una NVIDIA RTX.",
     .scaling_off = "Disattivato",
     .scaling_off_sub = "L'immagine alla risoluzione interna",
     .scaling_fsr_sub = "Ingrandisce l'immagine; ogni GPU",
@@ -4232,8 +4438,14 @@ const Texts kItalian = {
     .scaling_fsr3_sub = "Più fotogrammi; ogni GPU",
     .scaling_dlss_sub = "Con IA; solo NVIDIA RTX",
     .quality = "Qualità",
-    .quality_help = "Quanto più piccola si disegna l'immagine prima di ingrandirla: Ultra qualità il 77 % delle linee dello schermo, Qualità il 67 %, Bilanciato il 59 %, Prestazioni il 50 %, Ultra prestazioni il 33 %. FSR 1 e NIS disegnano almeno le 720 linee del gioco, quindi uno schermo più piccolo offre meno passi. Con FSR 3.1 e DLSS, Nativa mantiene la risoluzione dello schermo e smussa solo i bordi (DLAA); gli altri passi sono sperimentali.",
-    .quality_help_low = "Quanto più piccolo si disegna il gioco prima di ingrandirlo: Ultra qualità il 77 % delle linee dello schermo, Qualità il 67 %, Bilanciato il 59 %, Prestazioni il 50 %, Ultra prestazioni il 33 % (su uno schermo 1080p, 831, 720, 635, 540 e 360 linee). Con FSR 3.1 e DLSS, Nativa mantiene la risoluzione dello schermo e smussa solo i bordi (DLAA); gli altri passi sono sperimentali.",
+    .quality_help =
+        "Quanto più piccola si disegna l'immagine prima di ingrandirla.|La risoluzione dello schermo: si "
+        "smussano solo i bordi.|Il 77 % delle linee dello schermo.|Il 67 % delle linee dello schermo.|Il 59 % "
+        "delle linee dello schermo.|Il 50 % delle linee dello schermo.|Il 33 % delle linee dello schermo.",
+    .quality_help_low =
+        "Quanto più piccola si disegna l'immagine prima di ingrandirla.|La risoluzione dello schermo: si "
+        "smussano solo i bordi.|Il 77 % delle linee dello schermo.|Il 67 % delle linee dello schermo.|Il 59 % "
+        "delle linee dello schermo.|Il 50 % delle linee dello schermo.|Il 33 % delle linee dello schermo.",
     .quality_native = "Nativa",
     .quality_ultra = "Ultra qualità",
     .quality_quality = "Qualità",
@@ -4247,7 +4459,10 @@ const Texts kItalian = {
     .internal_scene_help = "Solo la scena 3D si disegna a questa dimensione. L'upscaling la porta alla risoluzione dello schermo, e l'HUD e gli effetti del gioco si disegnano a quella.",
     .lower_for = "Risoluzione ridotta per",
     .lower_for_hint = "Cosa disegna più piccolo una risoluzione interna più bassa o FSR 1 / NIS.",
-    .lower_for_help = "Quando la risoluzione interna o la qualità di FSR 1 e NIS disegnano meno linee dello schermo. Solo la scena 3D: il mondo e i personaggi si disegnano più piccoli e si ingrandiscono, mentre l'HUD, i menu e gli effetti del gioco restano nitidi alla risoluzione dello schermo. Tutta l'immagine: tutto si disegna più piccolo, anche l'HUD e il testo; più morbido, ma il più leggero per la scheda grafica, perché gli effetti del gioco e il suo HUD costano quanto la sua scena 3D.",
+    .lower_for_help =
+        "|Il mondo e i personaggi si disegnano più piccoli e si ingrandiscono; l'HUD, i menu e gli effetti del "
+        "gioco restano nitidi alla risoluzione dello schermo.|Tutto si disegna più piccolo, anche l'HUD e il "
+        "testo: più morbido, ma il più leggero per la scheda grafica.",
     .lower_scene = "Solo la scena 3D",
     .lower_scene_sub = "L'HUD e i menu restano nitidi",
     .lower_image = "Tutta l'immagine",
@@ -4533,6 +4748,7 @@ const Texts kItalian = {
     .screen_effects_needs = "Richiede %s",
     .needs_other_value = "Solo se %s non è %s",
     .set_by_preset = "Impostato dal preset: %s",
+    .group_preset_values = "Valori del preset",
     .renderer_title = "Renderer",
     .renderer_native_sub = "Disegna il gioco in modo nativo con Vulkan.",
     .renderer_xenos_sub = "Emula la GPU di Xbox 360. Provalo se il gioco si vede male.",
@@ -4750,7 +4966,10 @@ const Texts kItalian = {
     .audio_channels_auto_sub = "5.1 sugli altoparlanti surround, stereo sugli altri.",
     .audio_channels_stereo_sub = "Il suono surround mixato su due canali.",
     .audio_channels_mono_sub = "Lo stesso suono su entrambi i lati: un auricolare o un altoparlante.",
-    .audio_channels_help = "Il gioco mixa il suono in 5.1. Automatico lo riproduce in 5.1 su un dispositivo con altoparlanti surround e lo mixa in stereo sugli altri. Stereo lo mixa sempre su due canali (per le cuffie che dichiarano un 7.1 virtuale). Mono riproduce lo stesso suono su entrambi i lati, per un solo auricolare, un solo altoparlante o se senti da un lato solo.",
+    .audio_channels_help =
+        "|5.1 su un dispositivo con altoparlanti surround, stereo sugli altri.|Sempre due canali, anche per le "
+        "cuffie che dichiarano un 7.1 virtuale.|Lo stesso suono su entrambi i lati, per un solo auricolare, un "
+        "solo altoparlante o se senti da un lato solo.",
     .audio_volume = "Volume",
     .audio_volume_hint = "Il volume del gioco, oltre a quello di Windows.",
     .audio_volume_help = "Il volume del gioco, da 0 a 200 %, applicato oltre al volume di Windows e ai cursori del gioco. Oltre il 100 % i momenti più forti possono distorcere.",
@@ -4785,7 +5004,10 @@ const Texts kItalian = {
     .online_mode_join = "Unirsi a un amico",
     .online_mode_host_sub = "I tuoi amici si uniscono alla tua partita con il tuo indirizzo.",
     .online_mode_join_sub = "Il tuo gioco si unisce a quello del tuo amico, all'indirizzo qui sotto.",
-    .online_mode_help = "Ospitare: gli altri si uniscono alla tua partita. Dai loro il tuo indirizzo (Il tuo indirizzo, qui sotto); via Internet, il tuo router deve inoltrare la porta a questo PC. Unirsi a un amico: il tuo gioco si collega a quello del tuo amico all'indirizzo che scrivi. Con Steam attivo, gli amici si trovano anche tramite Steam, chiunque ospiti.",
+    .online_mode_help =
+        "|Gli altri si uniscono alla tua partita. Dai loro il tuo indirizzo (Il tuo indirizzo, qui sotto); via "
+        "Internet, il tuo router deve inoltrare la porta a questo PC.|Il tuo gioco si collega a quello del tuo "
+        "amico all'indirizzo che scrivi.",
     .online_address = "Indirizzo dell'amico",
     .online_address_hint = "L'indirizzo che il launcher del tuo amico mostra in Il tuo indirizzo.",
     .online_address_none = "Non inserito",
@@ -4828,7 +5050,11 @@ const Texts kItalian = {
     .gameinput_text = "Le chitarre e le batterie Xbox One, come la PDP Riffmaster, vengono lette tramite Microsoft GameInput, che questo PC non ha. Il programma di installazione è incluso nel gioco; Windows ti chiederà il permesso di installarlo.",
     .gameinput_action = "Installa",
     .dlss_model = "Modello DLSS",
-    .dlss_model_help = "Transformer: i modelli attuali di NVIDIA, più nitidi e stabili, un po' più pesanti; NVIDIA ne sceglie uno per ogni modalità. Transformer K: il primo modello Transformer di NVIDIA (preset di rendering K) in ogni modalità; la scelta di NVIDIA usa modelli più pesanti in Prestazioni e Ultra prestazioni, quindi lì K è più leggero, e uguale in DLAA, Qualità e Bilanciato. CNN: il modello precedente, più leggero; NVIDIA lo indica come obsoleto. Un'impostazione di DLSS forzata nell'app NVIDIA prevale su questa scelta. Si applica all'avvio del gioco.",
+    .dlss_model_help =
+        "|I modelli attuali di NVIDIA, più nitidi e stabili, un po' più pesanti; NVIDIA ne sceglie uno per ogni "
+        "modalità.|Il primo modello Transformer di NVIDIA (preset di rendering K) in ogni modalità: più leggero "
+        "della scelta di NVIDIA in Prestazioni e Ultra prestazioni, uguale nelle altre.|Il modello precedente, "
+        "più leggero. NVIDIA lo indica come obsoleto.",
     .dlss_model_transformer_sub = "I modelli attuali di NVIDIA: più nitidi, più stabili",
     .dlss_model_transformer_k_sub = "Il primo modello Transformer in ogni modalità: più leggero",
     .dlss_model_cnn_sub = "Il modello precedente: più leggero",
@@ -4870,10 +5096,19 @@ const Texts kItalian = {
     .hint_update = "Aggiornamento",
     .ambient_occlusion = "Occlusione ambientale",
     .ambient_occlusion_hint = "Ombre morbide negli angoli, nelle pieghe e dove le cose si toccano.",
-    .ambient_occlusion_help = "Original mantiene quella del gioco, una leggera ombreggiatura del palco disegnata prima della band. Da Bassa a Ultra la sostituisce una più fine su tutta la scena, band compresa (XeGTAO), con un costo per la scheda grafica: Alta richiede circa 0,25 ms per fotogramma a 1280x720 e circa 1,3 ms a 3440x1440 su una RTX 4070 Ti; Bassa costa meno di tutte.",
+    .ambient_occlusion_help =
+        "|Quella del gioco: una leggera ombreggiatura del palco, disegnata prima della band.|Un'ombreggiatura "
+        "più fine di tutta la scena, band compresa (XeGTAO). La più leggera.|Un'ombreggiatura più fine di tutta "
+        "la scena, band compresa (XeGTAO). Un passo più fine di Bassa.|Un'ombreggiatura più fine di tutta la "
+        "scena, band compresa (XeGTAO). Circa 1,3 ms per fotogramma a 3440x1440 su una RTX 4070 "
+        "Ti.|Un'ombreggiatura più fine di tutta la scena, band compresa (XeGTAO). La più fine e la più pesante.",
     .texture_detail = "Dettaglio delle texture",
     .texture_detail_hint = "Texture più nitide su palco, band e pubblico.",
-    .texture_detail_help = "Normale sceglie il dettaglio di ogni texture in base alla risoluzione dell'immagine. Più nitido e Massimo scelgono un livello più fine (mezzo o uno intero): più dettagli su palco, band e pubblico, al prezzo di un po' di sfarfallio dei motivi fini in movimento. La pista delle note e l'interfaccia non cambiano.",
+    .texture_detail_help =
+        "Le texture del palco, della band e del pubblico.|Il dettaglio adatto alla risoluzione "
+        "dell'immagine.|Mezzo livello più fine: più dettagli, con un leggero sfarfallio dei motivi fini in "
+        "movimento.|Un livello intero più fine: il massimo dettaglio, con un po' di sfarfallio dei motivi fini "
+        "in movimento.",
     .texture_detail_normal = "Normale",
     .texture_detail_sharper = "Più nitido",
     .texture_detail_sharpest = "Massimo",
@@ -4883,7 +5118,11 @@ const Texts kItalian = {
     .audio_channels_auto_speakers_sub = "5.1 sugli altoparlanti surround, stereo sugli altri.",
     .audio_channels_surround_sub = "Il gioco suona in 5.1 (il suo Dolby Digital) su qualunque dispositivo.",
     .audio_channels_stereo_speakers_sub = "Al gioco viene detto che ha due altoparlanti.",
-    .audio_channels_speakers_help = "Al gioco viene detto su quali altoparlanti suona. Automatico: 5.1 su un dispositivo con altoparlanti surround, stereo sugli altri. 5.1: sempre, come prima di questa opzione (un dispositivo stereo lo riceve mixato su due canali). Stereo e Mono: due altoparlanti (Mono lo stesso suono su entrambi i lati). Il tempo delle note resta lo stesso qualunque sia la scelta.",
+    .audio_channels_speakers_help =
+        "|5.1 su un dispositivo con altoparlanti surround, stereo sugli altri.|Sempre 5.1; un dispositivo stereo "
+        "lo riceve mixato su due canali.|Sempre due canali, anche per le cuffie che dichiarano un 7.1 "
+        "virtuale.|Lo stesso suono su entrambi i lati, per un solo auricolare, un solo altoparlante o se senti "
+        "da un lato solo.",
     .framerate_unlimited = "Illimitato",
     .framerate_above_240 = "Sperimentale oltre 240: V-Sync disattivato, il tempo del gioco ancora in verifica.",
     .framerate_vsync_caps = "Con il V-Sync, i %d Hz del monitor. Disattiva il V-Sync per questa frequenza.",

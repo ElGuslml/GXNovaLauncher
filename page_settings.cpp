@@ -433,7 +433,32 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       push(std::move(r));
     }
   };
-  auto toggle_rows = [&](game::ToggleGroup toggle_group, bool children = false) {
+  // A row's value in use: its own, or the preset's while one governs it.
+  auto choice_value = [&](int c) -> std::string_view {
+    const game::Choice& choice = game::kChoices[size_t(c)];
+    if (const int p = choice_index(choice.preset); p >= 0) {
+      const game::Choice& preset = game::kChoices[size_t(p)];
+      const std::string_view chosen = preset.values[size_t(std::clamp(o.choices[size_t(p)], 0, int(preset.values.size()) - 1))];
+      if (chosen != game::kPresetCustom) {
+        for (const game::PresetValue& v : game::kPresetValues) {
+          if (std::string_view(v.preset_cvar) == preset.cvar && chosen == v.preset && std::string_view(v.cvar) == choice.cvar) return v.value;
+        }
+      }
+    }
+    return choice.values[size_t(std::clamp(o.choices[size_t(c)], 0, int(choice.values.size()) - 1))];
+  };
+  auto choice_shown = [&](const game::Choice& choice) {
+    const int c = choice_index(choice.shown_row);
+    if (c < 0) return true;
+    const std::string_view value = choice_value(c);
+    for (std::string_view left = choice.shown_values; !left.empty();) {
+      const size_t end = left.find('|');
+      if (left.substr(0, end) == value) return true;
+      left = end == std::string_view::npos ? std::string_view() : left.substr(end + 1);
+    }
+    return false;
+  };
+  auto switch_rows = [&](game::ToggleGroup toggle_group, bool children = false) {
     for (size_t i = 0; i < game::kToggles.size(); ++i) {
       const game::Toggle& toggle = game::kToggles[i];
       if (toggle.group != toggle_group || !toggle_shown(toggle)) continue;
@@ -441,10 +466,15 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       if (choice_index(toggle.needs) >= 0) continue;
       toggle_row(i, children);
     }
-    // Then the group's rows with several values (launcher 3.29), in game.h's order.
+  };
+  // The group's rows with several values (launcher 3.29), in game.h's order: all, those no preset governs, or those one
+  // does (under a title of their own, so not indented).
+  enum class ChoiceRows { kAll, kFree, kGoverned };
+  auto choice_rows = [&](game::ToggleGroup toggle_group, bool children = false, ChoiceRows which = ChoiceRows::kAll) {
     for (size_t i = 0; i < game::kChoices.size(); ++i) {
       const game::Choice& choice = game::kChoices[i];
-      if (choice.group != toggle_group) continue;
+      if (choice.group != toggle_group || !choice_shown(choice)) continue;
+      if (which != ChoiceRows::kAll && (choice_index(choice.preset) >= 0) != (which == ChoiceRows::kGoverned)) continue;
       OptionRow row;
       row.id = choice.cvar;
       row.title = own.choices[i * 2];
@@ -455,6 +485,9 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
         row.values.push_back(label ? std::string(label) : std::string(choice.values[j]) + choice.suffix);
       }
       row.index = std::clamp(o.choices[i], 0, int(choice.values.size()) - 1);
+      for (size_t j = 0; j < choice.values.size(); ++j) {
+        if (std::string_view(choice.values[j]) == choice.default_value) row.default_index = int(j);
+      }
       row.child = children || choice.needs;
       // Launcher 3.30: a row that needs a switch, locked with its value while that one is off.
       if (choice.needs) {
@@ -472,7 +505,7 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       if (const int p = choice_index(choice.preset); p >= 0) {
         const game::Choice& preset = game::kChoices[size_t(p)];
         const std::string_view chosen = preset.values[size_t(std::clamp(o.choices[size_t(p)], 0, int(preset.values.size()) - 1))];
-        row.child = true;
+        row.child = which != ChoiceRows::kGoverned;
         if (chosen != game::kPresetCustom) {
           row.locked = true;
           row.locked_value = "-";
@@ -487,7 +520,9 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
             }
             row.locked_value = std::string(v.value) + choice.suffix;
             for (size_t j = 0; j < choice.values.size(); ++j) {
-              if (std::string_view(choice.values[j]) == v.value) row.locked_value = row.values[j];
+              if (std::string_view(choice.values[j]) != v.value) continue;
+              row.locked_value = row.values[j];
+              row.help_part = int(j);
             }
           }
           size_t preset_at = 0;
@@ -522,6 +557,10 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
         if (toggle.needs && std::string_view(toggle.needs) == choice.cvar && toggle_shown(toggle)) toggle_row(k, true);
       }
     }
+  };
+  auto toggle_rows = [&](game::ToggleGroup toggle_group, bool children = false) {
+    switch_rows(toggle_group, children);
+    choice_rows(toggle_group, children);
   };
 
   // The same for the module's sections (settings_rows.h).
@@ -723,7 +762,8 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       row.tag_accent = {true, false};
       row.index = o.native ? 0 : 1;
       row.affects = t_.renderer_affects;
-      row.help = std::string(settings_.has_vulkan ? t_.native_text : t_.native_missing) + " " + t_.xenos_text;
+      row.help = "|" + std::string(settings_.has_vulkan ? t_.native_text : t_.native_missing) + "|" +
+                 (settings_.has_vulkan ? "" : std::string(t_.native_missing) + " ") + t_.xenos_text;
       if (!settings_.has_vulkan) {
         row.locked = true;
         row.locked_value = "Xenos";
@@ -802,6 +842,7 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
         row.subs.push_back(t_.scaling_dlss_sub);
       }
       row.index = int(std::find(upscalers.begin(), upscalers.end(), o.upscaler) - upscalers.begin());
+      row.help_parts = upscalers;  // in Upscaler's order
       row.affects = t_.scaling_affects;
       row.apply = [&o, upscalers, output, aspect](int index) {
         int previous = o.upscaler;
@@ -849,6 +890,7 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
         row.tag_accent.push_back(false);
         if (quality == o.upscale_quality) row.index = int(row.values.size()) - 1;
       }
+      row.help_parts = qualities;  // in UpscaleQuality's order
       // Its reset: FSR 3.1's and DLSS's antialiasing alone (as when they are chosen), else the default quality.
       const int reset_quality = IsTemporal(o.upscaler) ? kQualityNative
                                                        : FitUpscaleQuality(o.upscaler, Options{}.upscale_quality, output, aspect);
@@ -1276,8 +1318,12 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       toggle_rows(game::ToggleGroup::kModsSound);
     }
   } else if (category == kCategoryTiming) {
-    // GXNova's Customize > Hit window (GHWoRRecomp 2026-12-13): the preset, then the rows it governs.
-    toggle_rows(game::ToggleGroup::kModsTiming);
+    // GXNova's Customize > Hit window (GHWoRRecomp 2026-12-13): the preset, the switches that work with any of them,
+    // then what the preset sets.
+    choice_rows(game::ToggleGroup::kModsTiming, false, ChoiceRows::kFree);
+    switch_rows(game::ToggleGroup::kModsTiming);
+    group(t_.group_preset_values);
+    choice_rows(game::ToggleGroup::kModsTiming, false, ChoiceRows::kGoverned);
   } else if (category == kCategoryStage) {
     toggle_rows(game::ToggleGroup::kModsStage);
     // Launcher 3.37: the venues the game may pick at random, a switch each.
@@ -2082,7 +2128,7 @@ void App::SettingsPage(const ImRect& rect) {
   // Y: the current row's whole help.
   if (!popup && !rows.empty() && ButtonPressed(PadButton::kY)) {
     const OptionRow& row = rows[size_t(selected)];
-    OpenInfo(t_.more_info, row.title, row.help.empty() ? row.Sub() : row.help, row.bullets);
+    OpenInfo(t_.more_info, row.title, row.Help(), row.bullets);
   }
 
   if (changed) {
