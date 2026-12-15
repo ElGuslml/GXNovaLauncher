@@ -85,20 +85,25 @@ std::vector<const char*> GuitarHero::BusyWith() const {
   std::vector<const char*> busy;
   if (dlc_index_job_.valid()) busy.push_back("the DLC index of every package");
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
-  if (songs_analysis_ || generation_job_) busy.push_back("custom song generation");
-  if (songs_job_ || songs_art_loading_.valid()) busy.push_back("Clone Hero's songs");
+  if (songs_art_loading_.valid()) busy.push_back("an album picture");
   if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
   if (preview_shown_ && (page_ == Page::kCustomCharacters || page_ == Page::kDlcCustomCharacters)) busy.push_back("a character's preview");
   return busy;
 }
 
+bool GuitarHero::Progressing() const {
+  return songs_analysis_ || drum_speed_ || generation_job_ || songs_job_ || songs_rescan_ || songs_changes_job_;
+}
+
 bool GuitarHero::HoldsPlay() const {
-  return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || dlc_index_job_.valid();
+  return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || drum_speed_ || dlc_index_job_.valid();
 }
 
 void GuitarHero::PreparePlay() {
   if (generation_job_) generation_job_->cancel = true;
   if (songs_analysis_) songs_analysis_->cancel = true;
+  if (drum_speed_) drum_speed_->cancel = true;
+  if (songs_changes_job_) songs_changes_job_->cancel = true;
   // The content index of every package, before the game reads its downloadable content. Play is pressed again once
   // it is done (a launcher with mod packs waits for HoldsPlay; without them it is made here, at once).
   if (game::kDlcIndex && !dlc_index_job_.valid() &&
@@ -126,6 +131,14 @@ void GuitarHero::WaitForTasks() {
   if (songs_analysis_) {
     songs_analysis_->cancel = true;
     WaitLogged(songs_analysis_->result, "the custom songs' analysis");
+  }
+  if (drum_speed_) {
+    drum_speed_->cancel = true;
+    WaitLogged(drum_speed_->result, "the drums' speed on this PC");
+  }
+  if (songs_changes_job_) {
+    songs_changes_job_->cancel = true;
+    WaitLogged(songs_changes_job_->result, "the song folders' check");
   }
   FinishSongGeneration();
   WaitLogged(character_scan_, "the imported characters' reading");
@@ -166,7 +179,6 @@ bool GuitarHero::HasPage(Page page) const {
     case Page::kModsImport:
     case Page::kModsCharacters:
     case Page::kCustomCharacters:
-    case Page::kCustomSongs:
     case Page::kDlcImport:
     case Page::kDlcImportGame:
     case Page::kDlcCustom:
@@ -233,9 +245,6 @@ bool GuitarHero::DrawPage(Page page, const SectionLayout& at) {
     }
     case Page::kCustomCharacters:
       CustomCharactersCategory(whole);
-      return true;
-    case Page::kCustomSongs:
-      CustomSongsCategory(whole);
       return true;
     default:
       return false;

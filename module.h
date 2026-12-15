@@ -86,6 +86,8 @@ class Module {
   virtual void Poll() {}
   // What keeps the launcher drawing ("the imported characters"), for Busy and the log.
   virtual std::vector<const char*> BusyWith() const { return {}; }
+  // Whether only a progress bar moves (work on a thread): 30 frames a second are enough, the rest is the work's.
+  virtual bool Progressing() const { return false; }
   // Quiesce background work before testing whether Play needs to wait.
   virtual void PreparePlay() {}
   virtual bool HoldsPlay() const { return false; }

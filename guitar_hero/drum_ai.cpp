@@ -53,7 +53,7 @@ HMODULE LoadLocal(const std::filesystem::path& path, const char* name) {
 }
 
 // ORT's device id follows EnumAdapters. Use the LUID to find that index for DXGI's preferred hardware adapter.
-int DirectMlAdapter() {
+int DirectMlAdapter(std::wstring* name = nullptr) {
   ComPtr<IDXGIFactory6> factory;
   if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
     throw std::runtime_error("DXGI could not enumerate high-performance adapters");
@@ -71,6 +71,7 @@ int DirectMlAdapter() {
       DXGI_ADAPTER_DESC desc{};
       if (SUCCEEDED(adapter->GetDesc(&desc)) && desc.AdapterLuid.LowPart == want.AdapterLuid.LowPart &&
           desc.AdapterLuid.HighPart == want.AdapterLuid.HighPart) {
+        if (name) *name = desc.Description;
         return int(j);
       }
       adapter.Reset();
@@ -256,6 +257,17 @@ DrumAi::DrumAi(bool prefer_directml, int cpu_threads)
     : runtime_(std::make_unique<Runtime>(prefer_directml, cpu_threads)) {}
 
 DrumAi::~DrumAi() = default;
+
+std::string DrumAiAdapter() {
+  std::wstring name;
+  try {
+    DirectMlAdapter(&name);
+  } catch (const std::exception&) {
+    return {};
+  }
+  const std::u8string s = std::filesystem::path(name).u8string();
+  return std::string(s.begin(), s.end());
+}
 
 bool DrumAi::Available(std::string& error) {
   const std::lock_guard lock(runtime_->queue);

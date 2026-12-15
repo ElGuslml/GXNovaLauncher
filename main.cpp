@@ -628,8 +628,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
 
     // Nothing changed for a while: wait for input instead of drawing the same frame.
     const bool idle = idle_frames > 30 && !app.Busy() && !GamepadHeld();
+    const uint64_t still = app.Progressing() ? 33 : 250;  // between two frames while idle, in ms
     if (idle) {
-      SDL_WaitEventTimeout(nullptr, 250);
+      SDL_WaitEventTimeout(nullptr, int(still));
     }
     bool input = false;
     SDL_Event event;
@@ -706,9 +707,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
     if (app.result() == App::Result::kPlay) {
       continue;
     }
-    // Idle, and what came changes nothing on screen (a controller's noise): no frame, unless a quarter of a second passed
-    // since the last one.
-    if (idle && !input && SDL_GetTicks() - last_drawn < 250) {
+    // Idle, and what came changes nothing on screen (a controller's noise): no frame, unless a quarter of a second (a
+    // progress bar's: 33 ms) passed since the last one.
+    if (idle && !input && SDL_GetTicks() - last_drawn + 1 < still) {
       continue;
     }
     if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) {

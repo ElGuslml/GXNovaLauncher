@@ -79,6 +79,8 @@ class App {
   void WaitForTasks();
   // Something is changing on screen (a key being assigned, a message): keep drawing.
   bool Busy() const;
+  // Not busy, but a progress bar moves: a few frames a second (Module::Progressing).
+  bool Progressing() const;
   // What makes it busy, for the log ("" when nothing).
   std::string BusyReasons() const;
   // A key is being assigned: the controller does not navigate meanwhile (B cancels).

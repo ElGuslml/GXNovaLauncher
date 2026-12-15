@@ -119,6 +119,8 @@ bool App::Busy() const {
          (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning));
 }
 
+bool App::Progressing() const { return module_->Progressing(); }
+
 std::string App::BusyReasons() const {
   Update::State update = update_.Get().state;
   std::string reasons;

@@ -29,4 +29,7 @@ class DrumAi {
   std::unique_ptr<Runtime> runtime_;
 };
 
+// The graphics card the AI would run on, by its name ("" when there is none).
+std::string DrumAiAdapter();
+
 }  // namespace launcher

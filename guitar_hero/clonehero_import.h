@@ -17,8 +17,8 @@
 //
 // Each song has its list (library.txt's list=, GHWoRRecomp's local_docs/143): the chosen folder's name and those of the
 // folders below it down to the one the song is in, '|' between them; each as the page shows it, renamed or not
-// (list_names.txt, GHWoRRecomp's local_docs/145). The songs directly in a chosen folder have that folder's name alone,
-// unless the player renamed their list ("Unsorted"): then that name after it.
+// (list_names.txt). Which playlist a song is in: playlists.h. A song in none has no list=. song.ini's playlist_track
+// (track=) orders a playlist's songs.
 //
 // A song without a drum chart can have a drummer all the same: the hits heard in its audio (drum_hits.h), for the
 // drummer's animation only. They are kept for good in <user data>\clonehero\drums\<key>.txt, the key made from the
@@ -35,13 +35,21 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
+
+#include "playlists.h"
 
 namespace launcher {
 
 // The parts a chart has, for the page's letters (vocals: it has lyrics the game can write, vocal_chart.h).
 enum CloneHeroPart : uint32_t { kChartGuitar = 1, kChartBass = 2, kChartDrums = 4, kChartVocals = 8 };
+
+// Where a song's drummer gets his hits: nowhere (he stands still), its drum chart, its own drum stem, the AI (with the
+// detector of today or an earlier one) or the audio without the AI.
+enum class CloneHeroDrummer { kNone, kChart, kStem, kAi, kAiOlder, kPlain };
 
 struct CloneHeroSong {
   std::string id;
@@ -50,6 +58,10 @@ struct CloneHeroSong {
   int duration = 0;      // seconds
   int level = -1;        // song.ini's diff_guitar (0 to 6), -1 when it has none
   uint32_t parts = 0;    // CloneHeroPart
+  int levels[4] = {};    // each part's difficulty in the game's list (1 to 10), 0 when it has none, in CloneHeroPart's order
+  int track = 0;         // its place in its playlist (song.ini's playlist_track), 0 when it has none
+  std::string playlist, sub_playlist;  // song.ini's
+  CloneHeroDrummer drummer = CloneHeroDrummer::kNone;
   std::filesystem::path folder;
   std::filesystem::path package;  // a Rock Band song's: the file its audio is in (its folder: the package or the
                                   // songs.dta, and the song's name in it); empty for the others
@@ -84,21 +96,16 @@ struct CloneHeroPlace {
 CloneHeroPlace PlaceCloneHeroSong(const std::filesystem::path& folder, bool rock_band,
                                   const std::vector<std::filesystem::path>& roots);
 
-// The names the player gave lists, by the list's folder (CloneHeroListKey). A folder moved or renamed on disk is
-// another one: its list has its own name again.
-using CloneHeroRenames = std::map<std::wstring, std::string>;
-// The key of the list of `dir` (a chosen folder or one below it), whatever its case; `loose`: of the songs directly in
-// the chosen folder `dir`.
-std::wstring CloneHeroListKey(const std::filesystem::path& dir, bool loose);
-CloneHeroRenames ReadCloneHeroRenames(const std::filesystem::path& folder);
-// The chosen folders' names (their main lists): each folder's own or the one given to it, "Name (2)" for a second one of
-// the same name, in `roots`' order.
-std::vector<std::string> CloneHeroListNames(const std::vector<std::filesystem::path>& roots,
-                                            const CloneHeroRenames& renames = {});
-// Gives the list of `dir` (and `loose`, as CloneHeroListKey's) the name `name`, or with an empty one its own again, and
-// writes the library's lists anew, converting nothing. False when it could not be written.
-bool RenameCloneHeroList(const std::filesystem::path& folder, const std::filesystem::path& dir, bool loose,
-                         const std::string& name, const std::vector<std::filesystem::path>& roots);
+// The key of a folder, whatever its case.
+std::wstring CloneHeroFolderKey(const std::filesystem::path& dir);
+// The chosen folders' own names (a whole drive: its letter).
+std::vector<std::string> CloneHeroRootNames(const std::vector<std::filesystem::path>& roots);
+
+PlaylistNames ReadPlaylistNames(const std::filesystem::path& folder);
+// Gives the playlist `key` (PlaylistKey) the name `name`, or with an empty one its own again, and writes the library's
+// lists anew, converting nothing. False when it could not be written.
+bool RenamePlaylist(const std::filesystem::path& folder, const std::string& key, const std::string& name,
+                    const std::vector<std::filesystem::path>& roots);
 
 // How `folder` shares songs with one of the `chosen` ones: it is that one, is inside it or holds it (by the paths' parts,
 // whatever their case). `index` -1: with none.
@@ -146,20 +153,37 @@ struct DrumCandidate {
   bool Matches(CloneHeroDrums choice) const;
 };
 
+// Some songs' audio, to measure this PC's speed with (clonehero_import.cpp).
+struct DrumSamples;
+
 struct SongAnalysis {
   CloneHeroResult scan;
   int charted = 0, stems = 0, records = 0;
   std::map<std::string, int> exclusions;
-  std::vector<DrumCandidate> candidates;
-  std::string ai_error;
-  bool gpu = false;
-  unsigned workers = 1;
-  double plain_rate = 0, ai_rate = 0;  // seconds of wall time per second of audio
+  std::vector<DrumCandidate> candidates;  // the songs without a drum chart
+  std::shared_ptr<const DrumSamples> samples;
 };
 
-SongAnalysis AnalyzeCloneHero(const std::vector<std::filesystem::path>& roots, const std::filesystem::path& folder,
-                             const std::filesystem::path& scope, bool library_only,
-                             const std::function<void(int, int)>& progress, const std::atomic<bool>& cancel);
+// What adding the folder `scope` to the chosen `roots` would bring: only that folder is read, the library is not changed.
+SongAnalysis AnalyzeCloneHeroFolder(const std::vector<std::filesystem::path>& roots,
+                                    const std::filesystem::path& folder, const std::filesystem::path& scope,
+                                    const std::function<void(int, int)>& progress, const std::atomic<bool>& cancel);
+// The same of the songs already in the library (`ids`: these; empty: all). No song folder is read.
+SongAnalysis AnalyzeCloneHeroLibrary(const std::filesystem::path& folder, const std::set<std::string>& ids,
+                                     const std::atomic<bool>& cancel);
+
+// How fast this PC hears the drums: seconds of wall time per second of audio.
+struct DrumRates {
+  double plain = 0, ai = 0;
+  bool gpu = false;        // the AI on the graphics card
+  std::string ai_error;    // why the AI is not available
+  bool measured = false;   // on this PC, not the starting values
+};
+// Those kept (<folder>\drum_rates.txt), when they are of this processor, graphics card and detector; else starting values.
+DrumRates ReadDrumRates(const std::filesystem::path& folder);
+// Whether the AI starts, and the rates: the kept ones, else measured with `samples` (about 20 s) and kept.
+DrumRates MeasureDrumRates(const std::filesystem::path& folder, const std::shared_ptr<const DrumSamples>& samples,
+                           const std::atomic<bool>& cancel);
 
 struct DrumQueue {
   CloneHeroDrums choice = CloneHeroDrums::kNone;
@@ -177,11 +201,21 @@ void GenerateDrumQueue(const std::filesystem::path& folder, DrumQueue& queue, co
 
 // Reads `roots` (folders at any depth) and writes the library. `progress` is told the songs done and their total (a
 // total of 0 while the folders are being searched). Cancelled or failed, the library stays as it was; the drummers' hits
-// already heard are kept.
+// already heard are kept. `only`: a folder of `roots` (one just added): the songs of the others stay as they are, unread.
 CloneHeroResult ScanCloneHero(const std::vector<std::filesystem::path>& roots, const std::filesystem::path& folder,
                               CloneHeroDrums drums = CloneHeroDrums::kNone,
                               const std::function<void(int done, int total)>& progress = {},
-                              const std::atomic<bool>* cancel = nullptr, bool drum_again = false);
+                              const std::atomic<bool>* cancel = nullptr, bool drum_again = false,
+                              const std::filesystem::path& only = {});
+// How the folders differ from the library: the songs it does not have yet, and its songs whose folder is gone (not those
+// of a chosen folder that is not there now). Nothing is converted or written; a changed chart is not noticed.
+struct CloneHeroChanges {
+  int added = 0, gone = 0;
+};
+CloneHeroChanges CountCloneHeroChanges(const std::vector<std::filesystem::path>& roots,
+                                       const std::filesystem::path& folder, const std::atomic<bool>& cancel);
+// Whether the library's lists are the playlists (false: written before 2026-12-15, to be scanned again).
+bool CloneHeroHasPlaylists(const std::filesystem::path& folder);
 // The songs on the game's disc (`game_files`: its data/compressed/SONGS/<name>_song.pak.xen): no new id is given the
 // QBKey of one of their names. Read once a launcher, before the first scan.
 void ReserveCloneHeroIds(const std::filesystem::path& game_files);

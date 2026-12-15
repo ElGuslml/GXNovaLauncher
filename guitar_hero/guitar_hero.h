@@ -44,6 +44,7 @@ class GuitarHero final : public Module {
 
   void Poll() override;
   std::vector<const char*> BusyWith() const override;
+  bool Progressing() const override;
   bool HoldsPlay() const override;
   void PreparePlay() override;
   void DrawOverlay() override;
@@ -258,7 +259,6 @@ class GuitarHero final : public Module {
 
   // Custom > Characters (page_custom.cpp): GHWT:DE's folder, its mods and the preview of the one chosen.
   void CustomCharactersCategory(const ImRect& rect);
-  void CustomSongsCategory(const ImRect& rect);
   // Custom > Songs (page_custom_songs.cpp): Clone Hero's, read and converted by clonehero_import.h on a thread.
   struct CloneHeroJob {
     std::atomic<int> done{0}, total{0};
@@ -282,15 +282,26 @@ class GuitarHero final : public Module {
   void BrowseCloneHero();  // a folder chosen: added to clonehero_folders and read (PollCloneHero)
   void StartCloneHero();
   void PollCloneHero();
+  // The sheet that adds a folder (what it holds, then its drummers) or makes the drummers of songs already in the
+  // library (page_song_generation.cpp).
   struct AnalysisJob {
-    std::filesystem::path scope;
+    std::filesystem::path scope;  // the folder being added
     bool adding = false;
+    std::set<std::string> ids;    // the library's songs it is about, empty: all
+    std::string subject;          // their playlist's name, or the song's
     bool opened = false;
-    bool again = false;
-    CloneHeroDrums choice = CloneHeroDrums::kNone;
+    int step = 0;                 // 0 what was found, 1 the drummer
+    bool step_shown = false;      // the step's first control has had the focus
+    bool again = false;           // the songs of an earlier detector or another method too
+    bool chosen = false;          // the player picked `choice` (until then: the one recommended)
+    bool speed_asked = false;     // PollDrumSpeed, once a sheet
+    DrumRates rates;              // the kept ones, until drum_rates_
+    float height = 0;             // the sheet's, as last drawn
+    CloneHeroDrums choice = CloneHeroDrums::kAi;
     std::atomic<int> done{0}, total{0};
     std::atomic<bool> cancel{false};
     std::future<SongAnalysis> result;
+    std::chrono::steady_clock::time_point start;
     std::optional<SongAnalysis> report;
   };
   struct GenerationJob {
@@ -300,14 +311,29 @@ class GuitarHero final : public Module {
     std::atomic<bool> cancel{false};
     std::future<void> result;
   };
-  void BeginSongAnalysis(std::filesystem::path scope, bool adding);
+  void AddSongFolder(std::filesystem::path scope);
+  void AnimateDrummers(std::set<std::string> ids, std::string subject);
+  bool BeginSongAnalysis();
+  // How fast this PC hears the drums, and whether the AI starts: kept between launches, measured while the sheet is
+  // open the first time.
+  struct DrumSpeedJob {
+    std::atomic<bool> cancel{false};
+    std::future<DrumRates> result;
+  };
+  std::unique_ptr<DrumSpeedJob> drum_speed_;
+  std::optional<DrumRates> drum_rates_;
+  void PollDrumSpeed();
   void PollSongGeneration();
   void FinishSongGeneration();
-  void QueueSongGeneration(const SongAnalysis& analysis, CloneHeroDrums choice, bool again, bool adding);
+  void QueueSongGeneration(const SongAnalysis& analysis, CloneHeroDrums choice, bool again);
   void ForgetSongGeneration(const std::filesystem::path& root = {});
   void ChangeSongGeneration(bool paused, bool cancel);
-  void DrawSongGeneration(const ImRect& area, std::vector<ImGuiID>& buttons);
+  // The generation's line of the page, `y` its top: what is being made, Pause and Cancel. Its height, 0 with nothing to say.
+  float DrawSongGeneration(float left, float right, float y, std::vector<ImGuiID>& buttons);
+  bool generation_finished_ = false;  // it ended while the launcher was open: said until the page is left
+  bool generation_finished_seen_ = false;
   void DrawSongAnalysis();
+  void SongAnalysisStep(AnalysisJob& job, float left, float width, float& y);
   std::unique_ptr<AnalysisJob> songs_analysis_;
   std::unique_ptr<GenerationJob> generation_job_;
   DrumQueue generation_queue_;
@@ -321,30 +347,27 @@ class GuitarHero final : public Module {
   std::filesystem::path songs_add_root_;
   CloneHeroDrums songs_after_scan_choice_ = CloneHeroDrums::kNone;
   void FilterCloneHero();  // songs_shown_: the rows of the search, the filter and the order
-  // The library as lists (GHWoRRecomp's local_docs/143): each chosen folder and the folders below it, in the order
-  // shown, made again when the library or the folders change.
+  // The library as playlists (playlists.h), in the order shown, made again when the library or the folders change. Each
+  // holds its songs itself, so that the playlists a player makes (to come) can share them with the folders'.
   struct SongList {
-    std::string key;    // the chosen folder and the folders below it, '|' between them; "<folder>|*": its loose songs
+    std::string key;      // PlaylistKey, kNoPlaylist for the songs in none
     std::string name;
-    int depth = 0;
-    int count = 0;      // its songs and those of the lists below
-    int folder = -1;    // a main list's: its folder's index in clonehero_folders (its menu)
-    bool parent = false;  // it has lists below
-    std::filesystem::path dir;  // its folder ("Unsorted": the chosen one)
-    bool loose = false;         // "Unsorted"
-    std::string own;            // its name when not renamed
+    std::string own;      // its name when not renamed
     bool renamed = false;
-    std::string inside;         // a main list whose folder is inside another chosen one: that one's name
+    int depth = 0;
+    bool parent = false;  // it has playlists inside
+    std::vector<std::filesystem::path> folders;  // on the disk
+    std::vector<int> songs;  // its songs and those of the playlists inside it, in their order: indices of the library's
   };
   void BuildCloneHeroLists();
   std::vector<SongList> songs_lists_;
-  std::vector<std::string> songs_places_;       // each song's list's key
-  std::vector<std::string> songs_place_names_;  // and its names, "Main › A › B"
+  std::vector<std::vector<std::string>> songs_places_;  // each song's playlist and those inside it, by the names shown
+  std::vector<int> songs_order_;                        // each song's place among all, playlist after playlist
   void AskSongListName(const std::string& key);  // the sheet that renames a list
   // "" its own name again. Why it cannot, else "" (renamed).
   std::string RenameSongList(const std::string& key, const std::string& name);
-  std::string songs_list_;                      // the list shown, "" none
-  std::set<std::string> songs_open_;            // the lists unfolded (all folded at first)
+  std::string songs_list_;                      // the playlist shown, "" none: the songs of songs_view_
+  std::set<std::string> songs_open_;            // the playlists unfolded (all folded at first)
   std::string songs_lists_key_;                 // the folders they were made from
   bool songs_lists_stale_ = true;
   ImGuiID songs_back_to_ = 0;                   // the list above the one with the focus (B goes there)
@@ -357,11 +380,28 @@ class GuitarHero final : public Module {
   bool songs_dirty_ = true;
   std::vector<int> songs_shown_;  // indices into the library's songs, or its songs left out
   std::string songs_search_;
-  int songs_filter_ = 0;  // 0 all, 1 guitar, 2 bass, 3 drums, 4 the songs left out
-  ImGuiID songs_last_button_ = 0;     // the board's folder card button last used
-  int songs_folder_remove_ = -1;      // a main list's menu: the folder to stop reading
+  enum class SongsView { kSongs, kDuplicates, kLeftOut };
+  SongsView songs_view_ = SongsView::kSongs;  // without a playlist: every song, or those left out of the library
+  uint32_t songs_part_ = 0;   // a CloneHeroPart the songs shown must have, 0: any
+  void ShowSongs(SongsView view, std::string list = {});
+  ImGuiID songs_panel_first_ = 0;     // the panel's first button, as last drawn (Right from a row)
+  int songs_folder_menu_ = -1;        // the folders' menu: the folder chosen in it, its own menu to open
+  int songs_folder_remove_ = -1;      // the folders' menu: the folder to stop reading
+  // The folders compared with the library when the page opens, on a thread: the songs to add.
+  struct ChangesJob {
+    std::atomic<bool> cancel{false};
+    std::future<CloneHeroChanges> result;
+  };
+  std::unique_ptr<ChangesJob> songs_changes_job_;
+  std::optional<CloneHeroChanges> songs_changes_;
+  std::chrono::steady_clock::time_point songs_changes_at_{};
+  void LookForSongChanges();
+  bool songs_upgrade_seen_ = false;   // whether the library was looked at for lists of before the playlists
+  int songs_page_frame_ = -1;         // the frame the page was last drawn in
   bool songs_list_focused_ = false;   // the footer's hints: a list of the column has the focus (X is its options)
-  int songs_sort_ = 0;    // the column: 0 title, 1 artist, 2 year, 3 charter, 4 length, 5 level
+  enum SongSort { kSortTitle, kSortArtist, kSortYear, kSortCharter, kSortLength, kSortLevel, kSortPlaylist, kSortAlbum, kSortCount };
+  int songs_sort_ = kSortTitle;
+  bool songs_sort_picked_ = false;  // by the player; until then a playlist in its own order and All by title
   bool songs_descending_ = false;
   int songs_index_ = 0;   // the row chosen
   bool songs_scroll_top_ = false;
@@ -385,6 +425,7 @@ class GuitarHero final : public Module {
     bool open = false;
     bool opened = false;
     ImRect anchor;
+    float width = 300.0f;
     std::vector<std::string> labels;
     std::vector<ui::Icon> icons;
     int checked = -1;

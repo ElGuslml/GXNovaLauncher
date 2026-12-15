@@ -155,42 +155,87 @@ struct GuitarHeroTexts {
   // Custom > Songs (Clone Hero's): the card, the search and the filters, the columns, why a song is left out, the help.
   const char* songs_hint_folder;
   const char* songs_scan;
+  // Custom > Songs: the drummer's animation (page_song_generation.cpp), its button, its sheet and its progress.
   const char* gen_generate;
   const char* gen_title;
+  // The sheet of a folder being added: its title, while it is read, what it holds, its buttons (%s a count).
   const char* gen_add;
-  const char* gen_import;
   const char* gen_analyzing;
   const char* gen_analyzing_counts;
-  const char* gen_counts;
-  const char* gen_always;
-  const char* gen_missing;
-  const char* gen_again;
-  const char* gen_none;
+  const char* n_found[2];
+  const char* n_found_drums[2];
+  const char* n_found_silent[2];
+  const char* n_found_duplicates[2];
+  const char* n_found_left_out[2];
+  const char* gen_next;
+  const char* gen_back;
+  const char* n_add_songs[2];
+  const char* gen_start;
+  // The drummer's step: what is missing, what it changes, which songs (a library's), the choices with their time.
+  const char* n_silent[2];
+  const char* gen_what;
+  const char* n_older[2];
+  const char* gen_scope_missing;
+  const char* gen_scope_again;
+  const char* gen_ai;
   const char* gen_plain;
-  const char* gen_gpu;
-  const char* gen_cpu;
+  const char* gen_none;
+  const char* gen_recommended;
+  const char* gen_ai_text;
+  const char* gen_plain_text;
+  const char* gen_none_text;
+  const char* gen_on_gpu;
+  const char* gen_on_cpu;
+  const char* gen_measuring;
+  const char* gen_made;
   const char* gen_ai_unavailable;
   const char* gen_ai_reason;
-  const char* gen_immediate;
-  const char* gen_estimate;
+  const char* gen_background;
   const char* gen_under_min;
   const char* gen_minutes;
   const char* gen_min_range;
   const char* gen_hours;
   const char* gen_hour_range;
-  const char* gen_stems;
   const char* gen_progress;
+  const char* n_finished[2];
   const char* gen_pause;
   const char* gen_paused;
   const char* gen_resume;
-  const char* gen_cancelled;
   const char* gen_cancel_confirm;
   const char* gen_cancel_action;
   const char* gen_failed_audio;
   const char* gen_failed_record;
+  // A song's drummer, in the table and the panel: where his hits come from, and its button.
+  const char* drummer_name;
+  const char* drummer_chart;
+  const char* drummer_stem;
+  const char* drummer_ai;
+  const char* drummer_older;
+  const char* drummer_plain;
+  const char* drummer_none;
+  const char* drummer_queued;
+  const char* drummer_failed;
+  const char* drummer_make;
+  const char* drummer_update;
+  // Custom > Songs: the playlists at the left (playlists.h), the songs' order in one, the chosen folders' menu.
+  const char* songs_playlists;
+  const char* songs_no_playlist;
+  const char* songs_duplicates;
+  const char* songs_col_playlist;
+  const char* songs_col_album;
+  const char* songs_col_genre;
+  const char* songs_difficulty;
+  const char* songs_filter_vocals;
+  const char* songs_letter_vocals;
+  const char* n_folders[2];
+  const char* songs_open_folder;
+  const char* songs_stop_reading;
+  const char* songs_remove_all;
+  const char* songs_list_nothing;
+  const char* n_new[2];
+  const char* n_gone[2];
+  const char* songs_update;
   const char* songs_folder_add;
-  const char* songs_folder_remove;
-  const char* songs_list_unsorted;  // a main list's songs that are directly in its folder
   // A list's menu and name, and why a folder is not added (it shares songs with a chosen one).
   const char* songs_list_own_name;
   const char* songs_list_sheet_text;
@@ -199,9 +244,6 @@ struct GuitarHeroTexts {
   const char* songs_folder_again;
   const char* songs_folder_inside;
   const char* songs_folder_holds;
-  const char* songs_folder_covered;  // under a chosen folder that is inside another: its name
-  const char* songs_list_empty;     // a chosen folder with no songs
-  const char* songs_list;           // the chosen song's list, in the panel
   const char* songs_choose_text;
   const char* songs_empty;
   const char* songs_none;
@@ -212,10 +254,6 @@ struct GuitarHeroTexts {
   // Counts with their singular: [0] for one, [1] otherwise; %s the number (CountText).
   const char* n_songs[2];
   const char* n_charters[2];
-  const char* n_excluded[2];
-  const char* n_drum_charts[2];
-  const char* n_drum_stems[2];
-  const char* n_generated[2];
   const char* n_failed[2];
   const char* songs_done_one[2];  // songs_done for one song: [0] unchanged, [1] new or changed
   const char* songs_missing;
@@ -243,7 +281,6 @@ struct GuitarHeroTexts {
   const char* songs_letter_guitar;
   const char* songs_letter_bass;
   const char* songs_letter_drums;
-  const char* songs_charter;
   const char* songs_reason_sng;
   const char* songs_reason_chart;
   const char* songs_reason_part;
@@ -449,7 +486,6 @@ struct GuitarHeroTexts {
   const char* gx_cc_search;
   const char* gx_cc_no_match;
   // GXNova's Custom > Songs page (page_custom_songs_board.cpp).
-  const char* gx_cs_folders;
   const char* gx_cs_sort;
 };
 

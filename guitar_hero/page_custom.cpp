@@ -721,7 +721,7 @@ void GuitarHero::CustomMenuWindow() {
   const float row_height = Px(44.0f);
   const float padding = Px(6.0f);
   const int shown = std::min(count, 9);
-  const ImVec2 size(Px(300.0f), padding * 2.0f + row_height * float(shown));
+  const ImVec2 size(Px(custom_menu_.width), padding * 2.0f + row_height * float(shown));
   ImVec2 pos(custom_menu_.anchor.Max.x - size.x, custom_menu_.anchor.Max.y + Px(6.0f));
   ImGuiViewport* viewport = ImGui::GetMainViewport();
   const float bottom = viewport->Pos.y + viewport->Size.y - Snap(Px(52.0f));

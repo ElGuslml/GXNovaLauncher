@@ -4,6 +4,23 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: Custom > Songs by playlists, redrawn (GHWoRRecomp 2026-12-15, its local_docs/159).
+  - Playlists as Clone Hero's (`guitar_hero/playlists.*`): the first folder inside the chosen one, the folders inside it
+    its sections, song.ini's `playlist` / `sub_playlist` over them; the same name in two chosen folders is one playlist;
+    songs in `playlist_track`'s order. The library's `list=` no longer starts with the chosen folder, and `track=` is
+    new: a library of before is read again once, when the launcher opens. Names given to folders go to their playlists.
+  - The page: the folders in a button's menu (open, stop reading, add, take all out), the parts as filters over the table
+    that work inside a playlist, vocals among them, album, charter and drummer columns where the window is wide,
+    duplicates apart from the songs that can't be used, each part's difficulty, the song's folder to open, and the songs
+    added to the folders since the last scan announced when the page opens.
+  - Adding a folder reads that folder only (it read every chosen one, twice).
+  - The sheet that animates the drummers says what they are, what each way does and how long it takes, in two steps; a
+    single song's from the panel; songs of the earlier detector offered in plain words. This PC's speed is measured once
+    and kept (`drum_rates.txt`), and counts the whole work (the time said was under half of the real one).
+  - The older page (`--launcher_old_pages`) is gone.
+- Work on a thread with only a progress bar moving draws 30 frames a second, not the display's (`Module::Progressing`).
+- Guitar Hero: no crash on leaving Custom > Songs' "Can't be used" for a list.
+
 - Guitar Hero: the drummer's pieces told apart in a song's separated drums (`guitar_hero/drum_classify.*`, GHWoRRecomp's
   local_docs/161). The AI's hits were a kick, a snare, or a cymbal only where neither sounded, so a hi-hat under a kick
   or a snare was never heard (23 % of the cymbals) and a tom never. Now each onset of five bands (low, body, snare's snap,

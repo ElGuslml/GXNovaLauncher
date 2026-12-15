@@ -2362,39 +2362,57 @@ void AddLeftOut(std::string& text, const CloneHeroLeftOut& o) {
           OneLine(o.detail) + "\n";
 }
 
-// A song's block in library.txt, its list made again (the chosen folders and the lists' names may have changed).
-void AddSong(std::string& text, const Block& b, const std::vector<fs::path>& roots,
-             const std::vector<std::string>& names, const CloneHeroRenames& renames) {
-  text += "[song]\n";
-  for (const auto& [k, v] : b.lines) {
-    if (k != "list") text += k + "=" + v + "\n";
+// song.ini's place of the song in its playlist, as the library has it: made again at each scan, converted or not.
+void SetPlaylistLines(Block& b, const Ini& ini) {
+  std::erase_if(b.lines, [](const auto& line) {
+    return line.first == "playlist_tag" || line.first == "sub_playlist" || line.first == "track";
+  });
+  if (const std::string tag = OneLine(Plain(Get(ini, "playlist"))); !tag.empty()) b.Add("playlist_tag", tag);
+  if (const std::string sub = OneLine(Plain(Get(ini, "sub_playlist"))); !sub.empty()) b.Add("sub_playlist", sub);
+  // 16000: Clone Hero's "no number".
+  if (const int track = Number(Get(ini, "playlist_track"), 0); track > 0 && track != 16000) {
+    b.Add("track", std::to_string(track));
   }
-  const CloneHeroPlace place = PlaceCloneHeroSong(PathOf(FolderOf(b)), b.Get("source") == "rockband", roots);
-  if (place.root >= 0) {
-    const fs::path& root = roots[size_t(place.root)];
-    std::string list = names[size_t(place.root)];
-    fs::path dir = root;
-    for (const std::string& f : place.folders) {
-      dir /= PathOf(f);
-      const auto it = renames.find(CloneHeroListKey(dir, false));
-      list += "|" + (it != renames.end() ? it->second : f);
-    }
-    if (place.folders.empty()) {
-      if (const auto it = renames.find(CloneHeroListKey(root, true)); it != renames.end()) list += "|" + it->second;
-    }
-    text += "list=" + OneLine(list) + "\n";
+}
+
+std::vector<PlaylistSong> PlaylistSongsOf(const std::vector<const Block*>& blocks) {
+  std::vector<PlaylistSong> songs;
+  songs.reserve(blocks.size());
+  for (const Block* b : blocks) {
+    songs.push_back({PathOf(FolderOf(*b)), b->Get("source") == "rockband", b->Get("playlist_tag"), b->Get("sub_playlist")});
   }
-  text += "\n";
+  return songs;
 }
 
 constexpr const char* kLibraryHead =
-    "# Clone Hero songs, written by the launcher (Custom > Songs); the game reads it at its start.\n";
+    "# Clone Hero songs, written by the launcher (Custom > Songs); the game reads it at its start.\n"
+    "# list= is the song's playlist and those inside it, track= its place in it.\n";
 
-// list_names.txt's lines: a list's folder ("|*" after a chosen one's: its songs directly in it) and the name given.
+// library.txt, each song's list made again (the chosen folders and the playlists' names may have changed).
+std::string LibraryText(const std::vector<const Block*>& blocks, const std::vector<fs::path>& roots,
+                        PlaylistNames names) {
+  const std::vector<PlaylistPlace> places = PlacePlaylists(PlaylistSongsOf(blocks), roots);
+  AdoptFolderNames(names, places);
+  std::string text = kLibraryHead;
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    text += "[song]\n";
+    for (const auto& [k, v] : blocks[i]->lines) {
+      if (k != "list") text += k + "=" + v + "\n";
+    }
+    std::string list;
+    for (const std::string& name : ShownPlaylist(places[i], names)) list += (list.empty() ? "" : "|") + name;
+    if (!list.empty()) text += "list=" + OneLine(list) + "\n";
+    text += "\n";
+  }
+  return text;
+}
+
+// list_names.txt's lines: "playlist:" and a playlist's key, or (before 2026-12-15) a list's folder ("|*" after a chosen
+// one's: its songs directly in it), and the name given.
 struct ListName {
-  std::string folder, name;
-  bool loose = false;
+  std::string of, name;
 };
+constexpr std::string_view kPlaylistLine = "playlist:";
 
 std::vector<ListName> ReadListNames(const fs::path& folder) {
   std::vector<ListName> names;
@@ -2404,9 +2422,7 @@ std::vector<ListName> ReadListNames(const fs::path& folder) {
   EachLine(TextOf(ReadBytes(path)), [&](std::string_view line) {
     const size_t tab = line.find('\t');
     if (line.empty() || line[0] == '#' || tab == std::string_view::npos || tab == 0 || tab + 1 >= line.size()) return;
-    ListName n{std::string(line.substr(0, tab)), std::string(line.substr(tab + 1)), false};
-    if (n.folder.ends_with("|*")) n.folder.resize(n.folder.size() - 2), n.loose = true;
-    names.push_back(std::move(n));
+    names.push_back({std::string(line.substr(0, tab)), std::string(line.substr(tab + 1))});
   });
   return names;
 }
@@ -2469,6 +2485,19 @@ bool SetCloneHeroSinger(const fs::path& folder, const std::string& id, bool fema
   }
 }
 
+namespace {
+
+CloneHeroDrummer DrummerOf(const Block& b, uint32_t parts) {
+  if (parts & kChartDrums) return CloneHeroDrummer::kChart;
+  const std::string hits = b.Get("drum_hits");  // DrumRecord::Tag
+  if (hits.empty()) return CloneHeroDrummer::kNone;
+  if (b.Get("drum_source") == "stem") return CloneHeroDrummer::kStem;
+  if (!hits.starts_with("ai:")) return CloneHeroDrummer::kPlain;
+  return Number(hits.substr(3), 0) >= kDrumHitsAiVersion ? CloneHeroDrummer::kAi : CloneHeroDrummer::kAiOlder;
+}
+
+}  // namespace
+
 CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
   CloneHeroLibrary out;
   try {
@@ -2489,6 +2518,14 @@ CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
       s.duration = Number(b.Get("duration"), 0);
       s.level = Number(b.Get("level"), -1);
       s.parts = uint32_t(Number(b.Get("parts"), Number(b.Get("guitar"), 0) > 0 ? int(kChartGuitar) : 0));
+      static constexpr const char* kLevels[] = {"guitar", "bass", "drums", "vocals"};
+      for (size_t p = 0; p < std::size(kLevels); ++p) {
+        if (s.parts & (1u << p)) s.levels[p] = Number(b.Get(kLevels[p]), 0);
+      }
+      s.track = Number(b.Get("track"), 0);
+      s.playlist = b.Get("playlist_tag");
+      s.sub_playlist = b.Get("sub_playlist");
+      s.drummer = DrummerOf(b, s.parts);
       s.folder = PathOf(FolderOf(b));
       s.package = PathOf(b.Get("package"));
       s.search = SearchText(s.title + "\n" + s.artist + "\n" + s.album + "\n" + s.charter);
@@ -2544,25 +2581,29 @@ std::optional<Work> FindSong(const Block& block, const std::atomic<bool>* cancel
   return std::nullopt;
 }
 
-void SummarizeSongs(const std::vector<Work>& works, const std::vector<Block>& before, const fs::path& folder,
-                    const fs::path& scope, bool library_only, SongAnalysis& analysis, CloneHeroResult& result,
-                    const std::atomic<bool>* cancel) {
-  const std::wstring root = PathKey(scope);
-  auto in_scope = [&](const fs::path& path) { return scope.empty() || Under(PathKey(path), root); };
-  for (const Work& w : works) {
-    if (cancel && *cancel) throw Cancelled{};
-    if (w.out && in_scope(w.folder)) {
-      ++analysis.exclusions[w.out->kind];
-      ++result.left_out;
-    }
-  }
+}  // namespace
 
-  std::vector<std::vector<SongFile>> samples;
-  analysis.workers = DrumWorkers();
+struct DrumSamples {
+  std::vector<std::vector<SongFile>> songs;
+};
+
+namespace {
+
+// What `works` (a folder's, read and not written) or, with none, the library's `songs` hold, and the songs to hear.
+void SummarizeSongs(const std::vector<Work>& works, const std::vector<const Block*>& songs, const fs::path& folder,
+                    SongAnalysis& analysis, const std::atomic<bool>* cancel) {
+  CloneHeroResult& result = analysis.scan;
+  for (const Work& w : works) {
+    if (!w.out) continue;
+    ++analysis.exclusions[w.out->kind];
+    ++result.left_out;
+  }
+  const size_t wanted = DrumWorkers();  // a song each
+  auto kept = std::make_shared<DrumSamples>();
+  std::vector<std::vector<SongFile>>& samples = kept->songs;
   auto add = [&](const Block& b, const Work* w) {
     if (cancel && *cancel) throw Cancelled{};
     const fs::path path = PathOf(FolderOf(b));
-    if (!in_scope(path)) return;
     ++result.songs;
     const bool charted = (Number(b.Get("parts"), 0) & kChartDrums) != 0;
     const bool stem = HasDrumStem(b);
@@ -2579,7 +2620,7 @@ void SummarizeSongs(const std::vector<Work>& works, const std::vector<Block>& be
                                    (there && !record) || !b.Get("drum_note").empty(),
                                    record ? record->method : "", record ? record->version : 0,
                                    record && record->stem});
-    if (samples.size() >= analysis.workers || stem || duration < 20) return;
+    if (samples.size() >= wanted || stem || duration < 20) return;
     try {
       std::optional<Work> found;
       if (!w || w->reuse) {
@@ -2600,60 +2641,143 @@ void SummarizeSongs(const std::vector<Work>& works, const std::vector<Block>& be
     }
   };
 
-  if (library_only) {
-    for (const Block& b : before) add(b, nullptr);
-  } else {
-    for (const Work& w : works) {
-      if (w.made) add(*w.made, &w);
-    }
+  for (const Block* b : songs) add(*b, nullptr);
+  for (const Work& w : works) {
+    if (w.made) add(*w.made, &w);
   }
+  analysis.samples = std::move(kept);
+}
 
+// What the kept rates are of: the processor, the graphics card the AI runs on and the detectors.
+std::string DrumRatesKey() {
+  std::string processor;
+  wchar_t name[128] = {};
+  DWORD size = sizeof name;
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
+                   RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS) {
+    processor = Plain(NarrowOf(name));
+  }
+  return OneLine(processor + ", " + std::to_string(HardwareThreads()) + " threads; " + DrumAiAdapter() + "; plain " +
+                 std::to_string(kDrumHitsVersion) + ", ai " + std::to_string(kDrumHitsAiVersion));
+}
+
+// Once heard, a song's audio is read again for its loudness and its chart is made again: about this much of the time
+// hearing it without the AI takes (12 songs, GHWoRRecomp's local_docs/159).
+constexpr double kRemake = 1.2;
+
+// Starting values: measured on a processor of 6 workers and an RTX 4070 Ti (GHWoRRecomp's local_docs/147).
+DrumRates StartingRates(bool gpu) {
+  const double scale = 6.0 / DrumWorkers();
+  DrumRates rates;
+  rates.gpu = gpu;
+  const double remake = 0.0469 / 60 * scale * kRemake;
+  rates.plain = 0.0469 / 60 * scale + remake;
+  rates.ai = (gpu ? 0.0337 / 60 : 0.2606 / 60 * scale) + remake;
+  return rates;
+}
+
+void WriteDrumRates(const fs::path& folder, const DrumRates& rates) {
+  char numbers[128];
+  std::snprintf(numbers, sizeof numbers, "plain=%.9f\nai=%.9f\ngpu=%d\n", rates.plain, rates.ai, int(rates.gpu));
+  const std::string text = "# How fast this PC hears a song's drums (seconds a second of audio), for the time the launcher says.\n[song]\nid=@rates\nof=" +
+                           DrumRatesKey() + "\n" + numbers;
+  fs::create_directories(folder);
+  WriteWhole(folder / L"drum_rates.txt", text.data(), text.size());
+}
+
+}  // namespace
+
+DrumRates ReadDrumRates(const fs::path& folder) {
+  try {
+    for (const Block& b : ReadBlocks(folder / L"drum_rates.txt")) {
+      DrumRates rates;
+      rates.plain = std::strtod(b.Get("plain").c_str(), nullptr);
+      rates.ai = std::strtod(b.Get("ai").c_str(), nullptr);
+      rates.gpu = b.Get("gpu") == "1";
+      rates.measured = true;
+      if (b.Get("of") == DrumRatesKey() && std::isfinite(rates.plain) && std::isfinite(rates.ai) && rates.plain > 0 &&
+          rates.ai > 0) {
+        return rates;
+      }
+    }
+  } catch (const std::exception&) {
+  }
+  return StartingRates(true);
+}
+
+DrumRates MeasureDrumRates(const fs::path& folder, const std::shared_ptr<const DrumSamples>& samples,
+                           const std::atomic<bool>& cancel) {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+  DrumRates rates = ReadDrumRates(folder);
   DrumAi ai;
-  ai.Available(analysis.ai_error);
-  analysis.gpu = ai.UsesGpu();
-  const double parallel_scale = 6.0 / analysis.workers;
-  analysis.plain_rate = 0.0469 / 60 * parallel_scale;
-  analysis.ai_rate = analysis.gpu ? 0.0337 / 60 : 0.2606 / 60 * parallel_scale;
+  const bool available = ai.Available(rates.ai_error);
+  const bool gpu = available && ai.UsesGpu();
+  if (rates.measured && (!available || rates.gpu == gpu)) return rates;
+  const std::string error = rates.ai_error;
+  rates = StartingRates(gpu);
+  rates.ai_error = error;
+  if (!samples || samples->songs.empty()) return rates;
+  const unsigned workers = DrumWorkers();
+  double hearing = 0;  // without the AI, what the rest is reckoned from
   auto measure = [&](DrumAi* model, double& rate) {
     using Clock = std::chrono::steady_clock;
     constexpr int seconds = 24;
     std::atomic<int> measured{0};
     const auto start = Clock::now();
-    Parallel(samples.size(), cancel, [&](size_t i) {
+    Parallel(samples->songs.size(), &cancel, [&](size_t i) {
       std::string reason;
-      if (HearDrums(samples[i], cancel, reason, model, seconds)) measured += seconds;
-      else if (model && !reason.empty()) {
-        // Provider errors are reported below if the model became unavailable.
-        Log("drum AI calibration: %s", reason.c_str());
-      }
-    }, analysis.workers, true);
-    if (measured) {
-      const double sampled = std::chrono::duration<double>(Clock::now() - start).count() / measured;
-      // A short sample includes startup and may underfill the workers.
-      rate = 0.25 * rate + 0.75 * sampled * samples.size() / analysis.workers;
-    }
+      if (HearDrums(samples->songs[i], &cancel, reason, model, seconds)) measured += seconds;
+      else if (model && !reason.empty()) Log("drum AI calibration: %s", reason.c_str());
+    }, workers, true);
+    if (!measured) return false;
+    const double sampled = std::chrono::duration<double>(Clock::now() - start).count() / measured;
+    // A short sample includes startup and may underfill the workers.
+    const double heard = sampled * samples->songs.size() / workers;
+    if (!model) hearing = heard;
+    rate = 0.25 * rate + 0.75 * (heard + hearing * kRemake);
+    return true;
   };
-  measure(nullptr, analysis.plain_rate);
-  if (analysis.ai_error.empty()) {
-    // The first inference initializes provider resources. Keep its one-off cost out of the per-song rate.
-    if (!samples.empty() && !(cancel && *cancel)) {
+  try {
+    bool whole = measure(nullptr, rates.plain);
+    if (available) {
+      // The first inference initializes provider resources. Keep its one-off cost out of the per-song rate.
       std::string reason;
-      HearDrums(samples.front(), cancel, reason, &ai, 1);
+      HearDrums(samples->songs.front(), &cancel, reason, &ai, 1);
+      whole = ai.Available(rates.ai_error) && measure(&ai, rates.ai) && whole;
+      rates.gpu = rates.ai_error.empty() && ai.UsesGpu();
     }
-    if (ai.Available(analysis.ai_error)) {
-      analysis.gpu = ai.UsesGpu();
-      if (!analysis.gpu) analysis.ai_rate = 0.2606 / 60 * parallel_scale;
-      measure(&ai, analysis.ai_rate);
+    if (whole && available) {
+      rates.measured = true;
+      WriteDrumRates(folder, rates);
     }
+  } catch (const Cancelled&) {
+  } catch (const std::exception& e) {
+    Log("drum speed: not measured: %s", e.what());
   }
+  return rates;
 }
 
-}  // namespace
+namespace {
 
-static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::path& folder, CloneHeroDrums drum_choice,
-                                 const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
-                                 bool drum_again, SongAnalysis* analysis = nullptr, const fs::path& scope = {},
-                                 bool library_only = false) {
+// left_out.txt's lines of songs that are not under `only`.
+std::string LeftOutElsewhere(const fs::path& folder, const std::wstring& only) {
+  std::string text;
+  std::error_code ec;
+  if (!fs::exists(folder / L"left_out.txt", ec)) return text;
+  EachLine(TextOf(ReadBytes(folder / L"left_out.txt")), [&](std::string_view line) {
+    const size_t from = line.find('\t');
+    if (from == std::string_view::npos) return;
+    const size_t to = std::min(line.find('\t', from + 1), line.size());
+    if (!Under(PathKey(PathOf(std::string(line.substr(from + 1, to - from - 1)))), only)) text += std::string(line) + "\n";
+  });
+  return text;
+}
+
+// `only`: the one folder read; the library's songs outside it stay. `analysis`: nothing is written, the songs are only
+// looked at (under `only`).
+CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::path& folder, CloneHeroDrums drum_choice,
+                          const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
+                          bool drum_again, const fs::path& only, SongAnalysis* analysis = nullptr) {
   CloneHeroResult result;
   try {
     if (analysis) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -2662,12 +2786,20 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     if (!analysis) fs::create_directories(charts);
     const std::vector<Block> before = ReadBlocks(folder / L"library.txt");
     std::unordered_map<std::wstring, const Block*> by_folder;
-    for (const Block& b : before) by_folder.emplace(PathKey(PathOf(FolderOf(b))), &b);
+    std::vector<const Block*> elsewhere;  // the songs of the folders not read now
+    fs::path one = only;
+    one.make_preferred();
+    const std::wstring only_key = PathKey(one);
+    for (const Block& b : before) {
+      const std::wstring key = PathKey(PathOf(FolderOf(b)));
+      if (!only.empty() && !Under(key, only_key)) elsewhere.push_back(&b);
+      else by_folder.emplace(key, &b);
+    }
 
     std::vector<Work> works;
     std::set<std::wstring> seen;
     std::vector<std::wstring> missing;
-    for (fs::path root : roots) {
+    for (fs::path root : only.empty() ? roots : std::vector<fs::path>{one}) {
       root.make_preferred();
       std::error_code ec;
       if (!fs::is_directory(root, ec)) {
@@ -2694,12 +2826,15 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     // put back: ids.txt, and the library before); else the chart's hash. The same chart twice is one song.
     Ids ids = ReadIds(folder);
     for (const Block& b : before) RememberId(ids, b.Get("chart"), b.Get("id"));
-    std::unordered_map<std::string, const Work*> by_hash;
+    std::unordered_map<std::string, fs::path> by_hash;
+    for (const Block* b : elsewhere) {
+      if (const std::string hash = b->Get("chart"); !hash.empty()) by_hash.emplace(hash, PathOf(FolderOf(*b)));
+    }
     for (Work& w : works) {
       if (w.out) continue;
-      if (auto [it, fresh] = by_hash.emplace(w.hash, &w); !fresh) {
+      if (auto [it, fresh] = by_hash.emplace(w.hash, w.folder); !fresh) {
         w.reuse = false;
-        w.LeaveOut("duplicate", Utf8Of(it->second->folder));
+        w.LeaveOut("duplicate", Utf8Of(it->second));
       }
     }
     std::unordered_set<std::string> taken;
@@ -2711,6 +2846,10 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     {
       std::lock_guard lock(g_disc_mutex);  // the disc's own songs (ReserveCloneHeroIds)
       keys.insert(g_disc_keys.begin(), g_disc_keys.end());
+    }
+    for (const Block* b : elsewhere) {
+      taken.insert(b->Get("id"));
+      keys.insert(gh::Key(b->Get("id")));
     }
     // The songs in their folders of before first: another's chart cannot take their id, and theirs is kept.
     for (Work& w : works) {
@@ -2732,32 +2871,30 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     std::atomic<int> done{0};
     Parallel(works.size(), cancel, [&](size_t i) {
       if (!works[i].out) Make(works[i], charts, drums, analysis != nullptr);
+      if (works[i].made) SetPlaylistLines(*works[i].made, works[i].ini);
       const int n = ++done;
       if (progress) progress(n, total);
     }, ScanThreads(), analysis != nullptr);
 
     if (analysis) {
-      SummarizeSongs(works, before, folder, scope, library_only, *analysis, result, cancel);
+      SummarizeSongs(works, {}, folder, *analysis, cancel);
+      result.songs = analysis->scan.songs;
+      result.left_out = analysis->scan.left_out;
       result.ok = true;
       return result;
     }
 
-    std::string text = kLibraryHead;
-    std::string left;
+    std::vector<const Block*> library = elsewhere;
     std::set<std::string> files;
-    const CloneHeroRenames renames = ReadCloneHeroRenames(folder);
-    const std::vector<std::string> list_names = CloneHeroListNames(roots, renames);
-    auto add = [&](const Block& b) {
-      AddSong(text, b, roots, list_names, renames);
-      files.insert(LowerAscii(PakFileOf(b)));
-      ++result.songs;
-    };
+    for (const Block* b : library) files.insert(LowerAscii(PakFileOf(*b)));
+    std::string left = only.empty() ? std::string() : LeftOutElsewhere(folder, only_key);
     for (const Work& w : works) {
       if (w.out) {
         AddLeftOut(left, *w.out);
         ++result.left_out;
       } else if (w.made) {
-        add(*w.made);
+        library.push_back(&*w.made);
+        files.insert(LowerAscii(PakFileOf(*w.made)));
         RememberId(ids, w.made->Get("chart"), w.made->Get("id"));
         if (!w.reuse) ++result.converted;
       }
@@ -2766,9 +2903,10 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
     for (const Block& b : before) {
       const std::wstring key = PathKey(PathOf(FolderOf(b)));
       if (!std::any_of(missing.begin(), missing.end(), [&](const std::wstring& root) { return Under(key, root); })) continue;
-      if (files.count(LowerAscii(PakFileOf(b)))) continue;
-      add(b);
+      if (files.insert(LowerAscii(PakFileOf(b))).second) library.push_back(&b);
     }
+    result.songs = int(library.size());
+    const std::string text = LibraryText(library, roots, ReadPlaylistNames(folder));
     WriteIds(folder, ids);  // before the library: whatever happens then, the ids are kept
     WriteWhole(folder / L"library.txt", text.data(), text.size());
     WriteWhole(folder / L"left_out.txt", left.data(), left.size());
@@ -2789,19 +2927,85 @@ static CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::p
   return result;
 }
 
+}  // namespace
+
 CloneHeroResult ScanCloneHero(const std::vector<fs::path>& roots, const fs::path& folder, CloneHeroDrums choice,
                               const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
-                              bool drum_again) {
-  return ScanSongs(roots, folder, choice, progress, cancel, drum_again);
+                              bool drum_again, const fs::path& only) {
+  return ScanSongs(roots, folder, choice, progress, cancel, drum_again, only);
 }
 
-SongAnalysis AnalyzeCloneHero(const std::vector<fs::path>& roots, const fs::path& folder, const fs::path& scope,
-                             bool library_only, const std::function<void(int, int)>& progress,
-                             const std::atomic<bool>& cancel) {
+SongAnalysis AnalyzeCloneHeroFolder(const std::vector<fs::path>& roots, const fs::path& folder, const fs::path& scope,
+                                    const std::function<void(int, int)>& progress, const std::atomic<bool>& cancel) {
   SongAnalysis analysis;
-  analysis.scan = ScanSongs(roots, folder, CloneHeroDrums::kNone, progress, &cancel, false, &analysis, scope,
-                            library_only);
+  analysis.scan = ScanSongs(roots, folder, CloneHeroDrums::kNone, progress, &cancel, false, scope, &analysis);
   return analysis;
+}
+
+SongAnalysis AnalyzeCloneHeroLibrary(const fs::path& folder, const std::set<std::string>& ids,
+                                     const std::atomic<bool>& cancel) {
+  SongAnalysis analysis;
+  try {
+    const std::vector<Block> library = ReadBlocks(folder / L"library.txt");
+    std::vector<const Block*> songs;
+    for (const Block& b : library) {
+      if (ids.empty() || ids.count(b.Get("id"))) songs.push_back(&b);
+    }
+    SummarizeSongs({}, songs, folder, analysis, &cancel);
+    analysis.scan.ok = true;
+  } catch (const Cancelled&) {
+    analysis.scan.error = "cancelled";
+  } catch (const std::exception& e) {
+    analysis.scan.error = e.what();
+  }
+  return analysis;
+}
+
+CloneHeroChanges CountCloneHeroChanges(const std::vector<fs::path>& roots, const fs::path& folder,
+                                       const std::atomic<bool>& cancel) {
+  CloneHeroChanges changes;
+  // The whole thread in the background, its reading of the disk too: a large library on a hard disk takes a while.
+  struct Background {
+    Background() { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
+    ~Background() { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END); }
+  } background;
+  try {
+    std::vector<Work> works;
+    std::set<std::wstring> seen;
+    std::vector<std::wstring> read;
+    for (fs::path root : roots) {
+      root.make_preferred();
+      std::error_code ec;
+      if (!fs::is_directory(root, ec)) continue;
+      Find(root, works, seen, &cancel);
+      read.push_back(PathKey(root));
+    }
+    std::set<std::wstring> found;
+    for (const Work& w : works) found.insert(PathKey(w.folder));
+    const CloneHeroLibrary library = ReadCloneHeroLibrary(folder);
+    std::set<std::wstring> known;
+    for (const CloneHeroLeftOut& o : library.left_out) known.insert(PathKey(o.folder));
+    for (const CloneHeroSong& s : library.songs) {
+      const std::wstring key = PathKey(s.folder);
+      known.insert(key);
+      const bool here = std::any_of(read.begin(), read.end(), [&](const std::wstring& root) { return Under(key, root); });
+      if (here && !found.count(key)) ++changes.gone;
+    }
+    for (const std::wstring& key : found) changes.added += !known.count(key);
+  } catch (const std::exception&) {
+    return {};
+  } catch (const Cancelled&) {
+    return {};
+  }
+  return changes;
+}
+
+bool CloneHeroHasPlaylists(const fs::path& folder) {
+  std::ifstream in(folder / L"library.txt", std::ios::binary);
+  std::string head(std::string_view(kLibraryHead).size(), '\0');
+  if (!in) return true;  // no library yet: nothing to make again
+  in.read(head.data(), std::streamsize(head.size()));
+  return head == kLibraryHead;
 }
 
 bool DrumCandidate::Matches(CloneHeroDrums choice) const {
@@ -2935,6 +3139,7 @@ void GenerateDrumQueue(const fs::path& folder, DrumQueue& queue, const std::atom
           if (!work->out && work->stamp == job.stamp) {
             Make(*work, charts, scan);
             updated = std::move(work->made);
+            if (updated) SetPlaylistLines(*updated, work->ini);
           }
           if (work->out) reason = work->out->detail;
         }
@@ -2989,6 +3194,21 @@ void GenerateDrumQueue(const fs::path& folder, DrumQueue& queue, const std::atom
   }
   // What was done since the last write (cancelled or paused), written now.
   const std::lock_guard lock(publish);
+  // A run of some length says this PC's speed better than the sheet's short samples: kept for the next one's time.
+  const bool one_way = std::all_of(jobs.begin(), jobs.end(), [&](const DrumCandidate& job) {
+    return !job.stem && (job.choice == CloneHeroDrums::kNone ? queue.choice : job.choice) == queue.choice;
+  });
+  if (one_way && queue.done - initial_done >= 25 && processed_seconds > 0) {
+    DrumRates rates = ReadDrumRates(folder);
+    if (rates.measured) {
+      const double rate = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / processed_seconds;
+      (queue.choice == CloneHeroDrums::kAi ? rates.ai : rates.plain) = rate;
+      try {
+        WriteDrumRates(folder, rates);
+      } catch (const std::exception&) {
+      }
+    }
+  }
   if (library_dirty) write_library();
   if (queue_dirty) SaveDrumQueue(folder, queue);
 }
@@ -3012,42 +3232,56 @@ CloneHeroPlace PlaceCloneHeroSong(const fs::path& folder, bool rock_band, const 
   return place;
 }
 
-std::wstring CloneHeroListKey(const fs::path& dir, bool loose) {
+std::wstring CloneHeroFolderKey(const fs::path& dir) {
   std::wstring key = PathKey(dir);
   while (key.size() > 3 && key.back() == L'\\') key.pop_back();
-  return loose ? key + L"|*" : key;
+  return key;
 }
 
-CloneHeroRenames ReadCloneHeroRenames(const fs::path& folder) {
-  CloneHeroRenames renames;
+PlaylistNames ReadPlaylistNames(const fs::path& folder) {
+  PlaylistNames names;
   try {
-    for (const ListName& n : ReadListNames(folder)) renames[CloneHeroListKey(PathOf(n.folder), n.loose)] = n.name;
+    for (const ListName& n : ReadListNames(folder)) {
+      if (n.of.starts_with(kPlaylistLine)) names.given[n.of.substr(kPlaylistLine.size())] = n.name;
+      else if (n.of.ends_with("|*")) names.given.emplace(kNoPlaylist, n.name);
+      else names.by_folder[CloneHeroFolderKey(PathOf(n.of))] = n.name;
+    }
   } catch (const std::exception&) {
   }
-  return renames;
+  return names;
 }
 
-bool RenameCloneHeroList(const fs::path& folder, const fs::path& dir, bool loose, const std::string& name,
-                         const std::vector<fs::path>& roots) {
+bool RenamePlaylist(const fs::path& folder, const std::string& key, const std::string& name,
+                    const std::vector<fs::path>& roots) {
   try {
     std::vector<ListName> all = ReadListNames(folder);  // a file there that cannot be read is not written over
-    const std::wstring key = CloneHeroListKey(dir, loose);
-    std::erase_if(all, [&](const ListName& n) { return CloneHeroListKey(PathOf(n.folder), n.loose) == key; });
+    const std::vector<Block> blocks = ReadBlocks(folder / L"library.txt");
+    std::vector<const Block*> library;
+    for (const Block& b : blocks) library.push_back(&b);
     std::string given = OneLine(name);
     std::erase(given, '|');
-    if (!given.empty()) all.push_back({Utf8Of(dir), given, loose});
-    std::string text = "# The names given to the song lists (Custom > Songs), by the list's folder. Kept for good.\n";
-    for (const ListName& n : all) text += n.folder + (n.loose ? "|*" : "") + "\t" + n.name + "\n";
+    const std::string line = std::string(kPlaylistLine) + key;
+    std::erase_if(all, [&](const ListName& n) { return n.of == line || (key == kNoPlaylist && n.of.ends_with("|*")); });
+    // A name its folder was given before the playlists: this one's takes its place.
+    std::set<std::wstring> folders;
+    for (const PlaylistPlace& place : PlacePlaylists(PlaylistSongsOf(library), roots)) {
+      for (size_t n = 1; n <= place.names.size(); ++n) {
+        if (!place.folders[n - 1].empty() && PlaylistKey(std::span(place.names).first(n)) == key) {
+          folders.insert(CloneHeroFolderKey(place.folders[n - 1]));
+        }
+      }
+    }
+    std::erase_if(all, [&](const ListName& n) {
+      return !n.of.starts_with(kPlaylistLine) && folders.count(CloneHeroFolderKey(PathOf(n.of))) > 0;
+    });
+    if (!given.empty()) all.push_back({line, given});
+    std::string text = "# The names given to the playlists (Custom > Songs), by the playlist's own. Kept for good.\n";
+    for (const ListName& n : all) text += n.of + "\t" + n.name + "\n";
     fs::create_directories(folder);
     WriteWhole(folder / L"list_names.txt", text.data(), text.size());
-
-    std::error_code ec;
-    if (!fs::exists(folder / L"library.txt", ec)) return true;
-    const CloneHeroRenames renames = ReadCloneHeroRenames(folder);
-    const std::vector<std::string> names = CloneHeroListNames(roots, renames);
-    std::string library = kLibraryHead;
-    for (const Block& b : ReadBlocks(folder / L"library.txt")) AddSong(library, b, roots, names, renames);
-    WriteWhole(folder / L"library.txt", library.data(), library.size());
+    if (library.empty()) return true;
+    const std::string written = LibraryText(library, roots, ReadPlaylistNames(folder));
+    WriteWhole(folder / L"library.txt", written.data(), written.size());
     return true;
   } catch (const std::exception&) {
     return false;
@@ -3072,18 +3306,14 @@ CloneHeroOverlap FindCloneHeroOverlap(const fs::path& folder, const std::vector<
   return found;
 }
 
-std::vector<std::string> CloneHeroListNames(const std::vector<fs::path>& roots, const CloneHeroRenames& renames) {
+std::vector<std::string> CloneHeroRootNames(const std::vector<fs::path>& roots) {
   std::vector<std::string> names;
-  std::set<std::wstring> taken;
   for (const fs::path& root : roots) {
     const std::vector<fs::path> parts = PartsOf(root);
     std::string name = parts.empty() ? Utf8Of(root) : Utf8Of(parts.back());
-    // A whole drive ("D:\"): its letter.
+    // A whole drive ("D:\\"): its letter.
     if (!parts.empty() && root.has_root_name() && parts.back() == root.root_directory()) name = Utf8Of(root.root_name());
-    if (const auto it = renames.find(CloneHeroListKey(root, false)); it != renames.end()) name = it->second;
-    std::string unique = name;
-    for (int n = 2; !taken.insert(PathKey(PathOf(unique))).second; ++n) unique = name + " (" + std::to_string(n) + ")";
-    names.push_back(std::move(unique));
+    names.push_back(std::move(name));
   }
   return names;
 }
