@@ -124,7 +124,9 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   const bool scanning = songs_job_ != nullptr || songs_rescan_;
   const bool chosen = !folders.empty();
   const bool any = !songs.empty() || !left_out.empty();
-  const bool left_list = songs_filter_ == 4;
+  // Read again after the side list's views (below): a view chosen in this frame changes the filter, and songs_shown_ then
+  // holds the other list's indices.
+  bool left_list = songs_filter_ == 4;
   const float top = window.Min.y + Px(kTop);
   const float bottom = window.Max.y - Px(kBottom);
   const float left = window.Min.x + Px(kListLeft);
@@ -587,6 +589,9 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     EndScroll();
   }
   if (songs_dirty_) FilterCloneHero();
+  // songs_shown_ indexes left_out with the filter 4, the songs otherwise: the table and the panel follow the filter as
+  // FilterCloneHero saw it (leaving Can't be used for All read left_out at a song's index: the launcher's 0xE06D7363).
+  left_list = songs_filter_ == 4;
 
   // --- The table ---
   const int rows = int(songs_shown_.size());
