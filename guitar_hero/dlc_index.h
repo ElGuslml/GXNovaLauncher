@@ -26,8 +26,10 @@
 // - a list or props that comes out as the disc's is not written (the disc's global stays);
 // - any other item and a file of another kind (the official packs' .stat): the index with the highest number;
 // - the texts: the lines the written items name, the highest index's.
-// The game keeps both paks in heap_downloads (1 MiB): an index past kDlcIndexMaxBytes is not written, the game then
-// loading the highest package's as before.
+// The game keeps both paks in heap_downloads (1 MiB on the console; GH Warriors of Rock makes it 4 MiB, its setting
+// ghwor.downloads_heap_extra_mb = 3, src/game_memory.cpp): an index past kDlcIndexMaxBytes is not written, the game
+// then loading the highest package's as before. (A player's 500 packages made a 1008 KB index: past the console's
+// room, nothing written, and the songs of every package but the highest one missing.)
 // The number (GH Warriors of Rock's sub_823B0618, at each content file's name): the digits after "cdl" up to a '.'
 // (cdl<N>_text.pak does not count), kept when greater than the one kept, compared unsigned (the first of two equal ones
 // stays); get_latest_content_index_file then names the text pak "%s%i" of it, signed. So 2147483647: a package numbered
@@ -43,7 +45,8 @@ namespace launcher {
 
 inline constexpr char kDlcIndexFolder[] = "gxnova-dlc-index";
 inline constexpr unsigned kDlcIndexNumber = 2147483647u;
-inline constexpr size_t kDlcIndexMaxBytes = size_t(960) << 10;
+// The heap's 4 MiB less 64 KB for the allocator's headers and the manifests loaded beside the index.
+inline constexpr size_t kDlcIndexMaxBytes = size_t(4032) << 10;
 
 struct DlcIndexResult {
   enum class State {

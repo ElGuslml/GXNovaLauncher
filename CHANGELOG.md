@@ -4,6 +4,10 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the content index may be 4 MiB less 64 KB (`kDlcIndexMaxBytes`), not 960 KB: GH Warriors of Rock makes
+  `heap_downloads` 4 MiB (`ghwor_downloads_heap_extra_mb` 3). A collection of 500 packages with an index made 1008 KB, was not
+  written, and the game loaded only the highest package's songs (GHWoRRecomp 2026-12-15, its docs/dlc.md). A game
+  that keeps the console's 1 MiB heap must set the cap back to 960 KB.
 - Guitar Hero: Custom > Songs by playlists, redrawn (GHWoRRecomp 2026-12-15, its local_docs/159).
   - Playlists as Clone Hero's (`guitar_hero/playlists.*`): the first folder inside the chosen one, the folders inside it
     its sections, song.ini's `playlist` / `sub_playlist` over them; the same name in two chosen folders is one playlist;
