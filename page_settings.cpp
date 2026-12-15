@@ -31,6 +31,17 @@ namespace {
 
 std::string SizeText(Size size) { return std::to_string(size.first) + " × " + std::to_string(size.second); }
 
+// The game's own name for a value a preset sets (GameTexts::preset_values, kPresetValues' order). Optional: a game
+// whose GameTexts has no such field names none.
+template <typename Texts>
+const char* PresetValueName(const Texts& texts, size_t index) {
+  if constexpr (requires(const Texts& t) { t.preset_values[0]; }) {
+    return index < std::size(texts.preset_values) ? texts.preset_values[index] : nullptr;
+  } else {
+    return nullptr;
+  }
+}
+
 // The mockup's ".row" (launcher 3.28, "propuesta A v2"): 48 dp, the focused one 86 dp with 4 dp around it; its text
 // 20 dp in, an indented row's 46 dp in (its focus 38 dp in, a line at 27 dp beside it).
 constexpr float kRowHeight = 48.0f;
@@ -465,8 +476,16 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
         if (chosen != game::kPresetCustom) {
           row.locked = true;
           row.locked_value = "-";
-          for (const game::PresetValue& v : game::kPresetValues) {
+          for (size_t k = 0; k < std::size(game::kPresetValues); ++k) {
+            const game::PresetValue& v = game::kPresetValues[k];
             if (std::string_view(v.preset_cvar) != preset.cvar || chosen != v.preset || std::string_view(v.cvar) != choice.cvar) continue;
+            // The game's name for it; else the row's own; else, a value the row does not list (a preset may set one
+            // the player cannot choose), the value and the row's suffix.
+            if (const char* name = PresetValueName(own, k)) {
+              row.locked_value = name;
+              continue;
+            }
+            row.locked_value = std::string(v.value) + choice.suffix;
             for (size_t j = 0; j < choice.values.size(); ++j) {
               if (std::string_view(choice.values[j]) == v.value) row.locked_value = row.values[j];
             }

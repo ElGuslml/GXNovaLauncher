@@ -4,6 +4,11 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- A row a preset governs shows every value the preset sets: one the row does not list (a preset may set a value the
+  player cannot choose, e.g. GH Warriors of Rock's 216 ms window) as the value and the row's suffix instead of "-", and
+  a game may name them in its own texts (`GameTexts::preset_values`, in `kPresetValues`' order; optional, read only
+  where the game's `GameTexts` has it, so other games need no change).
+
 - The game's own rows read again when the game ends (`ReloadGameRows`, called by `App::GameExited`; The Beatles: Rock
   Band's 3.46.0 on its own branch): its switches and rows with several values, and the module's options (Guitar Hero:
   the highway's picture and its darkening), as the game left them in the options file. GH Warriors of Rock's in-game
