@@ -73,6 +73,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/highway_import.cpp"
       "${module}/gh_qb_files.cpp"
       "${module}/drum_ai.cpp"
+      "${module}/drum_classify.cpp"
       "${module}/drum_hits.cpp"
       "${module}/lip_sync.cpp"
       "${module}/song_import.cpp"

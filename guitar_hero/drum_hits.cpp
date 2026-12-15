@@ -11,6 +11,7 @@
 
 #include "audio_file.h"
 #include "drum_ai.h"
+#include "drum_classify.h"
 
 // The same numbers on every machine: no fused multiply-add.
 #pragma clang fp contract(off)
@@ -258,6 +259,7 @@ std::optional<std::vector<std::pair<double, DrumPiece>>> HearDrums(const std::ve
   static_assert(kBins == DrumAi::kBins);
   Kept codes(width);
   std::vector<float> low, body, snap;
+  DrumBands drum_bands;  // for the classifier of the AI's drums
 
   Spectra spectra(mix);
   size_t spectra_read = 0;
@@ -276,6 +278,15 @@ std::optional<std::vector<std::pair<double, DrumPiece>>> HearDrums(const std::ve
     low.push_back(energy(35, 110));
     body.push_back(energy(160, 420));
     snap.push_back(energy(1200, 5000));
+    if (ai) {
+      for (int b = 0; b < kDrumBandCount; ++b) {
+        int from = 0, to = 0;
+        DrumBandBins(b, int(mix.rate()), end, from, to);
+        float sum = 0;
+        for (int k = from; k < to; ++k) sum += magnitudes[size_t(k)] * magnitudes[size_t(k)];
+        drum_bands.band[b].push_back(std::sqrt(sum));
+      }
+    }
   };
   if (ai) {
     // Channels are laid out separately, with zero padding in the final block just like the prototype.
@@ -395,6 +406,30 @@ std::optional<std::vector<std::pair<double, DrumPiece>>> HearDrums(const std::ve
     };
     const float a = value_at(index), b = value_at(std::min<uint64_t>(index + 1, total - 1));
     level = float(double(a) + (double(b) - double(a)) * (at - double(index)));
+  }
+  if (ai) {
+    // The drums Spleeter separated: each piece told by a model trained on songs with real drum charts (drum_classify.cpp).
+    const auto voices = ClassifyDrums(drum_bands, [&](ptrdiff_t j) { return codes.At(j); }, first, width,
+                                      int(mix.rate()), level);
+    std::vector<std::pair<double, DrumPiece>> heard;
+    heard.reserve(voices.size());
+    for (const auto& [spectrum, voice] : voices) {
+      // To a hundredth, as the record keeps it: heard now or read back, the same number.
+      const double ms = std::round(double(spectrum) * kHop / mix.rate() * 100000.0) / 100.0;
+      DrumPiece piece = DrumPiece::kKick;
+      switch (voice) {
+        case DrumVoice::kKick: piece = DrumPiece::kKick; break;
+        case DrumVoice::kSnare: piece = DrumPiece::kSnare; break;
+        case DrumVoice::kHat: piece = DrumPiece::kHat; break;
+        case DrumVoice::kRide: piece = DrumPiece::kRide; break;
+        case DrumVoice::kCrash: piece = DrumPiece::kCrash; break;
+        case DrumVoice::kTomHigh: piece = DrumPiece::kTom1; break;
+        case DrumVoice::kTomMid: piece = DrumPiece::kTom2; break;
+        case DrumVoice::kTomLow: piece = DrumPiece::kFloorTom; break;
+      }
+      heard.emplace_back(ms, piece);
+    }
+    return heard;
   }
   // How much the spectrum rose from the one before, on a logarithmic scale.
   std::vector<double> flux(size_t(frames), 0.0);

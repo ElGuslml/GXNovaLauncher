@@ -4,6 +4,17 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the drummer's pieces told apart in a song's separated drums (`guitar_hero/drum_classify.*`, GHWoRRecomp's
+  local_docs/161). The AI's hits were a kick, a snare, or a cymbal only where neither sounded, so a hi-hat under a kick
+  or a snare was never heard (23 % of the cymbals) and a tom never. Now each onset of five bands (low, body, snare's snap,
+  the high band and the top) is described by 36 numbers (how its bands rose, fell and rang) and a small model per piece,
+  trained on 48 songs with real drum charts (24 rock, 24 metal), says which pieces it is: kick, snare, hi-hat, ride,
+  crash and a tom, high / middle / floor by its pitch. Against the charts (each song left out of its own training):
+  kick 92-95 % found (90 % right; was 73 %), snare 81-84 % (87 %), hi-hat 46-68 % (48-51 %; was 23 %), crash 41-42 %
+  (29-39 %), toms 36-50 %; the ride is not told from the hi-hat (5-10 % found). Records made by the AI are version 2:
+  "Also redo older records" makes them again, the others stay as they are. `drum_model.inc` is made by the training
+  scripts of GHWoRRecomp's local_docs/evidence/161_drum_stem_analogs/detector_eval.
+
 - The detail panel explains the chosen value only (GHWoRRecomp 2026-12-15, Gustavo: every value's explanation at once took
   the room of the values): a row's help may be split by value with '|' ("what the row is|first value|second|...",
   `OptionRow::Help`, `help_parts`, `help_part`), in the shared rows (renderer, upscaling, its quality, DLSS's model, what a

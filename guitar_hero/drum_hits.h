@@ -18,7 +18,7 @@ class DrumAi;
 
 // The version of HearDrums's method: a song's record of its hits says which made it (clonehero_import.cpp).
 constexpr int kDrumHitsVersion = 1;
-constexpr int kDrumHitsAiVersion = 1;
+constexpr int kDrumHitsAiVersion = 2;  // 2: every piece told apart by a classifier (drum_classify.cpp)
 
 // The hits heard in `audio`'s files played together from their start, in milliseconds from it, in order: a kick, a
 // snare, both, or (kHat) a cymbal. Nothing when `cancel` was set, or when a file cannot be read (`error` says why).
