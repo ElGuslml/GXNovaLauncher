@@ -35,6 +35,7 @@
 #include "loudness.h"
 #include "backing_voices.h"
 #include "rb_face.h"
+#include "rb_performance.h"
 #include "rockband_import.h"
 #include "sng_file.h"
 #include "song_import.h"
@@ -49,7 +50,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 12;  // 12: the others who sing
+constexpr int kConverterVersion = 13;  // 13: Rock Band's own show
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 2;  // 2: Rock Band's own face animation
 
@@ -328,6 +329,12 @@ struct Source {
   std::array<std::vector<Sung>, 2> harmonies;
   std::array<std::vector<std::pair<int64_t, int64_t>>, 3> along;
   bool told = false;
+  // Rock Band's performance (rb_performance.h), by the tracks' names: from, to and the note; the texts.
+  struct Acts {
+    std::vector<std::tuple<int64_t, int64_t, int>> notes;
+    std::vector<std::pair<int64_t, std::string>> texts;
+  };
+  std::map<std::string, Acts> performance;
   Ini song;  // a .chart's [Song]
 };
 
@@ -1054,7 +1061,8 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
   // A track's part: the first of its names that is one (some files have a stray name before it).
   static constexpr const char* kNames[] = {"PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS",
                                            "PART VOCALS", "HARM1",   "HARM2",     "HARM3",       "PART HARM2",
-                                           "PART HARM3",  "VENUE",   "EVENTS"};
+                                           "PART HARM3",  "VENUE",   "EVENTS",    "JOHN",        "PAUL",
+                                           "GEORGE",      "RINGO"};
   std::map<std::string, const MidiTrack*> named;
   for (const MidiTrack& t : tracks) {
     for (const MidiEvent& e : t) {
@@ -1191,6 +1199,31 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
         if (const auto end = ends.find(e.tick); end != ends.end()) AddLyric(out.harmonies[v], e.tick, end->second, MidiText(e));
       }
     }
+  }
+  for (const char* name :
+       {"VENUE", "PART GUITAR", "PART BASS", "PART DRUMS", "PART VOCALS", "JOHN", "PAUL", "GEORGE", "RINGO"}) {
+    const auto it = named.find(name);
+    if (it == named.end()) continue;
+    Source::Acts& acts = out.performance[name];
+    std::array<int64_t, 128> begun;
+    begun.fill(-1);
+    const int most = std::string_view(name) == "VENUE" ? 127 : 59;  // the chart's own notes over it
+    for (const MidiEvent& e : *it->second) {
+      if ((e.kind == 0x90 || e.kind == 0x80) && e.note >= 24 && e.note <= most) {
+        int64_t& from = begun[e.note];
+        if (e.kind == 0x90) {
+          if (from < 0) from = e.tick;
+        } else if (from >= 0) {
+          acts.notes.emplace_back(std::exchange(from, -1), e.tick, e.note);
+        }
+      } else if (e.kind == 0x01 || e.kind == 0x05) {
+        const std::string whole = MidiText(e);
+        std::string_view t = Trim(whole);
+        if (t.size() >= 2 && t.front() == '[' && t.back() == ']') t = t.substr(1, t.size() - 2);
+        acts.texts.emplace_back(e.tick, std::string(t));
+      }
+    }
+    std::sort(acts.notes.begin(), acts.notes.end());
   }
   // Rock Band's marks of who sings along: 87 the guitarist, 85 the bassist, 86 the drummer.
   if (const auto it = named.find("VENUE"); it != named.end()) {
@@ -1456,6 +1489,13 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
   for (size_t who = 0; who < 4; ++who) {
     for (const FaceClip& f : out.song.faces[who]) show.faces[who].emplace_back(f.start_ms, double(f.start_ms) + f.length_ms);
   }
+  std::map<std::string, PerformanceTrack> tracks;
+  for (const auto& [name, acts] : source.performance) {
+    PerformanceTrack& t = tracks[name];
+    for (const auto& [a, b, n] : acts.notes) t.notes.push_back({map.Ms(a), map.Ms(b), n});
+    for (const auto& [a, text] : acts.texts) t.texts.emplace_back(map.Ms(a), text);
+  }
+  show.direction = RockBandDirection(tracks);
   out.song.show = MakeStageShow(show);
   return out;
 }

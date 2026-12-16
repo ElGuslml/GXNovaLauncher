@@ -14,6 +14,28 @@ namespace launcher {
 
 enum class DrumPiece { kKick, kKickLeft, kSnare, kHat, kRide, kCrash, kTom1, kTom2, kFloorTom };
 
+// The show a song brings of its own (rb_performance.h), in milliseconds and in order; what it lacks is made as the others'.
+// The members: the guitarist, the bassist, the drummer, the singer.
+struct Direction {
+  struct Cut {
+    enum Size { kAny, kFar, kClose, kNotClose };
+    double t = 0;
+    uint8_t who = 0;  // a bit a member; none: the stage
+    Size size = kAny;
+    bool crowd = false, directed = false;  // directed: a shot made for that moment
+  };
+  std::vector<Cut> cuts;
+  // The lights by their names, "(" before them ("(manual_warm"; "(" alone the section's own); "verse" and "chorus" the
+  // section's; "next" the next picture.
+  std::vector<std::pair<double, std::string>> lights;
+  std::array<std::vector<std::pair<double, double>>, 4> spots;
+  std::vector<double> pyro;
+  enum class State { kIdle, kMellow, kPlay, kIntense, kSolo };
+  std::array<std::vector<std::pair<double, State>>, 4> states;
+  std::array<std::vector<std::pair<double, int>>, 2> hands;  // the guitarist's and the bassist's left hand: its fret
+  std::vector<std::pair<double, uint32_t>> strokes;          // the drummer's, the kit's notes
+};
+
 // What the show is made from. Times in milliseconds, each list in order.
 struct ShowSong {
   std::string id, genre;
@@ -28,6 +50,7 @@ struct ShowSong {
   };
   std::vector<Gem> guitar, bass;
   std::vector<std::pair<double, DrumPiece>> drums;
+  Direction direction;
 };
 
 // A script the song runs at a time; its parameters are names, texts or numbers.

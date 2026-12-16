@@ -65,6 +65,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/rockband_import.cpp"
       "${module}/rb_face.cpp"
       "${module}/backing_voices.cpp"
+      "${module}/rb_performance.cpp"
       "${module}/sng_file.cpp"
       "${module}/character_preview.cpp"
       "${module}/page_import.cpp"

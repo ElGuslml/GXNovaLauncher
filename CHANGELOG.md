@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: Rock Band's songs keep their own show (`guitar_hero/rb_performance.*`, GHWoRRecomp's local_docs/163, phase
+  5), translated to the game's: the cameras' cuts and who is in each, the lights with their flashes, strobes and
+  silhouettes, the spots and the pyro; when each member rests, plays softly, hard or a solo; the left hands' places on the
+  neck; the drummer's strokes, hand by hand. The singer is still not shown silent, and a shot of over eight seconds, a dark
+  or a strobe of over six, are cut short. The Beatles' songs have only the hands and Ringo's strokes; a song without any
+  of it has the show made from its chart, as before. Every song is converted again at the next scan (converter 13).
 - Guitar Hero: the others of the band sing too in the player's own songs (`guitar_hero/backing_voices.*`, GHWoRRecomp's
   local_docs/163, phase 4), only while they do. The Beatles' songs: each one by his own face animation. Rock Band's:
   the guitarist, the bassist and the drummer where the song marks them singing along, with the harmonies' own words
