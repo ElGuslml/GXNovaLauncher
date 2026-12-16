@@ -1,5 +1,5 @@
 // Made by GHWoRRecomp's local_docs/evidence/163_rb_faces/gen_rb.py. Rock Band's shapes of the mouth (its CharLipSync's:
-// a sound by a word of it, sung low or high) on the game's face bones, a bone a line as lip_poses.inc: learned from 26
+// a sound by a word of it, sung low or high) on the game's face bones, a bone a line: learned from 26
 // songs both games have, Rock Band's shapes beside Guitar Hero's singer's captured face (72 minutes; fit3.py). Then the
 // brows and the lids, within the captures' range.
 

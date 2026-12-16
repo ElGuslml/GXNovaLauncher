@@ -54,4 +54,8 @@ struct StageShow {
 
 StageShow MakeStageShow(const ShowSong& song);
 
+// How hard the song is sung from each of its sections (ms) on, 0 to 1: its genre's, more in the choruses, less in the calm
+// parts.
+std::vector<std::pair<double, float>> SingingForce(const ShowSong& song);
+
 }  // namespace launcher

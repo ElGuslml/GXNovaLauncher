@@ -729,6 +729,22 @@ void Show::Band() {
 
 }  // namespace
 
+std::vector<std::pair<double, float>> SingingForce(const ShowSong& song) {
+  const Style style = StyleOf(song.genre);
+  const float base = style == Style::kMetal || style == Style::kPunk ? 0.85f : style == Style::kRock ? 0.7f : 0.4f;
+  std::vector<std::pair<double, float>> out{{0, base}};
+  for (const auto& [t, name] : song.sections) {
+    Part part = Part::kVerse;
+    PartOf(name, part);
+    float f = base;
+    if (part == Part::kChorus || part == Part::kBreakdown) f += 0.15f;
+    if (part == Part::kPre || part == Part::kBridge || part == Part::kIntro) f -= 0.1f;
+    if (part == Part::kInterlude || Has(Lower(name), {"quiet", "soft", "calm", "acoustic", "whisper"})) f -= 0.3f;
+    out.emplace_back(t, std::clamp(f, 0.0f, 1.0f));
+  }
+  return out;
+}
+
 StageShow MakeStageShow(const ShowSong& song) {
   Show show(song);
   if (song.beats.size() >= 8) {

@@ -1,14 +1,15 @@
-// The singer's mouth of a song of the player's own (clonehero_import.h), made from its lyrics: each syllable's letters
-// as the mouth's shapes (English, or read as they are written: Spanish, Portuguese, Italian...), and the shapes' keys
-// as the game's own face animations (.ska, version 0x1F4: the thirty bones under the head). The shapes are those the
-// game's singers' captured faces make over the same sounds (lip_poses.inc: GHWoRRecomp's
-// local_docs/evidence/134_lip_sync).
+// The singer's face of a song of the player's own (clonehero_import.h), made from its lyrics: each word's sounds
+// (English's by the CMU Pronouncing Dictionary, the others' as they are written: Spanish, Portuguese, Italian...), the
+// mouth's shapes over them and their timing as Rock Band's own singers have them (lip_model.inc, learned from 170 songs:
+// GHWoRRecomp's local_docs/163), and the shapes as the game's face animations (rb_face.h; .ska, version 0x1F4: the
+// thirty bones under the head).
 
 #pragma once
 
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace launcher {
@@ -18,6 +19,7 @@ namespace launcher {
 struct Lyric {
   double start = 0, end = 0;
   std::string text;
+  bool exact = true;  // the end is the sung note's; false: its phrase's, some time after
 };
 
 // A face animation: when it starts in the song, its length, the .ska.
@@ -35,13 +37,10 @@ struct FaceFrame {
 FaceClip FaceClipOf(uint32_t start_ms, std::span<const FaceFrame> frames);
 
 // The animations of a song's lyrics, in order: one for each stretch that is sung, so that the game's own idle face
-// shows in between. `lyrics` in order.
-std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics);
+// shows in between. `lyrics` in order. `force`: how hard the song is sung from a time (ms) on, 0 softly, 1 at its loudest.
+std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force = {});
 
 // Whether the lyrics are English's (else they are read as they are written).
 bool EnglishLyrics(const std::vector<Lyric>& lyrics);
-// A lyric's sounds, one letter each: A E I O U (a a small a), M (m b p), F (f v), S (s z ch sh j), L (the tongue's).
-// For the tools that learn and check the shapes.
-std::string MouthSounds(const std::string& text, bool english);
 
 }  // namespace launcher

@@ -4,6 +4,14 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the face made from a song's lyrics moves as Rock Band's own singers' (`guitar_hero/lip_sync.*`, GHWoRRecomp's
+  local_docs/163, phase 2). Each word's sounds come from the CMU Pronouncing Dictionary (129,057 words, 0.7 MB in the
+  launcher: `lip_words.bin`), a word cut in syllables read whole, else from its spelling; Spanish's and the others' as
+  they are written. The mouth's shapes over each sound and their timing were learned from 170 songs with their own face
+  (`lip_model.inc`), as the length of a syllable whose end the chart does not say. Against the originals, where
+  there is singing, the lips' opening correlates 0.80 (0.65 before) and they open as much (they opened a half more). The eyes
+  half close and shut on long notes, the brows change every second or two, all harder in a chorus and in harder
+  genres; the clips no longer overlap. Every song is converted again at the next scan.
 - Guitar Hero: Rock Band's songs keep their own singers' faces (`guitar_hero/rb_face.*`, GHWoRRecomp's local_docs/163). A
   package's `.milo_xbox` holds the face animation made for its song, which was dropped and one made from the lyrics
   instead. Its shapes are now turned into the game's face (`rb_poses.inc`, learned from songs both games have): the mouth, the

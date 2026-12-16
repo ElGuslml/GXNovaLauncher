@@ -8,17 +8,21 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <string_view>
-#include <unordered_map>
 #include <unordered_set>
+
+#include "gh_formats.h"
+#include "rb_face.h"
 
 namespace launcher {
 namespace {
 
+#include "lip_model.inc"
+
 // --- the letters ------------------------------------------------------------------------------------------------------
 
-// A lyric's words in small letters: the accents off (but the n with its tilde, as N), an apostrophe dropped, anything
-// else a space.
+// A lyric's words in small letters, their apostrophes kept: the accents off, a tag (<i>) and anything else a space.
 std::vector<std::string> LyricWords(const std::string& utf8) {
   std::wstring w(utf8.size(), L'\0');
   const int n = utf8.empty() ? 0 : MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), w.data(), int(w.size()));
@@ -29,6 +33,10 @@ std::vector<std::string> LyricWords(const std::string& utf8) {
   std::vector<std::string> out;
   std::string word;
   bool tag = false;
+  auto done = [&] {
+    if (word.find_first_not_of('\'') != word.npos) out.push_back(word);
+    word.clear();
+  };
   for (wchar_t c : apart) {
     if (c == L'<') tag = true;
     if (tag) {
@@ -36,103 +44,137 @@ std::vector<std::string> LyricWords(const std::string& utf8) {
       continue;
     }
     if (c >= 0x0300 && c <= 0x036F) continue;
-    if (c == L'\'' || c == 0x2019) continue;
+    if (c == 0x2019) c = L'\'';
     if (c >= L'A' && c <= L'Z') c = wchar_t(c - L'A' + L'a');
-    if (c >= L'a' && c <= L'z') {
+    if ((c >= L'a' && c <= L'z') || c == L'\'') {
       word += char(c);
-    } else if (!word.empty()) {
-      out.push_back(std::move(word));
-      word.clear();
+    } else {
+      done();
     }
   }
-  if (!word.empty()) out.push_back(std::move(word));
+  done();
   return out;
+}
+
+std::string NoApostrophe(std::string w) {
+  std::erase(w, '\'');
+  return w;
 }
 
 bool Vowel(char c) { return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u'; }
 
-// The words a rule would misread, the commonest of the songs'.
-const std::unordered_map<std::string_view, std::string_view>& EnglishWords() {
-  static const std::unordered_map<std::string_view, std::string_view> words = {
-      {"the", "La"},      {"a", "a"},         {"i", "AI"},       {"im", "AIM"},      {"ill", "AIL"},     {"ive", "AIF"},
-      {"id", "AIL"},      {"you", "IU"},      {"youre", "IO"},   {"your", "IO"},     {"youll", "IUL"},   {"youve", "IUF"},
-      {"my", "MAI"},      {"me", "MI"},       {"we", "UI"},      {"were", "UO"},     {"well", "UEL"},    {"weve", "UIF"},
-      {"he", "I"},        {"shes", "SIS"},    {"she", "SI"},     {"be", "MI"},       {"to", "LU"},       {"too", "LU"},
-      {"two", "LU"},      {"do", "LU"},       {"who", "U"},      {"of", "aF"},       {"was", "UaS"},     {"what", "UaL"},
-      {"are", "A"},       {"is", "IS"},       {"have", "AF"},    {"live", "LIF"},    {"love", "LaF"},    {"come", "aM"},
-      {"some", "SaM"},    {"one", "UaL"},     {"gone", "OL"},    {"done", "LaL"},    {"none", "LaL"},    {"does", "LaS"},
-      {"said", "SEL"},    {"says", "SES"},    {"there", "LE"},   {"their", "LE"},    {"theyre", "LE"},   {"where", "UE"},
-      {"they", "LEI"},    {"eyes", "AIS"},    {"eye", "AI"},     {"now", "LAU"},     {"how", "AU"},      {"down", "LAUL"},
-      {"town", "LAUL"},   {"crowd", "AUL"},   {"crown", "AUL"},  {"brown", "MAUL"},  {"power", "MAUa"},  {"flower", "FLAUa"},
-      {"great", "EIL"},   {"break", "MEI"},   {"heart", "AL"},   {"dead", "LEL"},    {"head", "EL"},     {"bread", "MEL"},
-      {"death", "LEL"},   {"breath", "MEL"},  {"instead", "ISLEL"}, {"ready", "ELI"}, {"through", "LU"}, {"could", "UL"},
-      {"would", "UUL"},   {"should", "SUL"},  {"over", "OUFa"},  {"never", "LEFa"},  {"ever", "EFa"},    {"every", "EFI"},
-      {"heaven", "EFaL"}, {"give", "IF"},     {"world", "UOL"},  {"word", "UOL"},    {"words", "UOLS"},  {"work", "UO"},
-      {"blood", "MLaL"},  {"flood", "FLaL"},  {"again", "aEL"},  {"been", "MIL"},    {"people", "MIMOL"},{"woman", "UUMaL"},
-      {"oh", "OU"},       {"ooh", "U"},       {"yeah", "IE"},    {"hey", "EI"},      {"whoa", "UOU"},    {"woah", "UOU"},
-      {"nothing", "LaLI"},{"something", "SaMLI"}, {"other", "aLa"}, {"mother", "MaLa"}, {"brother", "MaLa"}, {"another", "aLaLa"},
-      {"dont", "LOUL"},   {"wont", "UOUL"},   {"cant", "AL"},    {"want", "UOL"},    {"why", "UAI"},     {"by", "MAI"},
-      {"cry", "AI"},      {"fly", "FLAI"},    {"sky", "SAI"},    {"try", "LAI"},     {"dry", "LAI"},     {"buy", "MAI"},
-      {"high", "AI"},     {"ah", "A"},        {"la", "LA"},      {"na", "LA"},       {"da", "LA"},       {"uh", "a"},
-      {"mmm", "M"},       {"mm", "M"},        {"hmm", "M"},      {"touch", "LaS"},   {"young", "IaL"},   {"enough", "IaF"},
-      {"put", "MUL"},     {"pull", "MUL"},    {"push", "MUS"},   {"full", "FUL"},    {"good", "UL"},     {"look", "LU"},
-      {"took", "LU"},     {"eyed", "AIL"},    {"four", "FO"},    {"our", "AU"},      {"hour", "AU"},     {"soul", "SOUL"},
-      {"lose", "LUS"},    {"move", "MUF"},    {"prove", "MUF"},  {"water", "UOLa"},  {"wasnt", "UaSaL"}, {"isnt", "ISaL"},
-      {"didnt", "LILaL"}, {"aint", "EIL"},    {"gonna", "OLa"},  {"wanna", "UOLa"},  {"gotta", "OLa"},   {"cause", "OS"},
-      {"because", "MIOS"},{"friend", "FEL"},  {"against", "aELSL"}, {"its", "ILS"},  {"into", "ILU"},    {"no", "LOU"},
-      {"so", "SOU"},      {"go", "OU"},       {"know", "LOU"},   {"both", "MOUL"},   {"most", "MOUSL"},  {"woe", "UOU"},
-      {"as", "AS"},       {"has", "AS"},      {"and", "AL"},     {"half", "AF"},     {"laugh", "LAF"},   {"walk", "UO"},
-      {"talk", "LO"},     {"heard", "OL"},    {"earth", "OL"},   {"search", "SOS"},  {"learn", "LOL"},   {"tear", "LI"},
-      {"sure", "SU"},     {"honest", "OLESL"},{"mind", "MAIL"},  {"behind", "MIAIL"},{"soldier", "SOULSa"}, {"hero", "IOU"}};
-  return words;
-}
+// --- the sounds -------------------------------------------------------------------------------------------------------
 
-void Put(std::string& out, char c) {
-  // A sound twice in a row is one.
-  if (out.empty() || out.back() != c) out += c;
-}
+using Sounds = std::vector<Sound>;
 
-char Consonant(char c, char next) {
-  switch (c) {
-    case 'm': case 'b': case 'p': return 'M';
-    case 'f': case 'v': return 'F';
-    case 's': case 'z': case 'x': case 'j': return 'S';
-    case 'c': return next == 'e' || next == 'i' || next == 'y' || next == 'h' ? 'S' : 0;
-    case 'l': case 't': case 'd': case 'n': return 'L';
-    default: return 0;
+bool IsVowel(Sound s) {
+  switch (s) {
+    case kAA: case kAE: case kAH: case kAO: case kAW: case kAY: case kEH: case kER: case kEY: case kIH: case kIY:
+    case kOW: case kOY: case kUH: case kUW: return true;
+    default: return false;
   }
 }
 
-// An English word or syllable, by its spelling.
-std::string English(const std::string& w) {
-  if (const auto it = EnglishWords().find(w); it != EnglishWords().end()) return std::string(it->second);
-  std::string out;
+// The CMU Pronouncing Dictionary's words (THIRD_PARTY_NOTICES.md), 129,057: in order, each by the letters it shares with
+// the one before and the rest of them, then its sounds; deflated.
+constexpr uint8_t kPackedWords[] = {
+#embed "lip_words.bin"
+};
+
+class Dictionary {
+ public:
+  Dictionary() {
+    const std::vector<uint8_t> b = gh::InflateRaw(kPackedWords);
+    if (b.size() < 4) return;
+    words_.reserve(size_t(b[0]) | size_t(b[1]) << 8 | size_t(b[2]) << 16);
+    std::string word;
+    for (size_t at = 4; at + 2 <= b.size();) {
+      word.resize(std::min(word.size(), size_t(b[at])));
+      const size_t letters = b[at + 1];
+      at += 2;
+      if (at + letters >= b.size()) break;
+      word.append(reinterpret_cast<const char*>(&b[at]), letters);
+      at += letters;
+      const size_t sounds = b[at++];
+      if (at + sounds > b.size()) break;
+      words_.push_back({uint32_t(text_.size()), uint8_t(word.size()), uint8_t(sounds)});
+      text_ += word;
+      text_.append(reinterpret_cast<const char*>(b.data() + at), sounds);
+      at += sounds;
+    }
+  }
+  bool Find(std::string_view w, Sounds& out) const {
+    const auto it = std::lower_bound(words_.begin(), words_.end(), w,
+                                     [&](const Entry& e, std::string_view x) { return Letters(e) < x; });
+    if (it == words_.end() || Letters(*it) != w) return false;
+    out.clear();
+    for (size_t i = 0; i < it->sounds; ++i) {
+      const uint8_t s = uint8_t(text_[it->at + it->letters + i]);
+      if (s < kSounds) out.push_back(Sound(s));
+    }
+    return true;
+  }
+
+ private:
+  struct Entry {
+    uint32_t at;
+    uint8_t letters, sounds;
+  };
+  std::string_view Letters(const Entry& e) const { return std::string_view(text_).substr(e.at, e.letters); }
+  std::vector<Entry> words_;
+  std::string text_;
+};
+
+// What the dictionary lacks, or says otherwise, and songs sing.
+bool SungWord(const std::string& w, Sounds& out) {
+  struct Word {
+    std::string_view word;
+    std::initializer_list<Sound> sounds;
+  };
+  static const Word kWords[] = {
+      {"woah", {kW, kOW, kAH}}, {"whoah", {kW, kOW, kAH}}, {"oh", {kOW}},       {"ooh", {kUW}},
+      {"ahh", {kAA}},           {"aah", {kAA}},            {"mm", {kM}},        {"hm", {kM}},
+      {"mmm", {kM}},            {"hmm", {kM}},             {"sh", {kSH}},       {"shh", {kSH}},
+      {"nah", {kN, kAA}},       {"doo", {kD, kUW}},        {"ima", {kAY, kM, kAH}}, {"buh", {kB, kAH}},
+      {"huah", {kHH, kAA}},     {"fa", {kF, kAA}},         {"ya", {kY, kAA}}};
+  for (const Word& k : kWords) {
+    if (k.word == w) return out = k.sounds, true;
+  }
+  return false;
+}
+
+void Put(Sounds& out, Sound s) {
+  if (out.empty() || out.back() != s) out.push_back(s);
+}
+
+// An English word or a piece of one, by its spelling.
+Sounds EnglishSpelling(const std::string& w) {
+  Sounds out;
   const size_t n = w.size();
-  auto is = [&](size_t i, std::string_view s) { return w.compare(i, s.size(), s) == 0; };
-  // A vowel, a consonant and a last e that is not heard ("lone", "time"): the vowel's own name.
-  auto long_at = [&](size_t i) {
+  auto long_at = [&](size_t i) {  // "lone", "time": the vowel's own name, the last e not heard
     return i + 3 == n && !Vowel(w[i + 1]) && w[i + 1] != 'w' && w[i + 1] != 'x' && w[i + 2] == 'e';
   };
+  struct Rule {
+    std::string_view letters;
+    std::initializer_list<Sound> sounds;
+  };
+  static const Rule kRules[] = {
+      {"eigh", {kEY}},    {"ough", {kAO}},     {"augh", {kAO}},       {"tion", {kSH, kAH, kN}}, {"sion", {kSH, kAH, kN}},
+      {"igh", {kAY}},     {"ould", {kUH, kD}}, {"ind", {kAY, kN, kD}}, {"ild", {kAY, kL, kD}},  {"old", {kOW, kL, kD}},
+      {"oll", {kOW, kL}}, {"all", {kAO, kL}},  {"air", {kEH, kR}},    {"are", {kEH, kR}},       {"ear", {kIH, kR}},
+      {"eer", {kIH, kR}}, {"ore", {kAO, kR}},  {"ire", {kAY, kER}},   {"ure", {kUH, kR}},       {"ai", {kEY}},
+      {"ay", {kEY}},      {"ei", {kEY}},       {"ey", {kIY}},         {"ee", {kIY}},            {"ea", {kIY}},
+      {"ie", {kIY}},      {"oa", {kOW}},       {"ow", {kOW}},         {"oe", {kOW}},            {"ou", {kAW}},
+      {"oo", {kUW}},      {"au", {kAO}},       {"aw", {kAO}},         {"oi", {kOY}},            {"oy", {kOY}},
+      {"ew", {kUW}},      {"ue", {kUW}},       {"ui", {kUW}},         {"er", {kER}},            {"ir", {kER}},
+      {"ur", {kER}},      {"ar", {kAA, kR}},   {"or", {kAO, kR}},     {"ph", {kF}},             {"th", {kTH}},
+      {"sh", {kSH}},      {"ch", {kCH}},       {"gh", {}},            {"kn", {kN}},             {"wh", {kW}},
+      {"wr", {kR}},       {"ck", {kK}},        {"qu", {kK, kW}},      {"ng", {kNG}},            {"x", {kK, kS}}};
   for (size_t i = 0; i < n;) {
-    const char c = w[i];
-    const char next = i + 1 < n ? w[i + 1] : 0;
-    struct Rule {
-      std::string_view letters, sounds;
-    };
-    static constexpr Rule kRules[] = {
-        {"eigh", "EI"}, {"ough", "O"}, {"augh", "O"}, {"tion", "SaL"}, {"sion", "SaL"}, {"igh", "AI"},
-        {"ould", "UL"}, {"ind", "AIL"}, {"ild", "AIL"}, {"old", "OUL"}, {"oll", "OUL"}, {"all", "OL"},
-        {"air", "E"},   {"are", "E"},  {"ear", "I"},  {"eer", "I"},  {"ore", "O"},  {"ire", "AI"},
-        {"ure", "U"},   {"ai", "EI"},  {"ay", "EI"},  {"ei", "EI"},  {"ey", "I"},   {"ee", "I"},
-        {"ea", "I"},    {"ie", "I"},   {"oa", "OU"},  {"ow", "OU"},  {"oe", "OU"},  {"ou", "AU"},
-        {"oo", "U"},    {"au", "O"},   {"aw", "O"},   {"oi", "OI"},  {"oy", "OI"},  {"ew", "U"},
-        {"ue", "U"},    {"ui", "U"},   {"er", "a"},   {"ir", "O"},   {"ur", "O"},   {"ar", "A"},
-        {"or", "O"},    {"ph", "F"},   {"th", "L"},   {"sh", "S"},   {"ch", "S"},   {"gh", ""},
-        {"kn", "L"},    {"wh", "U"},   {"wr", ""},    {"ck", ""},    {"qu", "U"},   {"ng", ""}};
     const Rule* rule = nullptr;
     for (const Rule& r : kRules) {
-      if (!is(i, r.letters)) continue;
-      // "are", "ore" and the like only at the end; "old" and "ind" not before a vowel.
+      if (w.compare(i, r.letters.size(), r.letters) != 0) continue;
+      // "are", "ore" and the like only at the end; "ind" not before a vowel.
       const size_t end = i + r.letters.size();
       if (r.letters.size() == 3 && r.letters.back() == 'e' && end != n) continue;
       if ((r.letters == "ind" || r.letters == "ild") && end != n) continue;
@@ -140,147 +182,260 @@ std::string English(const std::string& w) {
       break;
     }
     if (rule) {
-      for (char s : rule->sounds) Put(out, s);
+      for (Sound s : rule->sounds) Put(out, s);
       i += rule->letters.size();
       continue;
     }
-    if (Vowel(c)) {
-      if (c == 'e' && i + 1 == n && out.find_first_of("AEIOUa") != std::string::npos) break;  // a last e
-      if (long_at(i)) {
-        for (char s : std::string_view(c == 'a' ? "EI" : c == 'e' ? "I" : c == 'i' ? "AI" : c == 'o' ? "OU" : "U")) Put(out, s);
-      } else if (i + 1 == n && n > 1) {  // an open syllable: "go-", "ba-"
-        for (char s : std::string_view(c == 'a' ? "a" : c == 'e' ? "I" : c == 'i' ? "I" : c == 'o' ? "OU" : "U")) Put(out, s);
-      } else {
-        Put(out, c == 'u' ? 'a' : char(c - 'a' + 'A'));
-      }
-      ++i;
-      continue;
-    }
-    if (c == 'y') {
-      Put(out, 'I');
-    } else if (c == 'w') {
-      if (Vowel(next)) Put(out, 'U');
-    } else if (const char s = Consonant(c, next)) {
-      Put(out, s);
+    const char next = i + 1 < n ? w[i + 1] : 0;
+    const bool last = i + 1 == n;
+    switch (w[i]) {
+      case 'a': Put(out, long_at(i) ? kEY : last && n > 1 ? kAH : kAE); break;
+      case 'e':
+        if (last && std::any_of(out.begin(), out.end(), IsVowel)) break;
+        Put(out, long_at(i) || (last && n > 1) ? kIY : kEH);
+        break;
+      case 'i': Put(out, long_at(i) ? kAY : last && n > 1 ? kIY : kIH); break;
+      case 'o': Put(out, long_at(i) || last ? kOW : kAA); break;
+      case 'u': Put(out, long_at(i) || last ? kUW : kAH); break;
+      case 'y': Put(out, Vowel(next) ? kY : kIY); break;
+      case 'c': Put(out, next == 'e' || next == 'i' || next == 'y' ? kS : kK); break;
+      case 'b': Put(out, kB); break;
+      case 'd': Put(out, kD); break;
+      case 'f': Put(out, kF); break;
+      case 'g': Put(out, kG); break;
+      case 'h': Put(out, kHH); break;
+      case 'j': Put(out, kJH); break;
+      case 'k': case 'q': Put(out, kK); break;
+      case 'l': Put(out, kL); break;
+      case 'm': Put(out, kM); break;
+      case 'n': Put(out, kN); break;
+      case 'p': Put(out, kP); break;
+      case 'r': Put(out, kR); break;
+      case 's': Put(out, kS); break;
+      case 't': Put(out, kT); break;
+      case 'v': Put(out, kV); break;
+      case 'w': Put(out, kW); break;
+      case 'z': Put(out, kZ); break;
+      default: break;
     }
     ++i;
   }
   return out;
 }
 
-// A word as it is written: Spanish's letters.
-std::string AsWritten(const std::string& w) {
-  std::string out;
+// A whole English word: the dictionary's, else by its spelling. False: by its spelling.
+bool EnglishWord(std::string w, Sounds& out) {
+  static const Dictionary dictionary;
+  while (!w.empty() && w.front() == '\'') w.erase(w.begin());
+  if (SungWord(NoApostrophe(w), out) || dictionary.Find(w, out) || dictionary.Find(NoApostrophe(w), out)) return true;
+  w = NoApostrophe(w);
+  if (w.size() > 4 && w.ends_with("in") && dictionary.Find(w + "g", out) && !out.empty()) {  // "burnin'"
+    out.back() = kN;
+    return true;
+  }
+  // "ohhh", "yeeeah": a letter repeated, twice and then once.
+  for (const size_t most : {size_t(2), size_t(1)}) {
+    std::string s;
+    size_t same = 0;
+    for (const char c : w) {
+      same = !s.empty() && s.back() == c ? same + 1 : 1;
+      if (same <= most) s += c;
+    }
+    if (s != w && (SungWord(s, out) || dictionary.Find(s, out))) return true;
+  }
+  out = EnglishSpelling(w);
+  return false;
+}
+
+// A word as it is written: Spanish's letters, near enough for Portuguese's and Italian's.
+Sounds AsWritten(const std::string& w) {
+  Sounds out;
   const size_t n = w.size();
+  auto vowel = [](char c) { return c == 'a' ? kAA : c == 'e' ? kEH : c == 'i' ? kIY : c == 'o' ? kAO : kUW; };
   for (size_t i = 0; i < n; ++i) {
     const char c = w[i];
-    const char next = i + 1 < n ? w[i + 1] : 0;
+    const char next = i + 1 < n ? w[i + 1] : 0, then = i + 2 < n ? w[i + 2] : 0;
+    const bool soft = next == 'e' || next == 'i';
     if (Vowel(c)) {
-      if (c == 'u' && i > 0 && (w[i - 1] == 'q' || w[i - 1] == 'g') && (next == 'e' || next == 'i')) continue;
-      Put(out, char(c - 'a' + 'A'));
-    } else if (c == 'y' || (c == 'l' && next == 'l')) {
-      Put(out, 'I');
-      if (c == 'l') ++i;
-    } else if (c == 'w') {
-      Put(out, 'U');
-    } else if (c == 'v') {
-      Put(out, 'M');  // Spanish's v is its b
-    } else if (c == 'j' || c == 'x') {
-    } else if (const char s = Consonant(c, next)) {
-      Put(out, s);
+      if (c == 'u' && i > 0 && (w[i - 1] == 'q' || w[i - 1] == 'g') && soft) continue;
+      const bool closes = (next == 'i' || next == 'u' || next == 'y') && !Vowel(then);
+      if (closes && (c == 'a' || c == 'e' || c == 'o')) {  // the mouth goes from one to the other: "hay", "causa", "rey"
+        if (next == 'u') {
+          if (c == 'a') {
+            Put(out, kAW);
+          } else {
+            Put(out, vowel(c));
+            Put(out, kW);
+          }
+        } else {
+          Put(out, c == 'a' ? kAY : c == 'e' ? kEY : kOY);
+        }
+        ++i;
+      } else if ((c == 'i' || c == 'u') && Vowel(next) && next != c) {  // "tiempo", "fuego"
+        Put(out, c == 'i' ? kY : kW);
+      } else {
+        Put(out, vowel(c));
+      }
+      continue;
+    }
+    switch (c) {
+      case 'b': case 'v': Put(out, kB); break;
+      case 'c':
+        if (next == 'h') {
+          Put(out, kCH);
+          ++i;
+        } else {
+          Put(out, soft ? kS : kK);
+        }
+        break;
+      case 'd': Put(out, kD); break;
+      case 'f': Put(out, kF); break;
+      case 'g': Put(out, soft ? kHH : kG); break;
+      case 'j': case 'x': Put(out, kHH); break;
+      case 'k': case 'q': Put(out, kK); break;
+      case 'l':
+        if (next == 'l') {
+          Put(out, kY);
+          ++i;
+        } else {
+          Put(out, kL);
+        }
+        break;
+      case 'm': Put(out, kM); break;
+      case 'n': Put(out, kN); break;
+      case 'p': Put(out, kP); break;
+      case 'r': Put(out, kL); break;  // the tongue's, not English's round one
+      case 's': case 'z': Put(out, kS); break;
+      case 't': Put(out, kT); break;
+      case 'w': Put(out, kW); break;
+      case 'y': Put(out, Vowel(next) ? kY : kIY); break;
+      default: break;
     }
   }
   return out;
 }
 
-// --- the mouth --------------------------------------------------------------------------------------------------------
+// --- the syllables ----------------------------------------------------------------------------------------------------
 
-constexpr int kFirstBone = 63, kBones = 30;
-
-struct Pose {
-  float v[kBones][6];  // a bone's turn (the quaternion's x, y, z past the bind's) and its place past the bind's (m)
-};
-
-#include "lip_poses.inc"
-
-// The face at rest is the bind: no turn but the head's own.
-constexpr float kBindZ = -0.021f;
-
-// Whether the bone is one the sounds move (the others: the brows, the eyes and their lids).
-constexpr bool Mouth(int bone) {
-  return bone == 63 || (bone >= 68 && bone <= 71) || (bone >= 77 && bone <= 80) || bone >= 83;
-}
-
-// A moment of the mouth: the time (ms from the animation's start), the shape and how much of it.
-struct MouthKey {
-  double t;
-  char sound;
-  float amount;
-};
-
-const Pose& PoseOf(char sound) {
-  switch (sound) {
-    case 'A': case 'a': return kPoseA;
-    case 'E': return kPoseE;
-    case 'I': return kPoseI;
-    case 'O': return kPoseO;
-    case 'U': return kPoseU;
-    case 'M': return kPoseM;
-    case 'F': return kPoseF;
-    case 'S': return kPoseS;
-    default: return kPoseL;
-  }
-}
-
-bool IsVowel(char s) { return s == 'A' || s == 'E' || s == 'I' || s == 'O' || s == 'U' || s == 'a'; }
-
-// A syllable: what its mouth does before the vowel, the vowel (and the one it slides to), what it does after.
+// A syllable: its vowel and the consonants round it. A hum has a consonant for its vowel.
 struct Syllable {
+  Sounds before;
+  Sound vowel = kSounds;
+  Sounds after;
   double start = 0, end = 0;
-  char before = 0, vowel = 0, slide = 0, after = 0;
 };
 
-char Stronger(char a, char b) {
-  static constexpr std::string_view kOrder = "MFSL";
-  const size_t x = a ? kOrder.find(a) : 9, y = b ? kOrder.find(b) : 9;
-  return x <= y ? a : b;
+std::vector<Syllable> Split(const Sounds& sounds) {
+  std::vector<Syllable> out;
+  Sounds waiting;
+  for (const Sound s : sounds) {
+    if (!IsVowel(s)) {
+      waiting.push_back(s);
+      continue;
+    }
+    out.push_back({waiting, s, {}});
+    waiting.clear();
+  }
+  if (!out.empty()) {
+    out.back().after = waiting;
+  } else if (!waiting.empty()) {
+    out.push_back({{}, waiting.back(), {}});
+  }
+  return out;
 }
 
-// The syllables of a lyric's sounds, over its time.
-void Syllables(const std::string& sounds, double start, double end, std::vector<Syllable>& out) {
-  std::vector<Syllable> all;
-  char waiting = 0;
-  for (size_t i = 0; i < sounds.size(); ++i) {
-    const char s = sounds[i];
-    if (!IsVowel(s)) {
-      waiting = waiting ? Stronger(waiting, s) : s;
-      if (!all.empty()) all.back().after = all.back().after ? Stronger(all.back().after, s) : s;
+// How long a syllable is sung when the next one starts `apart` ms after it: Rock Band's singers' median (53,000).
+double SungFor(double apart) {
+  static constexpr double kApart[] = {0, 100, 200, 300, 425, 600, 850, 1250, 2000, 3700};
+  static constexpr double kLength[] = {50, 83, 122, 186, 280, 389, 480, 526, 706, 816};
+  for (size_t i = 1; i < std::size(kApart); ++i) {
+    if (apart > kApart[i]) continue;
+    const double f = (apart - kApart[i - 1]) / (kApart[i] - kApart[i - 1]);
+    return kLength[i - 1] + (kLength[i] - kLength[i - 1]) * f;
+  }
+  return kLength[std::size(kLength) - 1];
+}
+
+// The lyrics' syllables with their times.
+std::vector<Syllable> SyllablesOf(const std::vector<Lyric>& lyrics) {
+  const bool english = EnglishLyrics(lyrics);
+  // An English word is read whole, its pieces put together; the others' pieces as they are.
+  using Pieces = std::vector<std::pair<size_t, std::string>>;  // the lyric it is in, its letters
+  std::vector<Pieces> words;
+  bool open = false;
+  for (size_t i = 0; i < lyrics.size(); ++i) {
+    if (!(lyrics[i].start >= 0)) continue;
+    const std::vector<std::string> in = LyricWords(lyrics[i].text);
+    for (size_t k = 0; k < in.size(); ++k) {
+      if (k > 0 || !open || !english || words.back().size() >= 8) words.emplace_back();
+      words.back().emplace_back(i, in[k]);
+    }
+    if (in.empty()) continue;
+    const size_t last = lyrics[i].text.find_last_not_of("#^$/%* \t");
+    open = last != std::string::npos && (lyrics[i].text[last] == '-' || lyrics[i].text[last] == '=');
+  }
+
+  std::vector<std::vector<Syllable>> sung(lyrics.size());
+  auto give = [&](size_t lyric, const std::vector<Syllable>& s) { sung[lyric].insert(sung[lyric].end(), s.begin(), s.end()); };
+  for (const Pieces& pieces : words) {
+    if (!english) {
+      for (const auto& [lyric, letters] : pieces) give(lyric, Split(AsWritten(NoApostrophe(letters))));
       continue;
     }
-    // Two vowels together are one syllable, its mouth moving from one to the other.
-    if (!all.empty() && i > 0 && IsVowel(sounds[i - 1]) && !all.back().slide) {
-      all.back().slide = s;
+    std::string whole;
+    for (const auto& [lyric, letters] : pieces) whole += letters;
+    Sounds sounds;
+    const bool known = EnglishWord(whole, sounds);
+    const std::vector<Syllable> all = Split(sounds);
+    const size_t n = pieces.size();
+    if (n > 1 && (!known || all.size() < n)) {
+      // Sung in more pieces than it is said in, or not known: each by itself.
+      for (const auto& [lyric, letters] : pieces) give(lyric, Split(EnglishSpelling(NoApostrophe(letters))));
       continue;
     }
-    Syllable y;
-    y.before = waiting;
-    y.vowel = s;
-    if (!all.empty()) all.back().after = 0;  // it is the next one's
-    all.push_back(y);
-    waiting = 0;
+    // Said in more than it is sung in: the pieces with more vowels written take them.
+    size_t at = 0;
+    for (size_t k = 0; k < n; ++k) {
+      size_t take = all.size() - at;
+      if (k + 1 < n) {
+        const size_t written = Split(EnglishSpelling(NoApostrophe(pieces[k].second))).size();
+        take = std::clamp<size_t>(written, 1, take - (n - 1 - k));
+      }
+      give(pieces[k].first, {all.begin() + std::ptrdiff_t(at), all.begin() + std::ptrdiff_t(at + take)});
+      at += take;
+    }
   }
-  if (all.empty()) {
-    if (sounds.empty()) return;
-    Syllable y;  // a hum
-    y.vowel = sounds[0];
-    all.push_back(y);
+
+  std::vector<Syllable> out;
+  for (size_t i = 0; i < lyrics.size(); ++i) {
+    if (sung[i].empty()) continue;
+    const Lyric& l = lyrics[i];
+    double apart = 1e9;
+    for (size_t k = i + 1; k < lyrics.size() && apart == 1e9; ++k) {
+      if (lyrics[k].start > l.start) apart = lyrics[k].start - l.start;
+    }
+    const double n = double(sung[i].size());
+    const bool ends = l.end > l.start;
+    // The time from a syllable to the next one in the lyric, and how long the last is sung.
+    double step, last;
+    if (ends && l.exact) {
+      step = last = std::max(60.0, std::min(l.end - l.start, apart)) / n;
+    } else {
+      // A whole word or a line in one lyric: at an even pace, most of the time there is.
+      const double room = ends ? std::min(apart, l.end - l.start) : apart;
+      step = std::min(apart / n, std::clamp(0.8 * room / n, 130.0, 300.0));
+      last = SungFor(apart - step * (n - 1));
+      if (ends) last = std::min(last, std::max(l.end - l.start - step * (n - 1), 60.0));
+    }
+    for (size_t k = 0; k < sung[i].size(); ++k) {
+      Syllable s = sung[i][k];
+      s.start = l.start + step * double(k);
+      s.end = s.start + std::max(60.0, k + 1 < sung[i].size() && !(ends && l.exact) ? SungFor(step) : last);
+      out.push_back(std::move(s));
+    }
   }
-  const double step = (end - start) / double(all.size());
-  for (size_t i = 0; i < all.size(); ++i) {
-    all[i].start = start + step * double(i);
-    all[i].end = start + step * double(i + 1);
-    out.push_back(all[i]);
-  }
+  std::stable_sort(out.begin(), out.end(), [](const Syllable& a, const Syllable& b) { return a.start < b.start; });
+  return out;
 }
 
 // Numbers that are the same for the same song.
@@ -292,59 +447,171 @@ struct Random {
   }
 };
 
-// The face's timing, the game's own singers' (median of 351 first notes and 1,014 last ones): the mouth goes ahead of
-// the sung note.
-constexpr double kConsonantMs = -180, kVowelMs = -60, kVowelEndMs = -290, kAfterMs = -200;
-constexpr double kBreathMs = -420;
-// A pause this long lets the mouth fall toward its rest.
-constexpr double kGap = 320;
-constexpr float kAmount = 1.12f, kShort = 0.92f, kWeak = 0.75f, kEnd = 0.4f;
+// --- the mouth --------------------------------------------------------------------------------------------------------
 
-std::vector<MouthKey> MouthKeys(const std::vector<Syllable>& syllables, double origin, Random& random) {
+// A moment of the mouth: its shapes' weights (null: at rest), and whether it stays when another is too near.
+struct MouthKey {
+  double t;
+  const float* shapes;
+  int rank;
+  float amount = 1;
+};
+
+// Rock Band's singers' timing, fitted to 170 songs (ms): the consonants go before the note, the vowel just before it.
+constexpr double kConsonant = -130, kConsonantStep = 34, kVowelStart = -40, kVowelNext = 20, kVowelEnd = -240;
+constexpr double kCoda = -75, kCodaStep = 46, kOpens = -355, kCloses = 370, kPause = 490, kTight = 35;
+
+template <typename Strong>
+std::vector<MouthKey> MouthKeys(const std::vector<Syllable>& syllables, const Strong& strong) {
   std::vector<MouthKey> keys;
-  auto add = [&](double t, char sound, float amount) {
-    t -= origin;
-    if (!keys.empty() && t < keys.back().t + 34) return;
-    keys.push_back({std::max(t, 0.0), sound, amount});
-  };
-  keys.push_back({0, 'A', 0});
+  auto rank = [](Sound s) { return s == kM || s == kB || s == kP || s == kF || s == kV ? 3 : 1; };
   for (size_t i = 0; i < syllables.size(); ++i) {
     const Syllable& s = syllables[i];
     const double before = i ? s.start - syllables[i - 1].end : 1e9;
     const double after = i + 1 < syllables.size() ? syllables[i + 1].start - s.end : 1e9;
-    const double length = s.end - s.start;
-    float amount = random(kAmount - 0.1f, kAmount + 0.1f);
-    if (length < 150) amount *= kShort;
-    if (length > 600) amount *= 1.1f;
-    if (s.vowel == 'a') amount *= kWeak;
-    if (before > 700) {  // a breath
-      add(s.start + kBreathMs - 200, 'A', 0.18f);
-      add(s.start + kBreathMs, 'A', 0.45f);
+    Sounds onset = s.before;
+    std::erase(onset, kHH);
+    if (before > kPause) {
+      keys.push_back({s.start + kOpens - kConsonantStep * double(std::max<size_t>(onset.size(), 1) - 1), nullptr, 0});
     }
-    if (s.before) {
-      add(s.start + kConsonantMs, s.before, 1.0f);
-    } else {
-      add(s.start + kConsonantMs, s.vowel, 0.55f * amount);
+    for (size_t k = 0; k < onset.size(); ++k) {
+      keys.push_back({s.start + kConsonant - kConsonantStep * double(onset.size() - 1 - k), kBefore[onset[k]], rank(onset[k])});
     }
-    add(s.start + kVowelMs, s.vowel, amount);
-    const double hold = s.end + kVowelEndMs;
-    if (hold > s.start + kVowelMs + 60) {
-      if (hold - s.start > 900) add(s.start + kVowelMs + (hold - s.start) * 0.5, s.vowel, amount * 0.92f);
-      add(hold, s.slide ? s.slide : s.vowel, amount * 0.85f);
-    } else if (s.slide && length > 170) {
-      add(s.start + kVowelMs + 60, s.slide, amount * 0.85f);
+    const bool hum = !IsVowel(s.vowel);
+    // The shapes are means, flatter than any one singer's: a long note and a hard one open the mouth more.
+    const float amount = hum ? 1.0f : 0.94f + 0.16f * strong(s.start) + 0.3f * float(std::clamp((s.end - s.start - 150) / 450, 0.0, 1.0));
+    auto vowel = [&](size_t k) { return hum ? kBefore[s.vowel] : kVowel[s.vowel][k]; };
+    keys.push_back({s.start + kVowelStart, vowel(0), 2, amount});
+    const double end = s.end + kVowelEnd;
+    if (end > s.start + kVowelNext || s.end - s.start > 140) keys.push_back({s.start + kVowelNext, vowel(1), 0, amount});
+    if (end > s.start + kVowelNext + 80) keys.push_back({end, vowel(2), 0, amount});
+    for (size_t k = 0; k < s.after.size(); ++k) {
+      keys.push_back({s.end + kCoda + kCodaStep * double(k), kAfter[s.after[k]], rank(s.after[k])});
     }
-    if (after > kGap) {
-      if (s.after) add(s.end + kAfterMs, s.after, 0.9f);
-      add(s.end, 'A', kEnd);
-      add(s.end + 300, 'A', 0.22f);
-      if (after > 1400) add(s.end + 900, 'A', 0.1f);
+    if (after > kPause) {
+      keys.push_back({s.end + kCloses + kCodaStep * double(std::max<size_t>(s.after.size(), 1) - 1), nullptr, 0});
     }
   }
-  return keys;
+  std::stable_sort(keys.begin(), keys.end(), [](const MouthKey& a, const MouthKey& b) { return a.t < b.t; });
+  std::vector<MouthKey> out;
+  for (const MouthKey& k : keys) {
+    bool keep = true;
+    while (keep && !out.empty() && k.t - out.back().t < kTight) {
+      if (k.rank > out.back().rank) {
+        out.pop_back();
+      } else {
+        keep = false;
+      }
+    }
+    if (keep) out.push_back(k);
+  }
+  return out;
+}
+
+// --- the face ---------------------------------------------------------------------------------------------------------
+
+// The whole song's face in Rock Band's shapes, a weight each, as its own songs have it: the mouth over the sounds and,
+// as its singers do, the eyes half closed and shut on long notes, the brows held a second or two.
+RockBandFace FaceOf(const std::vector<Syllable>& syllables, const std::vector<std::pair<double, float>>& force) {
+  constexpr double kFrameMs = 1000.0 / 30;
+  constexpr size_t kMouths = std::size(kShapes);
+  constexpr size_t kBlink = kMouths * 2, kDown = kBlink + 1, kAngry = kBlink + 2, kPouty = kBlink + 3, kDramatic = kBlink + 4;
+  constexpr size_t kAll = kBlink + 5;
+  double song_end = 0;
+  for (const Syllable& s : syllables) song_end = std::max(song_end, s.end);
+  const size_t frames = size_t((song_end + 2000) / kFrameMs) + 1;
+  std::vector<std::array<float, kAll>> w(frames, std::array<float, kAll>{});
+  auto frame = [&](double ms) { return size_t(std::clamp(ms / kFrameMs, 0.0, double(frames - 1))); };
+  auto strong = [&](double ms) {
+    float f = 0.6f;
+    for (const auto& [t, x] : force) {
+      if (t <= ms + 300) f = x;
+    }
+    return f;
+  };
+
+  const std::vector<MouthKey> keys = MouthKeys(syllables, strong);
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    const MouthKey &a = keys[i], &b = keys[i + 1];
+    // The loud shape's share (_hi), as its songs': 0.2 in a soft one, 0.4 in a hard one.
+    const float loud = 0.15f + 0.27f * strong(a.t);
+    for (size_t t = size_t(std::max(0.0, std::ceil(a.t / kFrameMs))); t < frames && double(t) * kFrameMs < b.t; ++t) {
+      const float f = float((double(t) * kFrameMs - a.t) / (b.t - a.t));
+      for (size_t s = 0; s < kMouths; ++s) {
+        const float x = (a.shapes ? a.shapes[s] * a.amount * (1 - f) : 0) + (b.shapes ? b.shapes[s] * b.amount * f : 0);
+        w[t][s * 2] = x * (1 - loud);
+        w[t][s * 2 + 1] = x * loud;
+      }
+    }
+  }
+
+  // A shape held from a time to another, with a little to come and to go.
+  auto hold = [&](size_t shape, double from, double to, float amount, double rise = 130, double fall = 200) {
+    for (size_t t = frame(from - rise); t <= frame(to + fall); ++t) {
+      const double ms = double(t) * kFrameMs;
+      const float f = float(std::min({1.0, (ms - from + rise) / rise, (to + fall - ms) / fall}));
+      if (f > 0) w[t][shape] = std::max(w[t][shape], amount * f);
+    }
+  };
+  Random random{uint32_t(syllables.size()) * 2654435761u + 7u};
+  double brow_until = -1e9, shut_until = -1e9, blink = 0;
+  for (size_t i = 0; i < syllables.size();) {
+    size_t stop = i + 1;  // a phrase: no pause in it
+    while (stop < syllables.size() && syllables[stop].start - syllables[stop - 1].end < 900) ++stop;
+    const double from = syllables[i].start - 250, to = syllables[stop - 1].end + 250;
+    hold(kBlink, from, to, 0.2f, 250, 350);
+    for (size_t k = i; k < stop; ++k) {
+      const Syllable& s = syllables[k];
+      const double length = s.end - s.start;
+      const float f = strong(s.start);
+      if (s.start >= brow_until) {
+        brow_until = std::min(to, s.start + random(900, 2600));
+        const float which = random(0, 1), much = random(0.75f, 1.1f);
+        if (which < 0.28f + 0.4f * f) {
+          hold(kDown, s.start - 60, brow_until, 0.6f * much);
+          hold(kAngry, s.start - 60, brow_until, (0.35f + 0.4f * f) * much);
+        } else if (which < 0.9f) {
+          hold(kPouty, s.start - 60, brow_until, 0.7f * much);
+        } else {
+          hold(kDramatic, s.start - 60, brow_until, 0.5f * much);
+        }
+      }
+      if (s.start >= shut_until + 1200 && random(0, 1) < (length > 1000 ? 0.6f : length > 600 ? 0.4f : 0.025f)) {
+        shut_until = std::min(to, std::max(s.end - 60, s.start + random(700, 1900)));
+        hold(kBlink, s.start, shut_until, 0.8f, 130, 170);
+      }
+    }
+    for (blink = std::max(blink, from + random(300, 2500)); blink < to; blink += random(2200, 6500)) {
+      static constexpr float kShut[] = {0.6f, 1, 1, 0.5f};
+      for (size_t k = 0, t = frame(blink); k < std::size(kShut) && t + k < frames; ++k) {
+        w[t + k][kBlink] = std::max(w[t + k][kBlink], kShut[k]);
+      }
+    }
+    i = stop;
+  }
+
+  RockBandFace out;
+  for (const std::string_view s : kShapes) {
+    out.shapes.push_back(std::string(s) + "_lo");
+    out.shapes.push_back(std::string(s) + "_hi");
+  }
+  for (const char* s : {"Blink", "Brow_down", "Brow_aggressive", "Brow_pouty", "Brow_dramatic"}) out.shapes.push_back(s);
+  out.frames.resize(frames);
+  std::array<uint8_t, kAll> now{};
+  for (size_t t = 0; t < frames; ++t) {
+    for (size_t s = 0; s < kAll; ++s) {
+      const uint8_t x = uint8_t(std::lround(std::clamp(w[t][s], 0.0f, 1.0f) * 255));
+      if (x != now[s]) out.frames[t].emplace_back(uint8_t(s), now[s] = x);
+    }
+  }
+  return out;
 }
 
 // --- the .ska ---------------------------------------------------------------------------------------------------------
+
+constexpr int kFirstBone = 63, kBones = 30;
+// The face at rest is the bind: no turn but the head's own.
+constexpr float kBindZ = -0.021f;
 
 struct Key {
   int t;  // 60ths of a second
@@ -490,64 +757,6 @@ std::vector<Gaze> Wander(int ticks, Random& random) {
   return gaze;
 }
 
-FaceClip MakeClip(const std::vector<Syllable>& syllables, Random& random) {
-  constexpr double kLeadIn = 900, kLeadOut = 900;
-  const double origin = std::max(0.0, std::floor(syllables.front().start - kLeadIn));
-  const double length = syllables.back().end + kLeadOut - origin;
-  const int ticks = int(std::ceil(length * 60 / 1000));
-  const std::vector<MouthKey> mouth = MouthKeys(syllables, origin, random);
-
-  // The brows rise with the long notes; the eyes blink and wander.
-  std::vector<std::pair<int, float>> brows{{0, 0.f}}, lids{{0, 0.f}};
-  auto tick = [](double ms) { return int(std::lround(ms * 60 / 1000)); };
-  for (const Syllable& s : syllables) {
-    if (s.end - s.start < 380) continue;
-    const int up = tick(s.start - origin - 120), down = tick(s.end - origin - 200);
-    if (up - 14 <= brows.back().first || down <= up + 4) continue;
-    const float amount = random(0.5f, 1.0f);
-    brows.insert(brows.end(), {{up - 14, 0.1f}, {up, amount}, {down, amount * 0.9f}});
-    if (down + 18 < ticks) brows.push_back({down + 18, 0.1f});
-  }
-  for (int t = tick(random(400, 1800)); t + 16 < ticks; t += tick(random(1900, 4600))) {
-    lids.insert(lids.end(), {{t, 0.f}, {t + 4, 1.f}, {t + 6, 1.f}, {t + 13, 0.f}});
-  }
-  const std::vector<Gaze> gaze = Wander(ticks, random);
-
-  std::array<std::vector<Key>, kBones> turns, places;
-  for (int i = 0; i < kBones; ++i) {
-    const int bone = kFirstBone + i;
-    auto put = [&](int t, const float* v, float amount) {
-      t = std::clamp(t, 0, ticks);
-      auto& q = turns[size_t(i)];
-      auto& p = places[size_t(i)];
-      if (!q.empty() && t <= q.back().t) return;
-      q.push_back({t, {v[0] * amount, v[1] * amount, kBindZ + v[2] * amount}});
-      p.push_back({t, {v[3] * amount, v[4] * amount, v[5] * amount}});
-    };
-    static constexpr float kNone[6] = {};
-    if (Mouth(bone)) {
-      for (const MouthKey& k : mouth) put(tick(k.t), PoseOf(k.sound).v[i], k.amount);
-    } else if (bone == 64 || bone == 65) {
-      for (const Gaze& g : gaze) {
-        const float v[6] = {g.side, 0, g.up, 0, 0, 0};
-        put(g.t, v, 1.0f);
-      }
-    } else if (bone == 66 || bone == 67 || bone == 81 || bone == 82) {
-      for (const auto& [t, a] : lids) put(t, kPoseBlink.v[i], a);
-    } else {
-      for (const auto& [t, a] : brows) put(t, kPoseBrows.v[i], a);
-    }
-    put(ticks, kNone, 0.0f);
-    Thin(turns[size_t(i)], 0.006f);
-    Thin(places[size_t(i)], 0.0006f);
-  }
-  FaceClip clip;
-  clip.start_ms = uint32_t(origin);
-  clip.length_ms = uint32_t(ticks * 1000 / 60);
-  clip.ska = Ska(turns, places, ticks);
-  return clip;
-}
-
 }  // namespace
 
 FaceClip FaceClipOf(uint32_t start_ms, std::span<const FaceFrame> frames) {
@@ -593,7 +802,8 @@ bool EnglishLyrics(const std::vector<Lyric>& lyrics) {
   int english = 0, written = 0;
   for (const Lyric& l : lyrics) {
     if (!l.text.empty() && l.text.back() == '-') continue;  // a piece of a word
-    for (const std::string& w : LyricWords(l.text)) {
+    for (const std::string& word : LyricWords(l.text)) {
+      const std::string w = NoApostrophe(word);
       english += int(kEnglish.count(w));
       written += int(kWritten.count(w));
     }
@@ -601,43 +811,10 @@ bool EnglishLyrics(const std::vector<Lyric>& lyrics) {
   return english > written;
 }
 
-std::string MouthSounds(const std::string& text, bool english) {
-  std::string out;
-  for (const std::string& w : LyricWords(text)) out += english ? English(w) : AsWritten(w);
-  return out;
-}
-
-std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics) {
-  const bool english = EnglishLyrics(lyrics);
-  std::vector<Syllable> all;
-  for (size_t i = 0; i < lyrics.size(); ++i) {
-    const Lyric& l = lyrics[i];
-    const std::string sounds = MouthSounds(l.text, english);
-    if (sounds.empty() || !(l.start >= 0)) continue;
-    const int vowels = int(std::count_if(sounds.begin(), sounds.end(), IsVowel));
-    // How long it is sung: as the chart says, else until the next one; never more than a held note's while.
-    double end = l.end > l.start ? l.end : l.start + 220.0 * std::max(vowels, 1) + 380.0;
-    if (i + 1 < lyrics.size() && lyrics[i + 1].start > l.start) end = std::min(end, lyrics[i + 1].start);
-    if (end < l.start + 60) end = l.start + 60;
-    Syllables(sounds, l.start, end, all);
-  }
-  std::stable_sort(all.begin(), all.end(), [](const Syllable& a, const Syllable& b) { return a.start < b.start; });
-
-  std::vector<FaceClip> out;
-  Random random{uint32_t(all.size()) * 2654435761u + 7u};
-  constexpr double kApart = 3500, kLongest = 45000;
-  for (size_t i = 0; i < all.size();) {
-    size_t end = i + 1;
-    while (end < all.size() && all[end].start - all[end - 1].end < kApart) {
-      // A long stretch is cut at a pause.
-      if (all[end].start - all[i].start > kLongest && all[end].start - all[end - 1].end > 1900) break;
-      if (all[end].start - all[i].start > kLongest * 2) break;
-      ++end;
-    }
-    out.push_back(MakeClip(std::vector<Syllable>(all.begin() + std::ptrdiff_t(i), all.begin() + std::ptrdiff_t(end)), random));
-    i = end;
-  }
-  return out;
+std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force) {
+  const std::vector<Syllable> syllables = SyllablesOf(lyrics);
+  if (syllables.empty() || syllables.back().start > 6e6) return {};
+  return MakeRockBandFaceClips({FaceOf(syllables, force)}, {});
 }
 
 }  // namespace launcher
