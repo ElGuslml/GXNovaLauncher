@@ -130,12 +130,13 @@ struct CustomSong {
   std::map<std::string, CustomSection> sections;
   std::vector<std::u16string> section_names;  // the guitar markers' texts (CustomMarkerKey)
   StageShow show;                             // the lights, the cameras, the band (stage_show.h)
-  std::vector<FaceClip> faces;                // the singer's face, in order (lip_sync.h)
+  // The faces' own animations, in order (lip_sync.h): the guitarist's, the bassist's, the drummer's, the singer's.
+  std::array<std::vector<FaceClip>, 4> faces;
 };
 // The key a guitar marker names its section by: its text's, as the pak's .qs files write it.
 uint32_t CustomMarkerKey(const std::u16string& name);
 // The song's pak (<id>_song.pak.xen) as the imported songs' are laid out: the .note, the .mid.qb's empty arrays, the
-// section names in the five languages, the song's show and its singer's face.
+// section names in the five languages, the song's show and its singers' faces.
 std::vector<uint8_t> CustomSongPak(const CustomSong& song);
 
 }  // namespace launcher

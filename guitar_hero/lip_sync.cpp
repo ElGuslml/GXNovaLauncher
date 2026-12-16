@@ -811,10 +811,16 @@ bool EnglishLyrics(const std::vector<Lyric>& lyrics) {
   return english > written;
 }
 
-std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force) {
+RockBandFace MakeLyricFace(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force) {
   const std::vector<Syllable> syllables = SyllablesOf(lyrics);
   if (syllables.empty() || syllables.back().start > 6e6) return {};
-  return MakeRockBandFaceClips({FaceOf(syllables, force)}, {});
+  return FaceOf(syllables, force);
+}
+
+std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force) {
+  const RockBandFace face = MakeLyricFace(lyrics, force);
+  if (face.frames.empty()) return {};
+  return MakeRockBandFaceClips({face}, {});
 }
 
 }  // namespace launcher

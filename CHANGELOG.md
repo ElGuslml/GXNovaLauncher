@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the others of the band sing too in the player's own songs (`guitar_hero/backing_voices.*`, GHWoRRecomp's
+  local_docs/163, phase 4), only while they do. The Beatles' songs: each one by his own face animation. Rock Band's:
+  the guitarist, the bassist and the drummer where the song marks them singing along, with the harmonies' own words
+  (HARM2, HARM3) where it has them, else the singer's. A chart: the guitarist and the bassist sing the lyrics in
+  parentheses; without any, every other line of the choruses (all of the last one's), but in metal. Each one a little
+  behind the singer, with eyes of their own. Every song is converted again at the next scan (converter 12).
 - Guitar Hero: the band of the player's own songs changes its faces with the song's parts (GHWoRRecomp's local_docs/163,
   phase 3): the game's own sets (hard, a frown, the teeth clenched, the mouth open, a smile, the eyes shut), by the part, the
   instrument and the genre, on the cameras' cuts, and the guitarist's every few seconds in a solo. The singer's changes

@@ -756,8 +756,8 @@ std::string_view FaceOf(Style style, Part part, int who, Random& random) {
 }
 
 // Each of the band's face, changed with the song's parts on the cameras' cuts, as the game's songs change it, and in a
-// solo every few seconds the guitarist's. The eyes are not shut for long. The singer's only while nothing is sung: the
-// change stops the animation that sings.
+// solo every few seconds the guitarist's. The eyes are not shut for long. Only while they do not sing: the change stops
+// the animation that sings.
 void Show::Faces() {
   const Style style = StyleOf(song.genre);
   static constexpr const char* kNames[] = {"guitarist", "bassist", "drummer", "vocalist"};
@@ -812,19 +812,12 @@ void Show::Faces() {
         t = double(song.beats[beat]);
       }
     }
-    if (who != kSinger) {
-      const std::string_view* last = nullptr;
-      for (const auto& [t, face] : plan) {
-        if (!last ? t > 0 || !face.empty() : *last != face) change(who, t, face);
-        last = &face;
-      }
-      continue;
-    }
-    // The singer's: what the plan has, where no animation of its own plays.
+    // What the plan has, where no animation of their own plays.
+    const auto& faces = song.faces[size_t(who)];
     std::string_view now;
     double from = 0;
-    for (size_t i = 0; i <= song.singer_faces.size(); ++i) {
-      const double to = i < song.singer_faces.size() ? song.singer_faces[i].first : end;
+    for (size_t i = 0; i <= faces.size(); ++i) {
+      const double to = i < faces.size() ? faces[i].first : end;
       if (to - from > 1500) {
         std::string_view face;
         for (const auto& [t, f] : plan) {
@@ -835,7 +828,7 @@ void Show::Faces() {
           if (t > from && t < to - 1000 && f != now) change(who, t, now = f);
         }
       }
-      if (i < song.singer_faces.size()) from = std::max(from, song.singer_faces[i].second + 150);
+      if (i < faces.size()) from = std::max(from, faces[i].second + 150);
     }
   }
 }
@@ -854,6 +847,17 @@ std::vector<std::pair<double, float>> SingingForce(const ShowSong& song) {
     if (part == Part::kPre || part == Part::kBridge || part == Part::kIntro) f -= 0.1f;
     if (part == Part::kInterlude || Has(Lower(name), {"quiet", "soft", "calm", "acoustic", "whisper"})) f -= 0.3f;
     out.emplace_back(t, std::clamp(f, 0.0f, 1.0f));
+  }
+  return out;
+}
+
+std::vector<std::pair<double, double>> SingAlongs(const ShowSong& song) {
+  std::vector<std::pair<double, double>> out;
+  if (StyleOf(song.genre) == Style::kMetal) return out;
+  for (size_t i = 0; i < song.sections.size(); ++i) {
+    Part part = Part::kVerse;
+    if (!PartOf(song.sections[i].second, part) || part != Part::kChorus) continue;
+    out.emplace_back(song.sections[i].first, i + 1 < song.sections.size() ? song.sections[i + 1].first : song.sections[i].first + 40000);
   }
   return out;
 }

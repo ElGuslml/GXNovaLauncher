@@ -199,7 +199,8 @@ struct Track {
   std::vector<float> opening, mouth;  // the lips apart; how much the mouth does
 };
 
-Track TrackOf(const RockBandFace& face) {
+// `eyes`: the frames ahead the lids and the brows are taken from, round the end: another's, who sings the same.
+Track TrackOf(const RockBandFace& face, size_t eyes = 0) {
   struct Use {
     uint8_t shape;
     const Part* part;
@@ -219,20 +220,28 @@ Track TrackOf(const RockBandFace& face) {
     }
   }
   Track out;
-  out.frames.resize(face.frames.size());
-  std::array<float, 256> weight{};
-  for (size_t t = 0; t < face.frames.size(); ++t) {
-    for (const auto& [shape, w] : face.frames[t]) weight[shape] = float(w) / 255.0f;
+  const size_t n = face.frames.size(), shapes = face.shapes.size();
+  out.frames.resize(n);
+  std::vector<uint8_t> weights(n * shapes);
+  for (size_t t = 0; t < n; ++t) {
+    if (t) std::copy_n(&weights[(t - 1) * shapes], shapes, &weights[t * shapes]);
+    for (const auto& [shape, w] : face.frames[t]) weights[t * shapes + shape] = w;
+  }
+  for (size_t t = 0; t < n; ++t) {
+    auto weight = [&](const Use& u) {
+      const bool mouth = u.part->kind == Kind::kMouth || u.part->kind == Kind::kCloses;
+      return float(weights[(mouth ? t : (t + eyes) % n) * shapes + u.shape]) / 255.0f * u.part->amount;
+    };
     Face &f = out.frames[t], closes{};
     float mouth = 0, lids = 0, lids_scale = 1;
     for (const Use& u : uses) {
-      if (u.part->kind == Kind::kLids) lids += std::max(0.0f, weight[u.shape] * u.part->amount * -u.part->pose->v[3][2]);
+      if (u.part->kind == Kind::kLids) lids += std::max(0.0f, weight(u) * -u.part->pose->v[3][2]);
     }
     // Two shapes on the lids close them once.
     if (lids > kClosed) lids_scale = kClosed / lids;
     for (const Use& u : uses) {
       const Kind kind = u.part->kind;
-      float w = weight[u.shape] * u.part->amount;
+      float w = weight(u);
       if (w == 0) continue;
       if (kind == Kind::kMouth || kind == Kind::kCloses) mouth += w, w *= kMouthAmount;
       if (kind == Kind::kLids) w *= lids_scale;
@@ -329,85 +338,21 @@ void Blink(Track& t) {
   }
 }
 
-}  // namespace
-
-std::vector<RockBandFace> ReadRockBandFaces(std::span<const uint8_t> milo) {
-  const Bytes b = Unpacked(milo);
-  std::vector<RockBandFace> out;
-  RockBandFace face;
-  for (size_t at = 0; at + 12 <= b.size() && out.size() < 8;) {
-    // A count of shapes is a small number, and so is the first name's length.
-    if (b[at] == 0 && b[at + 1] == 0 && b[at + 2] == 0 && b[at + 4] == 0 && b[at + 5] == 0 && b[at + 6] == 0 &&
-        ReadFace(b, at, face)) {
-      out.push_back(std::move(face));
-    } else {
-      ++at;
-    }
-  }
-  return out;
-}
-
-std::vector<FaceClip> MakeRockBandFaceClips(const std::vector<RockBandFace>& faces,
-                                            const std::vector<std::pair<double, double>>& sung) {
-  constexpr double kGoes = 0.35;  // of 171 songs the least is 0.56, but one of 0.13 that is not its song's
-  std::vector<Track> tracks;
-  for (const RockBandFace& f : faces) {
-    Track t = TrackOf(f);
-    if (std::find(f.shapes.begin(), f.shapes.end(), "jaw_open") != f.shapes.end()) Level(t, sung);
-    tracks.push_back(std::move(t));
-  }
-  if (tracks.empty()) return {};
-  // Of several, whoever sings: each sung stretch to the mouth that moves the most in it, the last one's unless another
-  // moves clearly more.
-  size_t best = 0;
-  double follows = sung.empty() ? 1 : -1;
-  for (size_t i = 0; i < tracks.size() && !sung.empty(); ++i) {
-    const double f = Follows(tracks[i], sung);
-    if (f > follows) follows = f, best = i;
-  }
-  Track face = tracks[best];
-  if (tracks.size() > 1) {
-    size_t now = best;
-    for (size_t i = 0; i < sung.size();) {
-      size_t stop = i + 1;
-      while (stop < sung.size() && sung[stop].first - sung[stop - 1].second < 700) ++stop;
-      const double from = sung[i].first - 500, to = sung[stop - 1].second + 500;
-      std::vector<double> moves;
-      for (const Track& t : tracks) {
-        double sum = 0;
-        for (size_t k = FrameAt(from, t.opening.size()); k < FrameAt(to, t.opening.size()); ++k) sum += std::max(0.0f, t.opening[k]);
-        moves.push_back(sum);
-      }
-      const size_t most = size_t(std::max_element(moves.begin(), moves.end()) - moves.begin());
-      if (moves[most] > 1.3 * moves[now]) now = most;
-      const double next = stop < sung.size() ? sung[stop].first - 500 : 1e12;
-      const Track& t = tracks[now];
-      const size_t n = std::min(face.frames.size(), t.frames.size());
-      for (size_t k = FrameAt(from, n); k < FrameAt(next, n); ++k) {
-        face.frames[k] = t.frames[k];
-        face.opening[k] = t.opening[k];
-        face.mouth[k] = t.mouth[k];
-      }
-      i = stop;
-    }
-    if (!sung.empty()) follows = Follows(face, sung);
-  }
-  if (follows < kGoes) return {};
-  Blink(face);
-
-  // The stretches where the mouth does something, five seconds of nothing between two of them; a long one cut where it
-  // does the least. The game's own idle face shows in between.
+// The animations of the stretches where the mouth does something (`moves` of a frame), five seconds of nothing between
+// two of them; a long one cut where it does the least. The game's own idle face shows in between.
+template <typename Moves>
+std::vector<FaceClip> ClipsOf(Track& face, const Moves& moves) {
   constexpr size_t kGap = 150, kLead = 15, kTail = 24, kLongest = 45 * 30, kShortest = 25 * 30, kFade = 9;
   const size_t n = face.frames.size();
   std::vector<FaceClip> out;
   for (size_t i = 0; i < n;) {
-    if (face.mouth[i] < 0.06f) {
+    if (!moves(i)) {
       ++i;
       continue;
     }
     size_t last = i;
     for (size_t k = i; k < n && k - last < kGap; ++k) {
-      if (face.mouth[k] >= 0.06f) last = k;
+      if (moves(k)) last = k;
     }
     const size_t from = i > kLead ? i - kLead : 0, to = std::min(n, last + kTail);
     for (size_t k = 0; k < kFade && from + k < to; ++k) {
@@ -432,6 +377,179 @@ std::vector<FaceClip> MakeRockBandFaceClips(const std::vector<RockBandFace>& fac
     }
     i = std::max(to, last + 1);
   }
+  return out;
+}
+
+// `t`'s face from frame `a` to `b` put into `face`, eased in and out.
+void Put(Track& face, const Track& t, size_t a, size_t b) {
+  constexpr size_t kEase = 5;
+  b = std::min({b, face.frames.size(), t.frames.size()});
+  for (size_t k = a; k < b; ++k) {
+    const float in = std::min(1.0f, float(std::min(k - a, b - 1 - k) + 1) / float(kEase + 1));
+    for (int bone = 0; bone < 30; ++bone) {
+      for (int c = 0; c < 6; ++c) {
+        float& x = face.frames[k].v[bone][c];
+        x += (t.frames[k].v[bone][c] - x) * in;
+      }
+    }
+    face.opening[k] = Opening(face.frames[k]);
+    face.mouth[k] = t.mouth[k];
+  }
+}
+Track Still(size_t frames) { return {std::vector<Face>(frames), std::vector<float>(frames), std::vector<float>(frames)}; }
+
+// Another of the band's, who only shows an animation while singing: the rest is the faces' the show gives.
+std::vector<FaceClip> SungClipsOf(Track& face) {
+  constexpr float kSings = 0.003f;
+  std::vector<FaceClip> out;
+  if (std::count_if(face.opening.begin(), face.opening.end(), [](float x) { return x > 2 * kSings; }) < 6) return out;
+  return ClipsOf(face, [&](size_t k) { return face.opening[k] > kSings; });
+}
+
+// The Beatles who are not singing the lead, each in his place: Paul the bassist, Ringo the drummer, George the guitarist
+// or John; with Paul at the microphone John has the bass.
+std::array<std::vector<FaceClip>, 3> OthersOf(const std::vector<RockBandFace>& faces, const std::vector<Track>& tracks,
+                                              const std::vector<size_t>& leads) {
+  const size_t none = faces.size();
+  auto who = [&](std::string_view name) {
+    for (size_t i = 0; i < faces.size(); ++i) {
+      if (faces[i].name == name) return i;
+    }
+    return none;
+  };
+  const size_t john = who("john"), paul = who("paul"), george = who("george"), ringo = who("ringo");
+  std::array<std::vector<FaceClip>, 3> out;
+  for (size_t place = 0; place < 3; ++place) {
+    auto in = [&](size_t lead) {
+      if (place == 2) return lead == ringo ? none : ringo;
+      if (place == 1) return lead == paul ? john : paul;
+      return lead == george ? john : george;
+    };
+    Track face = Still(leads.size());
+    for (size_t a = 0; a < leads.size();) {
+      size_t b = a + 1;
+      while (b < leads.size() && leads[b] == leads[a]) ++b;
+      if (const size_t i = in(leads[a]); i != none) Put(face, tracks[i], a, b);
+      a = b;
+    }
+    Blink(face);
+    out[place] = SungClipsOf(face);
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<RockBandFace> ReadRockBandFaces(std::span<const uint8_t> milo) {
+  const Bytes b = Unpacked(milo);
+  std::vector<RockBandFace> out;
+  RockBandFace face;
+  std::string name;  // the last one before the data: "paul.lipsync"
+  constexpr std::string_view kName = ".lipsync";
+  for (size_t at = 0; at + 12 <= b.size() && out.size() < 8;) {
+    if (b[at] == '.' && std::equal(kName.begin(), kName.end(), b.begin() + std::ptrdiff_t(at))) {
+      size_t from = at;
+      while (from > 0 && at - from < 32 && b[from - 1] >= 'a' && b[from - 1] <= 'z') --from;
+      name.assign(b.begin() + std::ptrdiff_t(from), b.begin() + std::ptrdiff_t(at));
+    }
+    // A count of shapes is a small number, and so is the first name's length.
+    if (b[at] == 0 && b[at + 1] == 0 && b[at + 2] == 0 && b[at + 4] == 0 && b[at + 5] == 0 && b[at + 6] == 0 &&
+        ReadFace(b, at, face)) {
+      face.name = name;
+      out.push_back(std::move(face));
+    } else {
+      ++at;
+    }
+  }
+  return out;
+}
+
+std::vector<FaceClip> MakeRockBandFaceClips(const std::vector<RockBandFace>& faces,
+                                            const std::vector<std::pair<double, double>>& sung,
+                                            std::array<std::vector<FaceClip>, 3>* others) {
+  constexpr double kGoes = 0.35;  // of 171 songs the least is 0.56, but one of 0.13 that is not its song's
+  std::vector<Track> tracks;
+  for (const RockBandFace& f : faces) {
+    Track t = TrackOf(f);
+    if (std::find(f.shapes.begin(), f.shapes.end(), "jaw_open") != f.shapes.end()) Level(t, sung);
+    tracks.push_back(std::move(t));
+  }
+  if (tracks.empty()) return {};
+  // Of several, whoever sings: each sung stretch to the mouth that moves the most in it, the last one's unless another
+  // moves clearly more.
+  size_t best = 0;
+  double follows = sung.empty() ? 1 : -1;
+  for (size_t i = 0; i < tracks.size() && !sung.empty(); ++i) {
+    const double f = Follows(tracks[i], sung);
+    if (f > follows) follows = f, best = i;
+  }
+  Track face = tracks[best];
+  std::vector<size_t> leads(face.frames.size(), best);  // whose the singer's face is, a frame at a time
+  if (tracks.size() > 1) {
+    size_t now = best;
+    for (size_t i = 0; i < sung.size();) {
+      size_t stop = i + 1;
+      while (stop < sung.size() && sung[stop].first - sung[stop - 1].second < 700) ++stop;
+      const double from = sung[i].first - 500, to = sung[stop - 1].second + 500;
+      std::vector<double> moves;
+      for (const Track& t : tracks) {
+        double sum = 0;
+        for (size_t k = FrameAt(from, t.opening.size()); k < FrameAt(to, t.opening.size()); ++k) sum += std::max(0.0f, t.opening[k]);
+        moves.push_back(sum);
+      }
+      const size_t most = size_t(std::max_element(moves.begin(), moves.end()) - moves.begin());
+      if (moves[most] > 1.3 * moves[now]) now = most;
+      const double next = stop < sung.size() ? sung[stop].first - 500 : 1e12;
+      const Track& t = tracks[now];
+      const size_t n = std::min(face.frames.size(), t.frames.size());
+      for (size_t k = FrameAt(from, n); k < FrameAt(next, n); ++k) {
+        face.frames[k] = t.frames[k];
+        face.opening[k] = t.opening[k];
+        face.mouth[k] = t.mouth[k];
+        leads[k] = now;
+      }
+      i = stop;
+    }
+    if (!sung.empty()) follows = Follows(face, sung);
+  }
+  if (follows < kGoes) return {};
+  Blink(face);
+  if (others && faces.size() > 1) *others = OthersOf(faces, tracks, leads);
+  return ClipsOf(face, [&](size_t k) { return face.mouth[k] >= 0.06f; });
+}
+
+std::vector<FaceClip> MakeBackingFaceClips(const std::vector<BackingPart>& parts, size_t place) {
+  // Who sings the same is a frame or two behind, with a mouth a little smaller and eyes of their own.
+  static constexpr float kAmount[] = {0.95f, 0.88f, 0.82f};
+  static constexpr size_t kEyes[] = {30 * 37, 30 * 71, 30 * 109};
+  static constexpr uint32_t kBehind[] = {35, 60, 80};
+  constexpr double kBefore = 420, kAfter = 450;
+  place = std::min<size_t>(place, 2);
+  std::vector<std::pair<const RockBandFace*, Track>> tracks;
+  size_t frames = 0;
+  for (const BackingPart& p : parts) {
+    if (p.face->frames.empty()) continue;
+    if (std::none_of(tracks.begin(), tracks.end(), [&](const auto& t) { return t.first == p.face; })) {
+      tracks.emplace_back(p.face, TrackOf(*p.face, kEyes[place]));
+    }
+    frames = std::max(frames, p.face->frames.size());
+  }
+  if (!frames) return {};
+  Track face = Still(frames);
+  for (const BackingPart& p : parts) {
+    for (const auto& [from, t] : tracks) {
+      if (from == p.face) Put(face, t, FrameAt(p.from - kBefore, frames), FrameAt(p.to + kAfter, frames));
+    }
+  }
+  for (size_t k = 0; k < frames; ++k) {
+    for (int b = 0; b < 30; ++b) {
+      if (b == 3 || b == 4) continue;  // the lids
+      for (float& x : face.frames[k].v[b]) x *= kAmount[place];
+    }
+    face.opening[k] *= kAmount[place];
+  }
+  std::vector<FaceClip> out = SungClipsOf(face);
+  for (FaceClip& c : out) c.start_ms += kBehind[place];
   return out;
 }
 

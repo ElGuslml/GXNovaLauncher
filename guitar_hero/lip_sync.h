@@ -14,6 +14,8 @@
 
 namespace launcher {
 
+struct RockBandFace;  // rb_face.h
+
 // A lyric: when it is sung (ms) and when it ends (0: not known, the next one or a moment later), as the chart writes
 // it, UTF-8 ("Hel-", "lo").
 struct Lyric {
@@ -39,6 +41,9 @@ FaceClip FaceClipOf(uint32_t start_ms, std::span<const FaceFrame> frames);
 // The animations of a song's lyrics, in order: one for each stretch that is sung, so that the game's own idle face
 // shows in between. `lyrics` in order. `force`: how hard the song is sung from a time (ms) on, 0 softly, 1 at its loudest.
 std::vector<FaceClip> MakeFaceClips(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force = {});
+
+// The whole song's face they are made from; without frames when nothing is sung.
+RockBandFace MakeLyricFace(const std::vector<Lyric>& lyrics, const std::vector<std::pair<double, float>>& force = {});
 
 // Whether the lyrics are English's (else they are read as they are written).
 bool EnglishLyrics(const std::vector<Lyric>& lyrics);

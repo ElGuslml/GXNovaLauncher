@@ -33,6 +33,7 @@
 #include "gh_formats.h"
 #include "launcher_log.h"
 #include "loudness.h"
+#include "backing_voices.h"
 #include "rb_face.h"
 #include "rockband_import.h"
 #include "sng_file.h"
@@ -48,7 +49,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 11;  // 11: the band's faces by part
+constexpr int kConverterVersion = 12;  // 12: the others who sing
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 2;  // 2: Rock Band's own face animation
 
@@ -322,6 +323,11 @@ struct Source {
     std::vector<std::pair<int64_t, std::string>> texts;  // the lyric events, as written
     std::vector<std::pair<int64_t, int64_t>> phrases, star;
   } sing;
+  // The others who sing: the second and the third voice, and when the guitarist, the bassist and the drummer sing along.
+  // `told`: the song says when somebody does.
+  std::array<std::vector<Sung>, 2> harmonies;
+  std::array<std::vector<std::pair<int64_t, int64_t>>, 3> along;
+  bool told = false;
   Ini song;  // a .chart's [Song]
 };
 
@@ -1046,8 +1052,9 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
   Source out;
   const std::vector<MidiTrack> tracks = ReadMidi(file, out.resolution);
   // A track's part: the first of its names that is one (some files have a stray name before it).
-  static constexpr const char* kNames[] = {"PART GUITAR", "T1 GEMS",     "PART BASS", "PART RHYTHM",
-                                           "PART DRUMS",  "PART VOCALS", "HARM1",     "EVENTS"};
+  static constexpr const char* kNames[] = {"PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS",
+                                           "PART VOCALS", "HARM1",   "HARM2",     "HARM3",       "PART HARM2",
+                                           "PART HARM3",  "VENUE",   "EVENTS"};
   std::map<std::string, const MidiTrack*> named;
   for (const MidiTrack& t : tracks) {
     for (const MidiEvent& e : t) {
@@ -1162,6 +1169,45 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
       if (sung ? any_note(name, 36, 84) : std::any_of(it->second->begin(), it->second->end(), words)) voice = it->second;
     }
   }
+  // The others' voices, each lyric as long as its note.
+  for (size_t v = 0; v < 2; ++v) {
+    for (const char* name : {v ? "HARM3" : "HARM2", v ? "PART HARM3" : "PART HARM2"}) {
+      const auto it = named.find(name);
+      if (it == named.end() || !out.harmonies[v].empty()) continue;
+      out.told = true;
+      std::map<int64_t, int64_t> ends;
+      std::array<int64_t, 128> begun;
+      begun.fill(-1);
+      for (const MidiEvent& e : *it->second) {
+        if ((e.kind != 0x90 && e.kind != 0x80) || e.note < 36 || e.note > 84) continue;
+        if (e.kind == 0x90) {
+          begun[e.note] = e.tick;
+        } else if (begun[e.note] >= 0) {
+          ends[std::exchange(begun[e.note], -1)] = e.tick;
+        }
+      }
+      for (const MidiEvent& e : *it->second) {
+        if (!words(e)) continue;
+        if (const auto end = ends.find(e.tick); end != ends.end()) AddLyric(out.harmonies[v], e.tick, end->second, MidiText(e));
+      }
+    }
+  }
+  // Rock Band's marks of who sings along: 87 the guitarist, 85 the bassist, 86 the drummer.
+  if (const auto it = named.find("VENUE"); it != named.end()) {
+    static constexpr int kMarks[] = {87, 85, 86};
+    for (size_t who = 0; who < 3; ++who) {
+      int64_t begun = -1;
+      for (const MidiEvent& e : *it->second) {
+        if ((e.kind != 0x90 && e.kind != 0x80) || e.note != kMarks[who]) continue;
+        if (e.kind == 0x90) {
+          if (begun < 0) begun = e.tick;
+        } else if (begun >= 0) {
+          out.along[who].emplace_back(begun, e.tick);
+          begun = -1;
+        }
+      }
+    }
+  }
   // Its notes, its phrases (105 and 106), its overdrive (116), and its lyrics, each as long as the note it starts with
   // (the mouth's and the show's).
   if (voice) {
@@ -1223,10 +1269,10 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
 
 // convert.
 // `heard`: the drummer's hits heard in the audio (drum_hits.h), for a chart without drums. `faces`: Rock Band's own
-// animation of the singer's face (rb_face.h).
+// animation of the singer's face (rb_face.h), The Beatles' of each of them. `rock_band`: the song says who sings.
 Converted Convert(const Source& source, const Ini& ini, const std::string& id, int64_t length_ms,
                   const std::vector<std::pair<double, DrumPiece>>* heard = nullptr,
-                  const std::vector<RockBandFace>& faces = {}) {
+                  const std::vector<RockBandFace>& faces = {}, bool rock_band = false) {
   const int res = source.resolution;
   // Where tick 0 is in the audio: song.ini's delay (ms), else the chart's Offset (seconds), both added to the notes'
   // times (measured on a song with an Offset of 0.31: its notes meet the audio's attacks 0.30 s later).
@@ -1333,15 +1379,19 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
   for (auto& [name, section] : sung.sections) out.song.sections[name] = std::move(section);
 
   // The singer's mouth. A phrase's end comes a while after its last syllable's.
-  std::vector<Lyric> lyrics;
-  for (const Source::Sung& l : source.lyrics) {
-    Lyric y;
-    y.start = map.Ms(l.tick);
-    if (l.end) y.end = std::min(map.Ms(l.end), source.vocals ? 1e9 : y.start + 1500.0);
-    y.exact = source.vocals;
-    y.text = l.text;
-    lyrics.push_back(std::move(y));
-  }
+  auto timed = [&](const std::vector<Source::Sung>& in, bool exact) {
+    std::vector<Lyric> list;
+    for (const Source::Sung& l : in) {
+      Lyric y;
+      y.start = map.Ms(l.tick);
+      if (l.end) y.end = std::min(map.Ms(l.end), exact ? 1e9 : y.start + 1500.0);
+      y.exact = exact;
+      y.text = l.text;
+      list.push_back(std::move(y));
+    }
+    return list;
+  };
+  std::vector<Lyric> lyrics = timed(source.lyrics, source.vocals);
 
   // The show.
   ShowSong show;
@@ -1365,11 +1415,29 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
     }
   }
   std::sort(show.sung.begin(), show.sung.end());
+  // The band's faces: the singer's, and those of the others who sing.
+  constexpr size_t kSinger = 3;
+  std::vector<FaceClip>& singer = out.song.faces[kSinger];
+  std::array<std::vector<FaceClip>, 3> others;
   if (!faces.empty()) {
-    out.song.faces = MakeRockBandFaceClips(faces, show.sung);
-    out.own_face = !out.song.faces.empty();
+    singer = MakeRockBandFaceClips(faces, show.sung, &others);
+    out.own_face = !singer.empty();
   }
-  if (out.song.faces.empty()) out.song.faces = MakeFaceClips(lyrics, SingingForce(show));
+  if (singer.empty()) singer = MakeFaceClips(lyrics, SingingForce(show));
+  if (faces.size() < 2 || !out.own_face) {
+    BackingSource backing;
+    if (out.own_face) backing.singer = &faces.front();
+    backing.lyrics = lyrics;
+    for (size_t v = 0; v < 2; ++v) backing.harmonies[v] = timed(source.harmonies[v], true);
+    for (size_t who = 0; who < 3; ++who) {
+      for (const auto& [a, b] : source.along[who]) backing.along[who].emplace_back(map.Ms(a), map.Ms(b));
+    }
+    backing.told = rock_band || source.told;
+    backing.choruses = SingAlongs(show);
+    backing.force = SingingForce(show);
+    others = BackingFaces(backing);
+  }
+  for (size_t who = 0; who < 3; ++who) out.song.faces[who] = std::move(others[who]);
   auto gems = [&](const Part& part) {
     std::vector<ShowSong::Gem> list;
     for (int d : {3, 2, 1, 0}) {
@@ -1385,7 +1453,9 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
   } else {
     for (const auto& [tick, piece] : source.hits) show.drums.emplace_back(map.Ms(tick), piece);
   }
-  for (const FaceClip& f : out.song.faces) show.singer_faces.emplace_back(f.start_ms, double(f.start_ms) + f.length_ms);
+  for (size_t who = 0; who < 4; ++who) {
+    for (const FaceClip& f : out.song.faces[who]) show.faces[who].emplace_back(f.start_ms, double(f.start_ms) + f.length_ms);
+  }
   out.song.show = MakeStageShow(show);
   return out;
 }
@@ -2158,7 +2228,8 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   try {
     std::vector<RockBandFace> faces;
     if (w.rock_band) faces = ReadRockBandFaces(ReadRockBandFace(*w.rock_band));
-    c = Convert(source, w.ini, w.id, int64_t(audio.frames * 1000 / audio.rate), heard ? &drummer.hits : nullptr, faces);
+    c = Convert(source, w.ini, w.id, int64_t(audio.frames * 1000 / audio.rate), heard ? &drummer.hits : nullptr, faces,
+                w.rock_band.has_value());
     if (!faces.empty() && !c.own_face) {
       Log("clone hero: %s: Rock Band's face animation does not follow its singing: one from the lyrics",
           Utf8Of(w.folder).c_str());

@@ -3036,13 +3036,18 @@ Bytes CustomSongPak(const CustomSong& song) {
   SortRows(rows);
 
   std::vector<OutItem> items;
-  // The singer's face: each animation at its time, as the disc's songs play theirs.
+  // The faces of those who sing: each animation at its time, as the disc's songs play theirs.
   auto face = [&](size_t i) { return K(song.id + "_face_" + std::to_string(i + 1)); };
+  std::vector<std::pair<const FaceClip*, const char*>> clips;
+  for (const auto& [who, name] : {std::pair{3, "vocalist"}, {0, "guitarist"}, {1, "bassist"}, {2, "drummer"}}) {
+    for (const FaceClip& f : song.faces[size_t(who)]) clips.emplace_back(&f, name);
+  }
+  std::stable_sort(clips.begin(), clips.end(), [](const auto& a, const auto& b) { return a.first->start_ms < b.first->start_ms; });
   std::vector<ValuePtr> faces;
-  for (size_t i = 0; i < song.faces.size(); ++i) {
-    faces.push_back(StructV({C(0x01, K("time"), WordV(song.faces[i].start_ms)),
+  for (size_t i = 0; i < clips.size(); ++i) {
+    faces.push_back(StructV({C(0x01, K("time"), WordV(clips[i].first->start_ms)),
                              C(0x0D, K("scr"), WordV(K("band_playfacialanim"))),
-                             C(0x0A, K("params"), StructV({C(0x0D, K("name"), WordV(K("vocalist"))),
+                             C(0x0A, K("params"), StructV({C(0x0D, K("name"), WordV(K(clips[i].second))),
                                                            C(0x0D, K("anim"), WordV(face(i)))}))}));
   }
   for (const char* suf : kMidItems) {
@@ -3111,7 +3116,7 @@ Bytes CustomSongPak(const CustomSong& song) {
   }
   out.push_back(MakeEntry(K(".qb"), K("songs\\" + song.id + ".perf.xml.qb"), name, PerfXml(song.id, events)));
   out.push_back(MakeEntry(K(".perf"), K("songs/" + song.id + ".perf"), name, std::move(perf)));
-  for (size_t i = 0; i < song.faces.size(); ++i) out.push_back(MakeEntry(kSka, face(i), face(i), song.faces[i].ska));
+  for (size_t i = 0; i < clips.size(); ++i) out.push_back(MakeEntry(kSka, face(i), face(i), clips[i].first->ska));
   return ghqb::WritePak(out);
 }
 

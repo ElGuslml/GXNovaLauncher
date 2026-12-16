@@ -20,7 +20,8 @@ struct ShowSong {
   std::vector<uint32_t> beats;
   std::vector<std::pair<double, std::string>> sections;
   std::vector<std::pair<double, double>> sung;  // in any order, over one another or not
-  std::vector<std::pair<double, double>> singer_faces;  // the singer's own face animations, from when to when
+  // Their own face animations, from when to when: the guitarist's, the bassist's, the drummer's, the singer's.
+  std::array<std::vector<std::pair<double, double>>, 4> faces;
   struct Gem {
     double t = 0;
     uint32_t frets = 0;  // bits 0-4; none: the open note
@@ -55,6 +56,9 @@ struct StageShow {
 };
 
 StageShow MakeStageShow(const ShowSong& song);
+
+// The choruses (ms) the rest of the band may join in: none in metal.
+std::vector<std::pair<double, double>> SingAlongs(const ShowSong& song);
 
 // How hard the song is sung from each of its sections (ms) on, 0 to 1: its genre's, more in the choruses, less in the calm
 // parts.
