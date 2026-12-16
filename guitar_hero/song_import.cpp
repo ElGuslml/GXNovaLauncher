@@ -1164,9 +1164,10 @@ std::vector<Cam> Autocut(std::vector<Cam> notes) {
 }
 
 const uint32_t kCamNote = K("gh5_camera_note"), kActorLoops = K("gh5_actor_loops");
+const uint32_t kActorLoopLists = K("gh6_actor_loops");
 
 // ghm_song._actor_loops.
-Bytes ActorLoops(const std::string& sex, const std::array<std::array<std::string, 2>, 3>& loops = {}) {
+Bytes ActorLoops(const std::string& sex) {
   std::vector<uint32_t> w;
   auto member = [&](const char* pak, const char* st) {
     for (uint32_t x : {K(pak), K(st), K("guitarist_finger_anims_car_" + sex), K("fret_anims_rocker"),
@@ -1174,19 +1175,34 @@ Bytes ActorLoops(const std::string& sex, const std::array<std::array<std::string
       w.push_back(x);
     }
   };
-  for (size_t i = 0; i < 3; ++i) {  // a loop's set is named after it
-    const std::string& loop = loops[i][sex == "female" ? 1 : 0];
-    if (loop.empty()) {
-      member(i < 2 ? "l_guit_jeffs_lowkey_anims" : "l_sing_jeffs_lowkey_anims",
-             i < 2 ? "L_GUIT_JeffS_Lowkey_anims_set" : "L_SING_JeffS_Lowkey_anims_set");
-    } else {
-      member(loop.c_str(), (loop + "_set").c_str());
-    }
+  for (size_t i = 0; i < 3; ++i) {
+    member(i < 2 ? "l_guit_jeffs_lowkey_anims" : "l_sing_jeffs_lowkey_anims",
+           i < 2 ? "L_GUIT_JeffS_Lowkey_anims_set" : "L_SING_JeffS_Lowkey_anims_set");
   }
   member("l_guit_jeffs_lowkey_anims", "L_GUIT_JeffS_Lowkey_anims_set");
   for (uint32_t x : {K("L_DRUM_Loops_Standard_anims"), 0xFD6E3D97u, K("facial_anims_" + sex + "_rocker")}) w.push_back(x);
   Bytes out;
   for (uint32_t x : w) A32(out, x);
+  return out;
+}
+
+// The record of Warriors of Rock's own songs: the animations to load for each of the band (guitarist, bassist, singer,
+// second guitarist, drummer), fifty names at most; a loop, then its cameras'. The song's band_playloop events play them.
+Bytes ActorLoopLists(const std::string& sex, const std::array<std::array<std::vector<std::string>, 2>, 3>& loops) {
+  Bytes out;
+  for (size_t who = 0; who < 5; ++who) {
+    std::vector<uint32_t> names;
+    if (who < 3) {
+      const int cameras = who == 2 ? 2 : 3;
+      for (const std::string& loop : loops[who][sex == "female" ? 1 : 0]) {
+        if (names.size() + 1 + size_t(cameras) > 50) break;
+        names.push_back(K(loop));
+        for (int c = 1; c <= cameras; ++c) names.push_back(K(loop + "_c0" + std::to_string(c)));
+      }
+    }
+    names.resize(50, 0);
+    for (uint32_t n : names) A32(out, n);
+  }
   return out;
 }
 
@@ -3061,8 +3077,9 @@ Bytes CustomSongPak(const CustomSong& song) {
                           std::pair{"male", "alt_"}}) {
     A32(perf, K(std::string("car_") + sex + "_" + alt + "anim_struct_" + song.id));
     A32(perf, 1);
-    A32(perf, kActorLoops);
-    Append(perf, ActorLoops(sex, song.show.loops));
+    const bool lists = !song.show.loops[0][0].empty();
+    A32(perf, lists ? kActorLoopLists : kActorLoops);
+    Append(perf, lists ? ActorLoopLists(sex, song.show.loops) : ActorLoops(sex));
   }
   std::vector<ValuePtr> events;
   for (const ShowEvent& e : song.show.events) {

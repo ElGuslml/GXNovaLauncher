@@ -1,6 +1,6 @@
 // The show of a song of the player's own (clonehero_import.h): the lights, the cameras, the hands on the necks, the
 // drummer, the crowd and the band's way of moving, made from its chart by the rules the game's own songs follow (how
-// each number was read: GHWoRRecomp's local_docs/136-stage-show.md). The same song gives the same show.
+// each number was read: GHWoRRecomp's local_docs/136-stage-show.md, 162). The same song gives the same show.
 
 #pragma once
 
@@ -19,7 +19,7 @@ struct ShowSong {
   std::string id, genre;
   std::vector<uint32_t> beats;
   std::vector<std::pair<double, std::string>> sections;
-  std::vector<std::pair<double, double>> sung;
+  std::vector<std::pair<double, double>> sung;  // in any order, over one another or not
   struct Gem {
     double t = 0;
     uint32_t frets = 0;  // bits 0-4; none: the open note
@@ -47,8 +47,9 @@ struct StageShow {
   };
   std::vector<Cut> cuts;
   std::vector<ShowEvent> events;  // in order
-  // The band's loops (<name>_anims): the guitarist's, the bassist's, the singer's; a man's and a woman's.
-  std::array<std::array<std::string, 2>, 3> loops;
+  // The band's loops, the animations its band_playloop events change between (the game loads the listed ones): the
+  // guitarist's, the bassist's, the singer's; a man's and a woman's. Empty: the game's set of one song.
+  std::array<std::array<std::vector<std::string>, 2>, 3> loops;
 };
 
 StageShow MakeStageShow(const ShowSong& song);

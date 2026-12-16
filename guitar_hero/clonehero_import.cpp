@@ -47,7 +47,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 8;  // 8: the loudness by BS.1770 over the whole song, a limiter
+constexpr int kConverterVersion = 9;  // 9: the band's loops by part, the microphone down in the pauses
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 1;
 
@@ -1351,6 +1351,14 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
     const double next = i + 1 < lyrics.size() ? lyrics[i + 1].start : 1e18;
     const double stop = lyrics[i].end > lyrics[i].start ? lyrics[i].end : lyrics[i].start + 800.0;
     show.sung.emplace_back(lyrics[i].start, std::min(stop, next));
+  }
+  // The singer's part's notes too: a lyric that is a whole line is sung for longer than one word.
+  if (const auto it = out.song.sections.find("vocals"); it != out.song.sections.end() && it->second.size == 7) {
+    const auto& d = it->second.data;  // a time, a length, a pitch
+    for (size_t at = 0; at + 7 <= d.size(); at += 7) {
+      const double t = double(uint32_t(d[at]) << 24 | uint32_t(d[at + 1]) << 16 | uint32_t(d[at + 2]) << 8 | d[at + 3]);
+      show.sung.emplace_back(t, t + (d[at + 4] << 8 | d[at + 5]));
+    }
   }
   auto gems = [&](const Part& part) {
     std::vector<ShowSong::Gem> list;

@@ -88,12 +88,19 @@ bool PartOf(const std::string& name, Part& part) {
   return false;
 }
 
+// A pause in the singing this long takes the microphone down; a shorter one does not (as the game's songs: of 221 from
+// 2 to 4 seconds, 8). A breath under the second is none.
+constexpr double kPause = 4000, kBreath = 1200;
+
 struct Show {
   const ShowSong& song;
   Random random;
   StageShow out;
   std::vector<Span> spans;
   double end = 0;
+  std::vector<std::pair<double, double>> voice;  // the stretches sung, a breath inside them
+  std::vector<std::pair<uint32_t, uint32_t>> silent;  // from a cut to another: the microphone down
+  uint32_t playing[2] = {0, 0};  // the cut from which the guitarist and the bassist play
 
   explicit Show(const ShowSong& s) : song(s), random(s.id) {}
 
@@ -109,12 +116,17 @@ struct Show {
     const size_t i = std::min(BeatAt(t), n - 2);
     return std::clamp(double(song.beats[i + 1]) - song.beats[i], 120.0, 4000.0);
   }
+  // Whether a shot is the singer's: sung from near its start to near its end, and most of it.
   bool Sung(double from, double to) const {
-    for (const auto& [a, b] : song.sung) {
+    double all = 0, first = 1e18, last = -1e18;
+    for (const auto& [a, b] : voice) {
+      if (b <= from) continue;
       if (a >= to) break;
-      if (b + 400 > from) return true;
+      all += std::min(b, to) - std::max(a, from);
+      first = std::min(first, std::max(a, from));
+      last = std::max(last, std::min(b, to));
     }
-    return false;
+    return all >= 0.6 * (to - from) && first - from <= kBreath && to - last <= kBreath;
   }
   // The guitar's notes a second.
   double Busy(double from, double to) const {
@@ -126,7 +138,9 @@ struct Show {
   }
 
   void Parts();
+  void Voice();
   void Lights();
+  std::vector<size_t> CutBeats();
   void Cameras();
   void Hands();
   void Drummer();
@@ -171,6 +185,19 @@ void Show::Parts() {
       }
     }
     spans.push_back({marks[i].first, stop, part});
+  }
+}
+
+void Show::Voice() {
+  std::vector<std::pair<double, double>> all = song.sung;
+  std::sort(all.begin(), all.end());
+  for (const auto& [a, b] : all) {
+    if (b <= a) continue;
+    if (!voice.empty() && a - voice.back().second < kBreath) {
+      voice.back().second = std::max(voice.back().second, b);
+    } else {
+      voice.emplace_back(a, b);
+    }
   }
 }
 
@@ -260,7 +287,7 @@ void Show::Lights() {
       note(from, random.Of<uint32_t>({{23u, 2}, {27u, 2}, {31u, 1}}));
     }
   }
-  if (!song.sung.empty()) note(std::max(2.0, song.sung.front().first - 300), kSingerSpotOn);
+  if (!voice.empty()) note(std::max(2.0, voice.front().first - 300), kSingerSpotOn);
   std::stable_sort(all.begin(), all.end(), [](const Light& a, const Light& b) {
     const int64_t x = std::llround(a.t), y = std::llround(b.t);
     return x != y ? x < y : a.order < b.order;
@@ -273,11 +300,11 @@ void Show::Lights() {
 
 // --- the cameras ------------------------------------------------------------------------------------------------------
 
-// The shots (CameraCuts_NoteMapping), each about as often as the game's songs take it (11,348 cuts).
-void Show::Cameras() {
-  enum Who { kGuitarist, kSinger, kBassist, kDrummer, kStage };
-  const bool drummer = !song.drums.empty(), singer = !song.sung.empty();
-  std::vector<size_t> at;  // the beats cut at
+// The beats the cameras cut at. The band changes what it does on a cut, as in every one of the game's songs (a loop starts
+// over without a blend): the cuts where the singer puts the microphone down and takes it up again, and where the guitar
+// and the bass begin, are made sure of.
+std::vector<size_t> Show::CutBeats() {
+  std::vector<size_t> at;
   // Every part starts with a cut; inside, every two to eight beats, from 1.2 to 6 seconds.
   for (size_t i = 0; i < spans.size(); ++i) {
     size_t b = i ? BeatAt(spans[i].start) : 0;
@@ -296,6 +323,68 @@ void Show::Cameras() {
   }
   std::sort(at.begin(), at.end());
   at.erase(std::unique(at.begin(), at.end()), at.end());
+  if (at.empty()) return at;
+
+  const auto time = [&](size_t b) { return b == at.front() ? 0.0 : double(song.beats[b]); };
+  std::vector<size_t> kept;
+  // The cut in a window, its first or its last one; without one, a beat of it.
+  const auto cut_in = [&](double low, double high, bool first, size_t& cut) {
+    bool found = false;
+    for (size_t b : at) {
+      if (time(b) < low || time(b) > high) continue;
+      if (!found || !first) cut = b;
+      found = true;
+    }
+    for (size_t b = 0; !found && b + 1 < song.beats.size(); ++b) {
+      const size_t beat = first ? b : song.beats.size() - 2 - b;
+      if (beat <= at.front() || song.beats[beat] < low || song.beats[beat] > high) continue;
+      cut = beat;
+      found = true;
+    }
+    if (!found) return false;
+    kept.push_back(cut);
+    const auto place = std::lower_bound(at.begin(), at.end(), cut);
+    if (place == at.end() || *place != cut) at.insert(place, cut);
+    return true;
+  };
+  std::vector<std::pair<size_t, size_t>> pauses;
+  constexpr size_t kNone = ~size_t(0);
+  for (size_t i = 0; i <= voice.size() && !voice.empty(); ++i) {
+    const double a = i ? voice[i - 1].second : 0.0, b = i < voice.size() ? voice[i].first : end;
+    if (b - a < kPause) continue;
+    size_t from = at.front(), to = kNone;
+    if (i && !cut_in(a + 100, a + 1800, true, from)) continue;
+    if (i < voice.size() && !cut_in(std::max(b - 2500, time(from) + 2000), b + 150, false, to)) continue;
+    pauses.emplace_back(from, to);
+  }
+  if (voice.empty()) pauses.emplace_back(at.front(), kNone);
+  size_t begins[2] = {at.front(), at.front()};
+  const auto* gems = &song.guitar;
+  for (size_t who = 0; who < 2; ++who) {
+    gems = who && !song.bass.empty() ? &song.bass : &song.guitar;
+    if (gems->empty() || gems->front().t < 1500) continue;
+    const double t = gems->front().t;
+    if (!cut_in(std::max(t - 2500, 1000.0), t + 150, false, begins[who])) begins[who] = at.front();
+  }
+  // No shot of an instant beside those.
+  std::sort(kept.begin(), kept.end());
+  std::erase_if(at, [&](size_t b) {
+    return b != at.front() && !std::binary_search(kept.begin(), kept.end(), b) &&
+           std::any_of(kept.begin(), kept.end(), [&](size_t k) { return std::fabs(time(k) - time(b)) < 700; });
+  });
+  for (const auto& [from, to] : pauses) {
+    silent.emplace_back(uint32_t(time(from)), to == kNone ? ~0u : uint32_t(time(to)));
+  }
+  for (size_t who = 0; who < 2; ++who) playing[who] = uint32_t(time(begins[who]));
+  return at;
+}
+
+// The shots (CameraCuts_NoteMapping), each about as often as the game's songs take it (11,348 cuts); the singer's only
+// while there is singing.
+void Show::Cameras() {
+  enum Who { kGuitarist, kSinger, kBassist, kDrummer, kStage };
+  const bool drummer = !song.drums.empty();
+  const std::vector<size_t> at = CutBeats();
   Who before = kStage;
   uint32_t last = 0;
   for (size_t i = 0; i < at.size(); ++i) {
@@ -311,12 +400,11 @@ void Show::Cameras() {
     uint32_t shot = 28;
     for (int tries = 0; i && tries < 12; ++tries) {
       if (span->part == Part::kSolo && !sings) {
-        who = random.Of<Who>({{kGuitarist, 40}, {kStage, 28}, {kDrummer, drummer ? 17u : 6u}, {kBassist, 10}, {kSinger, 4}});
+        who = random.Of<Who>({{kGuitarist, 42}, {kStage, 30}, {kDrummer, drummer ? 17u : 6u}, {kBassist, 11}});
       } else if (sings) {
-        who = random.Of<Who>({{kSinger, 29}, {kStage, 27}, {kGuitarist, 18}, {kDrummer, drummer ? 15u : 5u}, {kBassist, 12}});
+        who = random.Of<Who>({{kSinger, 34}, {kStage, 26}, {kGuitarist, 16}, {kDrummer, drummer ? 13u : 5u}, {kBassist, 11}});
       } else {
-        who = random.Of<Who>(
-            {{kStage, 30}, {kGuitarist, 26}, {kDrummer, drummer ? 20u : 7u}, {kBassist, 15}, {kSinger, singer ? 9u : 4u}});
+        who = random.Of<Who>({{kStage, 34}, {kGuitarist, 29}, {kDrummer, drummer ? 20u : 7u}, {kBassist, 17}});
       }
       switch (who) {
         case kGuitarist: shot = random.Of<uint32_t>({{10u, 36}, {8u, 23}, {11u, 10}, {69u, 7}, {9u, 4}}); break;
@@ -324,8 +412,9 @@ void Show::Cameras() {
         case kBassist: shot = random.Of<uint32_t>({{20u, 50}, {18u, 25}, {21u, 12}, {19u, 5}}); break;
         case kDrummer: shot = random.Of<uint32_t>({{25u, 45}, {23u, 30}, {26u, 24}, {24u, 6}}); break;
         case kStage:
-          shot = random.Of<uint32_t>(
-              {{43u, 20}, {28u, 16}, {29u, 16}, {30u, 15}, {61u, 14}, {60u, 12}, {31u, 11}, {48u, 7}});
+          // 61 is across the stage from the singer.
+          shot = random.Of<uint32_t>({{43u, 20}, {28u, 16}, {29u, 16}, {30u, 15}, {61u, sings ? 14u : 0u}, {60u, 12},
+                                      {31u, 11}, {48u, 7}});
           break;
       }
       if (shot != last && (who != before || random.Chance(25))) break;
@@ -503,55 +592,32 @@ void Show::Crowd() {
 
 // --- the band ---------------------------------------------------------------------------------------------------------
 
-// The band's loops, by the genre: families of the game's own captures, each with slow, middle and fast ones that the
-// game chooses among by the song's tempo. A man's and a woman's.
-using Loop = std::array<const char*, 2>;
-constexpr Loop kMetal[] = {{"l_guit_matt_stillborn", "l_guit_matt_stillborn_f"},
-                           {"l_guit_sonny_stillborn", "l_guit_sonny_stillborn_f"},
-                           {"l_guit_tara_4horsemen", "l_guit_tara_4horsemen_f"},
-                           {"l_guit_ivy_bleedme", "l_guit_ivy_bleedme_f"},
-                           {"l_guit_scott_stillborn", "l_guit_scott_stillborn_f"},
-                           {"l_guit_chris_stillborn", "l_guit_chris_stillborn_f"},
-                           {"l_guit_ivy_4horsemen", "l_guit_ivy_4horsemen_f"}};
-constexpr Loop kPunk[] = {{"l_guit_dan_damnit", "l_guit_dan_damnit_f"},
-                          {"l_guit_sam_dammit", "l_guit_sam_dammit_f"},
-                          {"l_guit_davidicus_damnit", "l_guit_davdics_damnit_f"},
-                          {"l_guit_chrisvance_damnit", "l_guit_chrisv_damnit_f"}};
-constexpr Loop kRock[] = {{"l_guit_matt_bulls", "l_guit_matt_bulls_f"},
-                          {"l_guit_sonny_bulls", "l_guit_sonny_bulls_f"},
-                          {"l_guit_joer_areyou", "l_guit_joer_areyou_f"},
-                          {"l_guit_joes_areyou", "l_guit_joes_areyou_f"},
-                          {"l_guit_scott_strnglhld", "l_guit_scott_strnglhld_f"},
-                          {"l_guit_joer_hot", "l_guit_joer_hot_f"}};
-constexpr Loop kPop[] = {{"l_guit_dan_joker", "l_guit_dan_joker_f"},
-                         {"l_guit_sam_joker", "l_guit_sam_joker_f"},
-                         {"l_guit_davidicus_joker", "l_guit_davdics_joker_f"},
-                         {"l_guit_chrisvance_joker", "l_guit_chrisv_joker_f"},
-                         {"l_guit_jeffs_lowkey", "l_guit_jeffs_lowkey_f"},
-                         {"l_guit_adam_lowkey", "l_guit_adam_lowkey_f"}};
-constexpr Loop kSingMetal[] = {{"l_sing_rob_stillborn", "l_sing_rob_stillborn_f"},
-                               {"l_sing_randy_stillborn", "l_sing_randy_stillborn_f"},
-                               {"l_sing_patrick_walk", "l_sing_patrick_walk_f"},
-                               {"l_sing_rob_bulls", "l_sing_rob_bulls_f"}};
-constexpr Loop kSingPunk[] = {{"l_sing_josh_dammit", "l_sing_josh_dammit_f"},
-                              {"l_sing_adam_dammit", "l_sing_adam_dammit_f"},
-                              {"l_sing_rockg_damnit", "l_sing_rockg_damnit_f"}};
-constexpr Loop kSingRock[] = {{"l_sing_joeh_areyou", "l_sing_joeh_areyou_f"},
-                              {"l_sing_rockg_bulls", "l_sing_rockg_bulls_f"},
-                              {"l_sing_patrick_bulls", "l_sing_patrick_bulls_f"},
-                              {"l_sing_joeh_hot", "l_sing_joeh_hot_f"},
-                              {"l_sing_jason_walk", "l_sing_jason_walk_f"}};
-constexpr Loop kSingPop[] = {{"l_sing_josh_joker", "l_sing_josh_joker_f"},
-                             {"l_sing_jason_joker", "l_sing_jason_joker_f"},
-                             {"l_sing_patrick_joker", "l_sing_patrick_joker_f"},
-                             {"l_sing_adam_joker", "l_sing_adam_joker_f"},
-                             {"l_sing_jeffs_lowkey", "l_sing_jeffs_lowkey_f"},
-                             {"l_sing_amanda_today_m", "l_sing_amanda_today"}};
-constexpr Loop kSilent[] = {{"l_sing_adam_nsjoker", "l_sing_adam_nsjoker_f"},
-                            {"l_sing_amanda_nonsing_m", "l_sing_amanda_nonsing"},
-                            {"l_sing_amanda_nonsing2_m", "l_sing_amanda_nonsing2"}};
-
 enum class Style { kMetal, kPunk, kRock, kPop };
+
+// A loop the band moves by: a man's, a woman's, the style and the tempo it was captured to.
+struct BandLoop {
+  const char *male, *female;
+  Style style;
+  int tempo;
+};
+
+#include "band_loops.inc"
+
+// Standing with the instrument, before it plays.
+constexpr BandLoop kGuitarWaits = {"guit_greg_notempo_02", "guit_greg_notempo_02_f", Style::kRock, 0};
+constexpr BandLoop kBassWaits = {"guit_greg_notempo_01", "guit_greg_notempo_01_f", Style::kRock, 0};
+
+// The tempo of the loops for a song's, in its lively parts and in its calm ones: the game's songs' commonest (a fast
+// song's calm loops go at half of it).
+int LoopTempo(double bpm, bool lively) {
+  if (bpm < 88) return 75;
+  if (bpm < 112) return 100;
+  if (bpm < 130) return lively ? 120 : 100;
+  if (bpm < 178) return lively ? 120 : 75;
+  if (bpm < 206) return lively ? 120 : 100;
+  return 120;
+}
+
 Style StyleOf(const std::string& genre) {
   const std::string g = Lower(genre);
   if (Has(g, {"metal", "djent", "djazz", "core", "thall", "grind", "doom", "sludge"})) return Style::kMetal;
@@ -564,35 +630,84 @@ Style StyleOf(const std::string& genre) {
   return Style::kRock;
 }
 
+// What each of the band does, changed on the cameras' cuts as the game's songs do it: a loop for the verses, one for the
+// choruses, one for the calm parts and one for solos and breakdowns, each member's own; the singer's with the microphone
+// down where nothing is sung for a while.
 void Show::Band() {
   const Style style = StyleOf(song.genre);
-  constexpr size_t kAny = ~size_t(0);
-  auto set = [&](size_t who, const auto& loops, size_t but) {
-    size_t n = random.Below(uint32_t(std::size(loops)));
-    if (n == but) n = (n + 1) % std::size(loops);
-    for (size_t sex = 0; sex < 2; ++sex) out.loops[who][sex] = std::string(loops[n][sex]) + "_anims";
-    return n;
+  const double bpm = song.beats.size() > 1
+                         ? 60000.0 * double(song.beats.size() - 1) / std::max(1.0, double(song.beats.back()) - song.beats.front())
+                         : 120.0;
+  enum Group { kVerses, kChoruses, kCalm, kSolos, kGroups };
+  const auto group = [](Part part) {
+    switch (part) {
+      case Part::kChorus: return kChoruses;
+      case Part::kQuiet: case Part::kPre: case Part::kBridge: return kCalm;
+      case Part::kSolo: case Part::kBreakdown: return kSolos;
+      default: return kVerses;
+    }
   };
-  auto guitars = [&](const auto& loops) { set(1, loops, set(0, loops, kAny)); };
-  const bool sings = !song.sung.empty();
-  if (!sings) set(2, kSilent, kAny);
-  switch (style) {
-    case Style::kMetal:
-      guitars(kMetal);
-      if (sings) set(2, kSingMetal, kAny);
-      break;
-    case Style::kPunk:
-      guitars(kPunk);
-      if (sings) set(2, kSingPunk, kAny);
-      break;
-    case Style::kRock:
-      guitars(kRock);
-      if (sings) set(2, kSingRock, kAny);
-      break;
-    case Style::kPop:
-      guitars(kPop);
-      if (sings) set(2, kSingPop, kAny);
-      break;
+  // One of a table's loops: the style's, the nearest tempo's, none of `taken` while there is another.
+  const auto choose = [&](const auto& table, int tempo, const std::vector<const BandLoop*>& taken) {
+    std::vector<const BandLoop*> best;
+    int least = 1 << 30;
+    for (const BandLoop& l : table) {
+      const int cost = (l.style == style ? 0 : 1000) + std::abs(l.tempo - tempo) +
+                       (std::find(taken.begin(), taken.end(), &l) != taken.end() ? 100000 : 0);
+      if (cost > least) continue;
+      if (cost < least) best.clear();
+      least = cost;
+      best.push_back(&l);
+    }
+    return best[random.Below(uint32_t(best.size()))];
+  };
+  std::array<std::array<const BandLoop*, kGroups>, 3> plays{};
+  std::array<const BandLoop*, kGroups> quiet{};
+  std::vector<const BandLoop*> guitars, sung, down;
+  for (int g = 0; g < kGroups; ++g) {
+    const int tempo = LoopTempo(bpm, g == kChoruses || g == kSolos);
+    for (size_t who = 0; who < 2; ++who) guitars.push_back(plays[who][size_t(g)] = choose(kGuitarLoops, tempo, guitars));
+    // The singer needs fewer: a solo is not sung, or as a chorus is.
+    if (g == kSolos) {
+      plays[2][size_t(g)] = plays[2][kChoruses];
+    } else {
+      sung.push_back(plays[2][size_t(g)] = choose(kSingLoops, tempo, sung));
+    }
+    // The microphone down: one for the verses and the calm parts, one for the others.
+    if (g < 2) down.push_back(quiet[size_t(g)] = choose(kNoSingLoops, tempo, down));
+  }
+  quiet[kCalm] = quiet[kVerses];
+  quiet[kSolos] = quiet[kChoruses];
+
+  static constexpr const char* kNames[] = {"guitarist", "bassist", "vocalist"};
+  std::array<const BandLoop*, 3> now{};
+  for (const StageShow::Cut& cut : out.cuts) {
+    const Span* span = &spans.front();
+    for (const Span& s : spans) {
+      if (s.start <= double(cut.t) + 750) span = &s;
+    }
+    const size_t g = size_t(group(span->part));
+    for (size_t who = 0; who < 3; ++who) {
+      const BandLoop* loop = plays[who][g];
+      if (who < 2 && cut.t < playing[who]) loop = who ? &kBassWaits : &kGuitarWaits;
+      if (who == 2) {
+        for (const auto& [from, to] : silent) {
+          if (cut.t >= from && cut.t < to) loop = quiet[g];
+        }
+      }
+      if (loop == now[who]) continue;
+      now[who] = loop;
+      ShowEvent e;
+      e.t = cut.t;
+      e.script = "band_playloop";
+      e.params = {{"name", kNames[who], 0}, {"male", loop->male, 0}, {"female", loop->female, 0}};
+      out.events.push_back(std::move(e));
+      for (size_t sex = 0; sex < 2; ++sex) {
+        std::vector<std::string>& list = out.loops[who][sex];
+        const std::string name = sex ? loop->female : loop->male;
+        if (std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+      }
+    }
   }
   // Hard faces for the hard songs, and the hand that holds the camera moves a little.
   std::vector<ShowEvent> begin;
@@ -609,6 +724,7 @@ void Show::Band() {
   hand.params = {{"amplitudeposition", "", 0.3f}, {"amplituderotation", "", -0.3f}};
   begin.push_back(std::move(hand));
   out.events.insert(out.events.begin(), begin.begin(), begin.end());
+  std::stable_sort(out.events.begin(), out.events.end(), [](const ShowEvent& a, const ShowEvent& b) { return a.t < b.t; });
 }
 
 }  // namespace
@@ -617,6 +733,7 @@ StageShow MakeStageShow(const ShowSong& song) {
   Show show(song);
   if (song.beats.size() >= 8) {
     show.Parts();
+    show.Voice();
     show.Lights();
     show.Cameras();
     show.Hands();

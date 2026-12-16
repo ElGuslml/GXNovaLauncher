@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the band of the player's own songs changes what it does (GHWoRRecomp's local_docs/162). Each of the guitarist,
+  the bassist and the singer had one animation for the whole song, the singer's a singing one; now, as in Warriors of
+  Rock's own songs, one for the verses, one for the choruses, one for the calm parts and one for solos, changed on the
+  cameras' cuts (`band_playloop`, the loops listed in the song's `gh6_actor_loops`; `guitar_hero/band_loops.inc`).
+  In a pause of 4 seconds or more the singer takes the microphone down. The cameras take the singer only while there is
+  singing, and a lyric that is a whole line counts for all of it. Every song is converted again at the next scan.
 - Guitar Hero: the content index may be 4 MiB less 64 KB (`kDlcIndexMaxBytes`), not 960 KB: GH Warriors of Rock makes
   `heap_downloads` 4 MiB (`ghwor_downloads_heap_extra_mb` 3). A collection of 500 packages with an index made 1008 KB, was not
   written, and the game loaded only the highest package's songs (GHWoRRecomp 2026-12-15, its docs/dlc.md). A game
