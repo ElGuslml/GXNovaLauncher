@@ -3087,6 +3087,12 @@ Bytes CustomSongPak(const CustomSong& song) {
     for (const ShowEvent::Param& p : e.params) {
       uint32_t bits;
       std::memcpy(&bits, &p.number, 4);
+      if (p.text) {
+        auto text = std::make_shared<qb::Value>();
+        text->str.assign(p.name.begin(), p.name.end());
+        params.push_back(C(0x03, K(p.key), std::move(text)));
+        continue;
+      }
       params.push_back(p.name.empty() ? C(0x02, K(p.key), WordV(bits)) : C(0x0D, K(p.key), WordV(K(p.name))));
     }
     events.push_back(StructV({C(0x01, K("time"), WordV(e.t)), C(0x0D, K("scr"), WordV(K(e.script))),

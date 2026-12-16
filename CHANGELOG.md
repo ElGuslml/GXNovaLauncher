@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the band of the player's own songs changes its faces with the song's parts (GHWoRRecomp's local_docs/163,
+  phase 3): the game's own sets (hard, a frown, the teeth clenched, the mouth open, a smile, the eyes shut), by the part, the
+  instrument and the genre, on the cameras' cuts, and the guitarist's every few seconds in a solo. The singer's changes
+  only while nothing is sung. **Fixed with it:** the set's name was written as a name and not as a text, so the game
+  looked for one that does not exist and left the faces of the whole band still, without blinking, in every song but the
+  pop ones. Every song is converted again at the next scan (converter 11).
 - Guitar Hero: the face made from a song's lyrics moves as Rock Band's own singers' (`guitar_hero/lip_sync.*`, GHWoRRecomp's
   local_docs/163, phase 2). Each word's sounds come from the CMU Pronouncing Dictionary (129,057 words, 0.7 MB in the
   launcher: `lip_words.bin`), a word cut in syllables read whole, else from its spelling; Spanish's and the others' as

@@ -48,7 +48,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 
 // A change in the conversion converts every song again at the next scan.
-constexpr int kConverterVersion = 10;  // 10: the singer's face as Rock Band's singers'
+constexpr int kConverterVersion = 11;  // 11: the band's faces by part
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 2;  // 2: Rock Band's own face animation
 
@@ -1385,6 +1385,7 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
   } else {
     for (const auto& [tick, piece] : source.hits) show.drums.emplace_back(map.Ms(tick), piece);
   }
+  for (const FaceClip& f : out.song.faces) show.singer_faces.emplace_back(f.start_ms, double(f.start_ms) + f.length_ms);
   out.song.show = MakeStageShow(show);
   return out;
 }

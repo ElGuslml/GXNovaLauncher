@@ -20,6 +20,7 @@ struct ShowSong {
   std::vector<uint32_t> beats;
   std::vector<std::pair<double, std::string>> sections;
   std::vector<std::pair<double, double>> sung;  // in any order, over one another or not
+  std::vector<std::pair<double, double>> singer_faces;  // the singer's own face animations, from when to when
   struct Gem {
     double t = 0;
     uint32_t frets = 0;  // bits 0-4; none: the open note
@@ -28,11 +29,12 @@ struct ShowSong {
   std::vector<std::pair<double, DrumPiece>> drums;
 };
 
-// A script the song runs at a time; its parameters are names or numbers.
+// A script the song runs at a time; its parameters are names, texts or numbers.
 struct ShowEvent {
   struct Param {
     std::string key, name;  // `name` when it is one
     float number = 0;
+    bool text = false;  // `name` is a text, not a name: what a script puts after another's (fa_type)
   };
   uint32_t t = 0;
   std::string script;

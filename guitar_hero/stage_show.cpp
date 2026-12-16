@@ -146,6 +146,7 @@ struct Show {
   void Drummer();
   void Crowd();
   void Band();
+  void Faces();
 };
 
 void Show::Parts() {
@@ -709,22 +710,134 @@ void Show::Band() {
       }
     }
   }
-  // Hard faces for the hard songs, and the hand that holds the camera moves a little.
-  std::vector<ShowEvent> begin;
-  if (style != Style::kPop) {
-    for (const char* who : {"drummer", "bassist", "vocalist", "guitarist"}) {
-      ShowEvent e;
-      e.script = "Band_ChangeFacialAnims";
-      e.params = {{"name", who, 0}, {"fa_type", "_rocking", 0}};
-      begin.push_back(std::move(e));
-    }
-  }
+  // The hand that holds the camera moves a little.
   ShowEvent hand;
   hand.script = "SetSongHandCamParams";
   hand.params = {{"amplitudeposition", "", 0.3f}, {"amplituderotation", "", -0.3f}};
-  begin.push_back(std::move(hand));
-  out.events.insert(out.events.begin(), begin.begin(), begin.end());
-  std::stable_sort(out.events.begin(), out.events.end(), [](const ShowEvent& a, const ShowEvent& b) { return a.t < b.t; });
+  out.events.insert(out.events.begin(), std::move(hand));
+}
+
+// --- the faces --------------------------------------------------------------------------------------------------------
+
+// The game's sets of faces (facial_anims_<sex>_rocker<set>), what each is as its animations have it: "" at ease;
+// _rocking the four hard ones in turn; _hrock2 a frown; _hrock4 a hard frown, the eyes shut most of the time; _hrock5
+// the teeth clenched; _hrock6 a frown with the mouth open; _happy a smile; _eyesclosed the eyes shut.
+enum Member { kGuitarist, kBassist, kDrummer, kSinger, kMembers };
+
+std::string_view FaceOf(Style style, Part part, int who, Random& random) {
+  using S = std::string_view;
+  const bool hard = style == Style::kMetal || style == Style::kPunk;
+  switch (part) {
+    case Part::kSolo:
+      if (who == kGuitarist) {
+        if (hard) return random.Of<S>({{"_hrock5", 4}, {"_hrock4", 3}, {"_hrock2", 1}});
+        if (style == Style::kRock) return random.Of<S>({{"_hrock5", 3}, {"_hrock4", 2}, {"_eyesclosed", 2}, {"_hrock2", 1}});
+        return random.Of<S>({{"_eyesclosed", 3}, {"_hrock5", 1}, {"_happy", 2}});
+      }
+      if (who == kSinger) return style == Style::kPop ? "_happy" : random.Of<S>({{"_rocking", 2}, {"_hrock2", 1}});
+      return style == Style::kPop ? random.Of<S>({{"_happy", 1}, {"", 1}}) : random.Of<S>({{"_rocking", 3}, {"_hrock2", 1}});
+    case Part::kBreakdown:
+      if (style == Style::kPop) return random.Of<S>({{"", 1}, {"_hrock2", 1}});
+      return random.Of<S>({{"_hrock6", 2}, {"_hrock5", 2}, {"_rocking", 1}});
+    case Part::kChorus:
+      if (hard) return random.Of<S>({{"_rocking", 3}, {"_hrock6", 2}, {"_hrock2", who == kDrummer ? 0u : 1u}});
+      if (style == Style::kRock) return random.Of<S>({{"_rocking", 3}, {"_hrock6", 1}, {"_happy", 2}});
+      return random.Of<S>({{"_happy", 4}, {"", 1}});
+    case Part::kQuiet: case Part::kBridge: case Part::kInterlude:
+      if (hard) return random.Of<S>({{"_hrock2", 2}, {"", 2}, {"_eyesclosed", who == kDrummer ? 0u : 1u}});
+      return random.Of<S>({{"", 4}, {"_eyesclosed", who == kDrummer ? 0u : 2u}});
+    case Part::kPre:
+      return hard ? random.Of<S>({{"_hrock2", 2}, {"_rocking", 2}}) : random.Of<S>({{"", 2}, {"_hrock2", style == Style::kRock ? 1u : 0u}});
+    default:  // the verses and the song's ends
+      if (hard) return "_rocking";
+      if (style == Style::kRock) return random.Of<S>({{"_rocking", 4}, {"", 1}});
+      return random.Of<S>({{"", 4}, {"_happy", 1}});
+  }
+}
+
+// Each of the band's face, changed with the song's parts on the cameras' cuts, as the game's songs change it, and in a
+// solo every few seconds the guitarist's. The eyes are not shut for long. The singer's only while nothing is sung: the
+// change stops the animation that sings.
+void Show::Faces() {
+  const Style style = StyleOf(song.genre);
+  static constexpr const char* kNames[] = {"guitarist", "bassist", "drummer", "vocalist"};
+  auto change = [&](int who, double t, std::string_view face) {
+    ShowEvent e;
+    e.t = uint32_t(std::max(t, 0.0));
+    e.script = "Band_ChangeFacialAnims";
+    e.params = {{"name", kNames[who], 0}};
+    if (!face.empty()) e.params.push_back({"fa_type", std::string(face), 0, true});
+    out.events.push_back(std::move(e));
+  };
+  // The parts from the cuts they show on.
+  std::vector<std::pair<double, Part>> parts{{0.0, spans.front().part}};
+  size_t at = 0;
+  for (const StageShow::Cut& cut : out.cuts) {
+    size_t now = at;
+    while (now + 1 < spans.size() && spans[now + 1].start <= double(cut.t) + 750) ++now;
+    if (now == at) continue;
+    at = now;
+    if (cut.t < 1500) {
+      parts.back().second = spans[now].part;
+    } else {
+      parts.emplace_back(cut.t, spans[now].part);
+    }
+  }
+  for (int who = 0; who < kMembers; ++who) {
+    std::vector<std::pair<double, std::string_view>> plan;
+    const double waits = who == kGuitarist || who == kBassist ? double(playing[who]) : 0;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      const double stop = i + 1 < parts.size() ? parts[i + 1].first : end;
+      double t = parts[i].first;
+      if (t + 1 < waits) {  // the instrument at rest
+        plan.emplace_back(t, "");
+        if (stop <= waits) continue;
+        t = waits;
+      }
+      while (t < stop) {
+        std::string_view face = FaceOf(style, parts[i].second, who, random);
+        const bool shut = face == "_eyesclosed";
+        if (shut && !plan.empty() && plan.back().second == face) {
+          face = style == Style::kPop ? "" : "_hrock2";
+        }
+        plan.emplace_back(t, face);
+        double held = 1e9;
+        if (face == "_eyesclosed") held = 3500 + random.Below(3500);
+        else if (parts[i].second == Part::kSolo && who == kGuitarist) held = 6000 + random.Below(6000);
+        else if (face == "_hrock4") held = 8000 + random.Below(4000);
+        else if (face != "_rocking") held = 14000 + random.Below(12000);
+        if (t + held + 2500 > stop) break;
+        const size_t beat = BeatAt(t + held);
+        if (beat >= song.beats.size() || double(song.beats[beat]) <= t) break;
+        t = double(song.beats[beat]);
+      }
+    }
+    if (who != kSinger) {
+      const std::string_view* last = nullptr;
+      for (const auto& [t, face] : plan) {
+        if (!last ? t > 0 || !face.empty() : *last != face) change(who, t, face);
+        last = &face;
+      }
+      continue;
+    }
+    // The singer's: what the plan has, where no animation of its own plays.
+    std::string_view now;
+    double from = 0;
+    for (size_t i = 0; i <= song.singer_faces.size(); ++i) {
+      const double to = i < song.singer_faces.size() ? song.singer_faces[i].first : end;
+      if (to - from > 1500) {
+        std::string_view face;
+        for (const auto& [t, f] : plan) {
+          if (t <= from) face = f;
+        }
+        if (face != now) change(who, from, now = face);
+        for (const auto& [t, f] : plan) {
+          if (t > from && t < to - 1000 && f != now) change(who, t, now = f);
+        }
+      }
+      if (i < song.singer_faces.size()) from = std::max(from, song.singer_faces[i].second + 150);
+    }
+  }
 }
 
 }  // namespace
@@ -756,6 +869,9 @@ StageShow MakeStageShow(const ShowSong& song) {
     show.Drummer();
     show.Crowd();
     show.Band();
+    show.Faces();
+    std::stable_sort(show.out.events.begin(), show.out.events.end(),
+                     [](const ShowEvent& a, const ShowEvent& b) { return a.t < b.t; });
   }
   return std::move(show.out);
 }
