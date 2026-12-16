@@ -31,6 +31,8 @@ inline size_t Align(size_t x, size_t n) { return (x + n - 1) & ~(n - 1); }
 // A pak's contents inflated: CHNK chunks one after another, or the whole file in raw deflate (GH III's), or the
 // bytes as they are when neither.
 std::vector<uint8_t> Inflate(std::span<const uint8_t> data);
+// A raw deflate stream inflated; empty when it is damaged.
+std::vector<uint8_t> InflateRaw(std::span<const uint8_t> data);
 // Raw deflate (stb_image_write's compressor), for our archive's chunks.
 std::vector<uint8_t> Deflate(std::span<const uint8_t> data);
 // A World Tour-era file's own wrapping undone: "GZ" (its size at 4, raw deflate from 0x10: GH Metallica's skins and

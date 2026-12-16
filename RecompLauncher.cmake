@@ -63,6 +63,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/playlists.cpp"
       "${module}/dlc_index.cpp"
       "${module}/rockband_import.cpp"
+      "${module}/rb_face.cpp"
       "${module}/sng_file.cpp"
       "${module}/character_preview.cpp"
       "${module}/page_import.cpp"

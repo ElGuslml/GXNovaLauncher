@@ -45,7 +45,7 @@ struct RockBandSong {
   std::map<std::string, std::string> ini;    // as a song.ini's: name, artist, album, year, genre, diff_guitar ...
   std::string game;                          // the game it came from ("Rock Band 2")
   std::string singer;                        // "male" or "female", or empty
-  std::optional<RockBandFile> notes, audio, picture;
+  std::optional<RockBandFile> notes, audio, picture, face;  // face: its .milo_xbox (rb_face.h)
   // Where each channel plays: by Clone Hero's stem names (guitar, bass, vocals, drums_1 ..., song, crowd) and "preview",
   // everything but the crowd.
   std::map<std::string, std::vector<RockBandChannel>> mixes;
@@ -61,6 +61,8 @@ struct RockBandAudio {
 std::vector<RockBandSong> ReadRockBandPackage(const std::filesystem::path& path);
 // A song's .mid, whole. Throws std::runtime_error.
 std::vector<uint8_t> ReadRockBandNotes(const RockBandSong& song);
+// A song's .milo_xbox, whole; empty without one.
+std::vector<uint8_t> ReadRockBandFace(const RockBandSong& song);
 // Where a song's audio is. Throws std::runtime_error.
 RockBandAudio FindRockBandAudio(const RockBandSong& song);
 // The album picture of the song `key` of a package or a songs.dta; nullopt without one.

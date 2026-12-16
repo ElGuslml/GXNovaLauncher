@@ -473,6 +473,23 @@ Bytes Ska(const std::array<std::vector<Key>, kBones>& turns, const std::array<st
   return b;
 }
 
+// Where the eyes look: ahead, and now and then a little aside.
+struct Gaze {
+  int t;
+  float side, up;
+};
+std::vector<Gaze> Wander(int ticks, Random& random) {
+  auto tick = [](double ms) { return int(std::lround(ms * 60 / 1000)); };
+  std::vector<Gaze> gaze{{0, 0, 0}};
+  for (int t = tick(random(700, 1600)); t + 8 < ticks; t += tick(random(1000, 2800))) {
+    const bool ahead = random(0, 1) < 0.55f;
+    const Gaze to{t + 4, ahead ? 0.f : random(-0.10f, 0.10f), ahead ? 0.f : random(-0.03f, 0.03f)};
+    gaze.push_back({t, gaze.back().side, gaze.back().up});
+    gaze.push_back(to);
+  }
+  return gaze;
+}
+
 FaceClip MakeClip(const std::vector<Syllable>& syllables, Random& random) {
   constexpr double kLeadIn = 900, kLeadOut = 900;
   const double origin = std::max(0.0, std::floor(syllables.front().start - kLeadIn));
@@ -494,17 +511,7 @@ FaceClip MakeClip(const std::vector<Syllable>& syllables, Random& random) {
   for (int t = tick(random(400, 1800)); t + 16 < ticks; t += tick(random(1900, 4600))) {
     lids.insert(lids.end(), {{t, 0.f}, {t + 4, 1.f}, {t + 6, 1.f}, {t + 13, 0.f}});
   }
-  struct Gaze {
-    int t;
-    float side, up;
-  };
-  std::vector<Gaze> gaze{{0, 0, 0}};
-  for (int t = tick(random(700, 1600)); t + 8 < ticks; t += tick(random(1000, 2800))) {
-    const bool ahead = random(0, 1) < 0.55f;
-    const Gaze to{t + 4, ahead ? 0.f : random(-0.10f, 0.10f), ahead ? 0.f : random(-0.03f, 0.03f)};
-    gaze.push_back({t, gaze.back().side, gaze.back().up});
-    gaze.push_back(to);
-  }
+  const std::vector<Gaze> gaze = Wander(ticks, random);
 
   std::array<std::vector<Key>, kBones> turns, places;
   for (int i = 0; i < kBones; ++i) {
@@ -542,6 +549,38 @@ FaceClip MakeClip(const std::vector<Syllable>& syllables, Random& random) {
 }
 
 }  // namespace
+
+FaceClip FaceClipOf(uint32_t start_ms, std::span<const FaceFrame> frames) {
+  const int ticks = std::max(1, int(frames.size()) - 1) * 2;
+  Random random{start_ms * 2654435761u + 7u};
+  const std::vector<Gaze> gaze = Wander(ticks, random);
+  std::array<std::vector<Key>, kBones> turns, places;
+  for (size_t i = 0; i < size_t(kBones); ++i) {
+    const int bone = kFirstBone + int(i);
+    if (bone == 64 || bone == 65) {
+      for (const Gaze& g : gaze) {
+        const int t = std::min(g.t, ticks);
+        if (!turns[i].empty() && t <= turns[i].back().t) continue;
+        turns[i].push_back({t, {g.side, 0, kBindZ + g.up}});
+      }
+      if (turns[i].back().t < ticks) turns[i].push_back({ticks, {gaze.back().side, 0, kBindZ + gaze.back().up}});
+      places[i] = {{0, {0, 0, 0}}, {ticks, {0, 0, 0}}};
+    } else {
+      for (size_t k = 0; k < frames.size(); ++k) {
+        const float* v = frames[k].v[i];
+        turns[i].push_back({int(k) * 2, {v[0], v[1], kBindZ + v[2]}});
+        places[i].push_back({int(k) * 2, {v[3], v[4], v[5]}});
+      }
+    }
+    Thin(turns[i], 0.006f);
+    Thin(places[i], 0.0006f);
+  }
+  FaceClip clip;
+  clip.start_ms = start_ms;
+  clip.length_ms = uint32_t(ticks * 1000 / 60);
+  clip.ska = Ska(turns, places, ticks);
+  return clip;
+}
 
 bool EnglishLyrics(const std::vector<Lyric>& lyrics) {
   static const std::unordered_set<std::string_view> kEnglish = {"the", "you",  "and", "to",   "my",   "i",   "im",  "is",

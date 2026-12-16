@@ -33,6 +33,7 @@
 #include "gh_formats.h"
 #include "launcher_log.h"
 #include "loudness.h"
+#include "rb_face.h"
 #include "rockband_import.h"
 #include "sng_file.h"
 #include "song_import.h"
@@ -49,7 +50,7 @@ using Bytes = std::vector<uint8_t>;
 // A change in the conversion converts every song again at the next scan.
 constexpr int kConverterVersion = 9;  // 9: the band's loops by part, the microphone down in the pauses
 // The same for Rock Band's songs only.
-constexpr int kRockBandVersion = 1;
+constexpr int kRockBandVersion = 2;  // 2: Rock Band's own face animation
 
 // --- text -------------------------------------------------------------------------------------------------------------
 
@@ -551,6 +552,7 @@ struct Converted {
   bool double_kick = false;                               // the drums have the second pedal's notes
   double vocals_rate = 0;                                 // the singer's notes a second of singing
   std::string vocals_why;                                 // why the song has no vocals
+  bool own_face = false;                                  // the singer's face is Rock Band's own
   size_t notes_cut = 0;                                   // notes past kMaxTrackNotes left out (CapNotes)
 };
 
@@ -1220,9 +1222,11 @@ Source MidiSource(const Bytes& file, const Ini& ini) {
 }
 
 // convert.
-// `heard`: the drummer's hits heard in the audio (drum_hits.h), for a chart without drums.
+// `heard`: the drummer's hits heard in the audio (drum_hits.h), for a chart without drums. `faces`: Rock Band's own
+// animation of the singer's face (rb_face.h).
 Converted Convert(const Source& source, const Ini& ini, const std::string& id, int64_t length_ms,
-                  const std::vector<std::pair<double, DrumPiece>>* heard = nullptr) {
+                  const std::vector<std::pair<double, DrumPiece>>* heard = nullptr,
+                  const std::vector<RockBandFace>& faces = {}) {
   const int res = source.resolution;
   // Where tick 0 is in the audio: song.ini's delay (ms), else the chart's Offset (seconds), both added to the notes'
   // times (measured on a song with an Offset of 0.31: its notes meet the audio's attacks 0.30 s later).
@@ -1337,7 +1341,6 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
     y.text = l.text;
     lyrics.push_back(std::move(y));
   }
-  out.song.faces = MakeFaceClips(lyrics);
 
   // The show.
   ShowSong show;
@@ -1360,6 +1363,12 @@ Converted Convert(const Source& source, const Ini& ini, const std::string& id, i
       show.sung.emplace_back(t, t + (d[at + 4] << 8 | d[at + 5]));
     }
   }
+  std::sort(show.sung.begin(), show.sung.end());
+  if (!faces.empty()) {
+    out.song.faces = MakeRockBandFaceClips(faces, show.sung);
+    out.own_face = !out.song.faces.empty();
+  }
+  if (out.song.faces.empty()) out.song.faces = MakeFaceClips(lyrics);
   auto gems = [&](const Part& part) {
     std::vector<ShowSong::Gem> list;
     for (int d : {3, 2, 1, 0}) {
@@ -1971,7 +1980,7 @@ void LookRockBand(Work& w, const fs::path& charts, const DrumScan& drums) {
   h = Fnv(h, &kConverterVersion, sizeof kConverterVersion);
   h = Fnv(h, &kRockBandVersion, sizeof kRockBandVersion);
   StampFile(h, song.package);
-  for (const std::optional<RockBandFile>* f : {&song.notes, &song.audio}) {
+  for (const std::optional<RockBandFile>* f : {&song.notes, &song.audio, &song.face}) {
     if (*f && !(*f)->loose.empty()) StampFile(h, (*f)->loose);
   }
   if (Unchanged(w, h, charts) && !NeedsDrums(w, drums)) return;
@@ -2145,7 +2154,13 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   Converted c;
   Bytes pak;
   try {
-    c = Convert(source, w.ini, w.id, int64_t(audio.frames * 1000 / audio.rate), heard ? &drummer.hits : nullptr);
+    std::vector<RockBandFace> faces;
+    if (w.rock_band) faces = ReadRockBandFaces(ReadRockBandFace(*w.rock_band));
+    c = Convert(source, w.ini, w.id, int64_t(audio.frames * 1000 / audio.rate), heard ? &drummer.hits : nullptr, faces);
+    if (!faces.empty() && !c.own_face) {
+      Log("clone hero: %s: Rock Band's face animation does not follow its singing: one from the lyrics",
+          Utf8Of(w.folder).c_str());
+    }
     if (c.notes_cut) {
       Log("clone hero: %s: %d notes past the game's %d a part left out (local_docs/155)", Utf8Of(w.folder).c_str(),
           int(c.notes_cut), int(kMaxTrackNotes));

@@ -44,6 +44,8 @@ const uint32_t* CrcTable() {
 constexpr size_t kChunk = 0x80000;
 constexpr uint32_t kLastWords[2] = {0x897ABB4A, 0x6AF98ED1};  // ".last"'s two words, as cas_pieces.pak has them
 
+}  // namespace
+
 std::vector<uint8_t> InflateRaw(std::span<const uint8_t> data) {
   int length = 0;
   char* out = stbi_zlib_decode_noheader_malloc(reinterpret_cast<const char*>(data.data()), int(data.size()), &length);
@@ -52,8 +54,6 @@ std::vector<uint8_t> InflateRaw(std::span<const uint8_t> data) {
   std::free(out);
   return v;
 }
-
-}  // namespace
 
 uint32_t Key(std::string_view name) {
   const uint32_t* t = CrcTable();

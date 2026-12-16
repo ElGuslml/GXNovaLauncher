@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,14 @@ struct FaceClip {
   uint32_t start_ms = 0, length_ms = 0;
   std::vector<uint8_t> ska;
 };
+
+// A face at a moment: the thirty bones under the head (63 to 92), each its turn (the quaternion's x, y, z) and its place
+// (meters) past the bind's.
+struct FaceFrame {
+  float v[30][6] = {};
+};
+// An animation of them, thirty a second. The eyes, which they leave alone, wander.
+FaceClip FaceClipOf(uint32_t start_ms, std::span<const FaceFrame> frames);
 
 // The animations of a song's lyrics, in order: one for each stretch that is sung, so that the game's own idle face
 // shows in between. `lyrics` in order.

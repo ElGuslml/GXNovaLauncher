@@ -403,7 +403,11 @@ std::optional<RockBandSong> SongOf(const Node& n, const Finder& file, const fs::
   out.audio = file(name + ".mogg");
   if (!out.audio) out.audio = file(name + ".ogg");
   const size_t slash = name.rfind('/');
-  if (slash != std::string::npos) out.picture = file(name.substr(0, slash) + "/gen" + name.substr(slash) + "_keep.png_xbox");
+  if (slash != std::string::npos) {
+    const std::string gen = name.substr(0, slash) + "/gen" + name.substr(slash);
+    out.picture = file(gen + "_keep.png_xbox");
+    out.face = file(gen + ".milo_xbox");
+  }
 
   const std::string origin = Lower(n.Value("game_origin"));
   out.game = GameName(origin);
@@ -533,6 +537,14 @@ std::vector<RockBandSong> ReadRockBandPackage(const fs::path& path) {
 Bytes ReadRockBandNotes(const RockBandSong& song) {
   if (!song.notes) throw std::runtime_error("no .mid with the song");
   return ReadSongFile(song, *song.notes, size_t(64) << 20);
+}
+
+Bytes ReadRockBandFace(const RockBandSong& song) {
+  try {
+    if (song.face) return ReadSongFile(song, *song.face, size_t(16) << 20);
+  } catch (const std::exception&) {
+  }
+  return {};
 }
 
 RockBandAudio FindRockBandAudio(const RockBandSong& song) {

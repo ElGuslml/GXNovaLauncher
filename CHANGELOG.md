@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: Rock Band's songs keep their own singers' faces (`guitar_hero/rb_face.*`, GHWoRRecomp's local_docs/163). A
+  package's `.milo_xbox` holds the face animation made for its song, which was dropped and one made from the lyrics
+  instead. Its shapes are now turned into the game's face (`rb_poses.inc`, learned from songs both games have): the mouth, the
+  brows, the squints and the blinks. The Beatles' have their own controls, by hand, and a face a member: the one who
+  sings is used, and blinks where the original leaves the eyes open. A song with no such file, or one that does not go
+  with its singing, has the face from the lyrics as before. Every Rock Band song is converted again at the next scan.
 - Guitar Hero: the band of the player's own songs changes what it does (GHWoRRecomp's local_docs/162). Each of the guitarist,
   the bassist and the singer had one animation for the whole song, the singer's a singing one; now, as in Warriors of
   Rock's own songs, one for the verses, one for the choruses, one for the calm parts and one for solos, changed on the
