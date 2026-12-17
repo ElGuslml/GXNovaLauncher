@@ -35,6 +35,7 @@
 #include "picture.h"
 #include "pipelines.h"
 #include "profile_store.h"
+#include "save_backups.h"
 #include "updater.h"
 
 namespace launcher {
@@ -99,6 +100,8 @@ class App {
   // Play, before the game starts (main.cpp): true when NativeXRenderer's pipelines are compiled first ("Compiling
   // shaders", pipelines.h; the launcher's screen until then, and Play again after). False the second time.
   bool PreparePipelinesFirst(const std::wstring& arguments);
+  // Play, before the game starts (main.cpp): the saves backed up when they changed (Settings > Saves).
+  void BackupSavesBeforePlay();
   // Play started the game (main.cpp): until its window shows, the launcher draws "Starting the game…" over its
   // page and takes no input.
   void GameStarted();
@@ -580,6 +583,26 @@ class App {
   std::future<UpdateCheck> update_check_;
   std::optional<UpdateCheck> updates_;
   Update update_;
+  // Launcher next (GHWoRRecomp 2026-12-17): another version than the newer one, chosen in Settings > Updates' list. The
+  // version being installed (the card's title), and the install itself: the saves backed up first when it is older.
+  std::string update_target_;
+  void InstallRelease(const Release& release);
+  // Settings > Updates' list of versions: the ones offered (stable ones, betas too with Options::beta_updates).
+  std::vector<const Release*> OfferedReleases() const;
+  std::string versions_chosen_;  // the list's chosen version (its tag): the panel shows its notes
+
+  // Settings > Saves (page_saves.cpp, save_backups.h): the saves' backups of the profile the game runs with.
+  void SavesBoard(const ImRect& window, const ImRect& list, const ImRect& panel);
+  saves::Location SavesLocation() const;
+  void LoadBackups();
+  void SavesMessage(std::string text, bool error);
+  std::vector<saves::Backup> backups_;
+  saves::Location backups_location_;  // LoadBackups': the profile's store is read once, not each frame
+  bool backups_loaded_ = false;       // false: read again (the section opened, a backup made at Play)
+  std::string saves_chosen_;         // the chosen backup's folder name
+  bool saves_focus_backup_ = false;  // the controller is on a backup's row (the hints)
+  std::string saves_message_;        // under the card: what the last action did
+  bool saves_message_error_ = false;
 
   // The first run (page_install.cpp): the game's files extracted from the player's ISO.
   enum class InstallStep { kWelcome, kChooseIso, kExtracting, kDone };

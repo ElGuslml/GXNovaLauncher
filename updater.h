@@ -9,7 +9,11 @@
 //   replaces is renamed *.old-update first (Windows lets a running executable be renamed, so the launcher replaces
 //   itself), and put back if anything fails. Never touched: assets\ (the game), userdata\ (saves, achievements,
 //   caches), logs\ and the .toml files (the settings).
-// - Then the launcher starts its new self (main.cpp). The next start deletes what is left (CleanUpAfterUpdate).
+// - The files it put in place are listed in install-files.txt; the next update (to a newer version or, from Settings >
+//   Updates' list, an older one) deletes the listed files its own archive lacks, the same way (renamed, put back on a
+//   failure). An installation from the setup or a zip has no list until its first update.
+// - Then the launcher starts its new self (main.cpp; the launcher's own program when there is one). The next start
+//   deletes what is left (CleanUpAfterUpdate).
 // Nothing here is specific to a game besides game.h's names.
 
 #pragma once

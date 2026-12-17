@@ -352,7 +352,7 @@ const char* PageName(Page page) {
       "Controls",
       "Settings: Display",
       "Settings: Graphics", "Settings: Effects", "Settings: Audio", "Settings: Game", "Settings: Online",
-      "Settings: Updates",
+      "Settings: Updates", "Settings: Saves",
       "Profiles",       "Profile",       "Profile: a game",   "Profile: edit",
       "DLC: Import",    "DLC: a game",   "DLC: Custom",   "DLC: Custom characters", "DLC: Custom songs"};
   static_assert(std::size(kNames) == size_t(Page::kCount));
@@ -391,6 +391,8 @@ void App::Navigate(Page page, bool focus) {
   }
   StopListening();
   SetRowEditing(0);
+  // Settings > Saves: the profile's backups read again each time it opens (another profile may be current).
+  if (page == Page::kSaves && page_ != page) backups_loaded_ = false;
   page_ = page;
   // GXNova's Settings: its chosen row takes the focus however the page opened (shown only for a controller), so
   // that the keys reach its rows after a click.
@@ -651,6 +653,7 @@ void App::FrameContents(ImVec2 size) {
     case Page::kGame:
     case Page::kOnline:
     case Page::kUpdates:
+    case Page::kSaves:
       BoardPage(size);
       break;
     case Page::kCount:

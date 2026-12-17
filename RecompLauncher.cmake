@@ -159,6 +159,8 @@ function(recomp_launcher_add target)
       "${dir}/updater.cpp"
       "${dir}/zip.cpp"
       "${dir}/profile_store.cpp"
+      "${dir}/save_backups.cpp"
+      "${dir}/page_saves.cpp"
       "${dir}/page_profile.cpp"
       "${dir}/page_profiles.cpp"
       "${dir}/page_profile_summary.cpp"

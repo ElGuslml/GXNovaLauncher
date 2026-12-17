@@ -543,6 +543,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       bool found = std::filesystem::exists(exe);
       // The launcher's own options are not the game's.
       std::wstring game_arguments = ArgumentsWithout({L"--launcher_"});
+      app.BackupSavesBeforePlay();
       launcher::Log("Play: starting %s%s", launcher::LogText(exe.wstring()).c_str(),
                     launcher::LogText(game_arguments).c_str());
       if (found && game.Start(exe, launcher::GameCommandLine(exe) + game_arguments)) {
@@ -809,7 +810,17 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
     std::wstring arguments = ArgumentsWithout({L"--launcher_updated_from", L"--launcher_first_run"});
     std::string from = app.UpdatedFromArgument();
     arguments += L" " + std::wstring(from.begin(), from.end());
-    restarted = next.Start(program, L"\"" + program.wstring() + L"\"" + arguments);
+    // The launcher's own program when there is one (every version ships it, gxnova_host.cpp since GXNova): opened from
+    // the game's, an older version installed from Settings > Updates would start the game (its program had no
+    // launcher before GXNova).
+    std::filesystem::path restart = program;
+    std::error_code ec;
+    if (const std::filesystem::path host = exe_dir / launcher::game::kLauncherExecutable;
+        !(program.filename() == host.filename()) && std::filesystem::exists(host, ec)) {
+      restart = host;
+    }
+    launcher::Log("starting %s", launcher::LogText(restart.wstring()).c_str());
+    restarted = next.Start(restart, L"\"" + restart.wstring() + L"\"" + arguments);
     if (!restarted) ShowError(("CreateProcess: " + std::to_string(next.error())).c_str());
   }
   app.WaitForTasks();

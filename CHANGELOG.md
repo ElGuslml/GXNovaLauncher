@@ -4,6 +4,17 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Settings > Saves (GHWoRRecomp's local_docs/166, every game): the saves backed up at Play when they changed since a
+  backup kept (`save_backups.h`: the profile's `B13EBABEBABEBABE\<TITLEID>\` and `<TITLEID>\`, in
+  `<store>\save_backups\<profile>\<TITLEID>\`; not the achievements nor the playtime), up to 10 automatic ones
+  (`launcher_save_backups`, `launcher_save_backups_kept`), pinned ones kept, Back up now, and any backup restored (the
+  current saves kept first as "before restoring"; a restore costs no backup, since the next start finds the saves
+  already kept). A backup's row: A restores, X pins, Y deletes.
+- Settings > Updates lists the versions (stable ones, betas with "Get beta versions"), the newest stable one marked;
+  any of them installed, an older one too after a question, the saves backed up first ("before changing version").
+  The updater writes `install-files.txt` and deletes, at the next update, the listed files the new archive lacks.
+  After an update the launcher's own program is started when there is one (an older version's game program would
+  start the game).
 - Guitar Hero: GH III's band among its imported characters (GHWoRRecomp's local_docs/164 section 4): Male Singer, Female
   Singer, Bret Michaels, Bassist and Drummer (`kGuests` with a sex; their band profiles' skeletons, 121 / 125 / 100
   bones), and GH III's template 4EC03414 (the male singer's and Bret's) as SkinShader's seven parameters. The other 70

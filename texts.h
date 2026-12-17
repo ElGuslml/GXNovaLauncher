@@ -1118,6 +1118,59 @@ struct Texts {
   const char* keyboard_symbols;
   const char* keyboard_cursor;
   const char* keyboard_done;
+  // GHWoRRecomp 2026-12-17: Settings > Saves (page_saves.cpp) and Settings > Updates' versions (page_updates.cpp).
+  const char* nav_saves;  // Settings > Saves: the section's name
+  const char* board_intro_saves;
+  const char* saves_profile;
+  const char* saves_installation;
+  const char* saves_last;
+  const char* saves_none_yet;
+  const char* saves_auto;
+  const char* saves_backup_now;
+  const char* saves_backup_now_value;
+  const char* saves_open_folder;
+  const char* saves_list;  // "Backups (%d)"
+  const char* saves_empty;
+  const char* saves_kind_auto;
+  const char* saves_kind_manual;
+  const char* saves_kind_before_restore;
+  const char* saves_kind_before_version;
+  const char* saves_pinned;
+  const char* saves_restore;
+  const char* saves_pin;
+  const char* saves_unpin;
+  const char* saves_pin_hint;
+  const char* saves_delete;
+  const char* saves_restore_title;
+  const char* saves_restore_text;  // %s: the backup's date
+  const char* saves_delete_title;
+  const char* saves_delete_text;  // %s: the backup's date
+  const char* saves_made;
+  const char* saves_unchanged_pinned;
+  const char* saves_nothing;
+  const char* saves_restored;
+  const char* saves_failed;  // %s: why
+  const char* saves_game_running;
+  const char* saves_panel_title;
+  const char* saves_panel_about;  // %d: the automatic backups kept
+  const char* saves_panel_kept;
+  const char* saves_backup_kicker;
+  const char* saves_fact_size;
+  const char* saves_fact_files;
+  const char* saves_fact_version;
+  const char* saves_restore_note;
+  const char* versions_group;  // Settings > Updates' list of versions
+  const char* versions_none;
+  const char* version_stable;
+  const char* version_beta;
+  const char* version_latest_stable;
+  const char* version_installed;
+  const char* version_install;
+  const char* version_go_back;
+  const char* version_older_title;  // %s: the version
+  const char* version_newer_title;  // %s: the version
+  const char* version_older_text;  // %s: the chosen version, %s: the installed one
+  const char* version_newer_text;  // %s: the chosen version, %s: the installed one
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

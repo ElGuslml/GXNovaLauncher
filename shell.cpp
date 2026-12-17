@@ -57,6 +57,7 @@ Page App::TabOf(Page page) {
     case Page::kGame:
     case Page::kOnline:
     case Page::kUpdates:
+    case Page::kSaves:
       return Page::kDisplay;
     case Page::kModsHighway:
     case Page::kModsGameplay:
@@ -581,6 +582,13 @@ std::vector<App::Hint> App::PageHints() const {
     case Page::kUpdates:
       return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_choose}, {HintKey::kY, t_.release_notes_title},
               {HintKey::kB, t_.hint_back}};
+    case Page::kSaves:
+      // A backup's row: A restores it, X pins or unpins it, Y deletes it.
+      if (saves_focus_backup_) {
+        return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.saves_restore}, {HintKey::kX, t_.saves_pin_hint},
+                {HintKey::kY, t_.saves_delete}, {HintKey::kB, t_.hint_back}};
+      }
+      return {{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_choose}, {HintKey::kB, t_.hint_back}};
     case Page::kModsInstruments:
       // A row being changed: left and right step it, A (or B) ends it.
       if (AnyRowEditing()) return {{HintKey::kArrows, t_.hint_change}, {HintKey::kA, t_.hint_done}};

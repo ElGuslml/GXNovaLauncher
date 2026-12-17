@@ -857,6 +857,8 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   if (TextsLanguage(o.launcher_language) != o.launcher_language) o.launcher_language = 0;
   o.check_updates = GetBool(c, "launcher_check_updates", true);
   o.beta_updates = GetBool(c, "launcher_beta_updates", false);
+  o.save_backups = GetBool(c, "launcher_save_backups", true);
+  o.save_backups_kept = std::clamp(int(GetInt(c, "launcher_save_backups_kept", 10)), 1, 50);
   o.ui_glyphs = std::clamp(int(GetInt(c, "launcher_glyphs", 0)), 0, 2);
   o.last_update_check = std::strtoll(GetString(c, "launcher_last_update_check").c_str(), nullptr, 10);
   o.ui_fullscreen = GetBool(c, "launcher_ui_fullscreen", true);
@@ -1587,6 +1589,8 @@ bool SaveOptions(const Settings& s) {
   f << "launcher_language = " << o.launcher_language << "\n";
   f << "launcher_check_updates = " << boolean(o.check_updates) << "\n";
   f << "launcher_beta_updates = " << boolean(o.beta_updates) << "\n";
+  f << "launcher_save_backups = " << boolean(o.save_backups) << "\n";
+  f << "launcher_save_backups_kept = " << o.save_backups_kept << "\n";
   f << "launcher_glyphs = " << o.ui_glyphs << "\n";
   if (o.last_update_check > 0) {
     f << "launcher_last_update_check = " << o.last_update_check << "\n";

@@ -16,6 +16,7 @@
 
 #include "app.h"
 #include "game.h"
+#include "launcher_log.h"
 #include "pages.h"
 #include "ui/board.h"
 
@@ -440,6 +441,7 @@ void App::UpdatesCategory(const ImRect& rect) {
       ids.push_back({id, id});
       if (state.pressed) {
         if (newer) {
+          update_target_ = newer->tag;
           update_.Start(*newer, exe_dir_);
         } else {
           CheckForUpdatesNow();
@@ -541,14 +543,13 @@ namespace launcher {
 
 using namespace ui;
 
-void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& panel) {
+void App::UpdatesBoard(const ImRect& window, const ImRect& column, const ImRect& panel) {
   // GXNova's Settings > Updates (Gustavo's 2026-12-11 design, WoR-Ajustes-Actualizaciones): the installed version and
   // the last check in two cards, a card with the state and its buttons (the new version, up to date, downloading, an
   // error), the preferences, and the new version's notes in the panel (Y opens them whole).
   (void)window;
   Options& o = settings_.o;
   ImGuiContext& g = *GImGui;
-  ImDrawList* draw = ImGui::GetWindowDrawList();
   bool changed = false;
   const bool checking = update_check_.valid();
   const Update::Progress progress = update_.Get();
@@ -567,6 +568,14 @@ void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& p
     info_.release_notes = true;
   };
   auto version_of = [](const std::string& tag) { return tag.empty() || tag[0] == 'v' || tag[0] == 'V' ? tag : "v" + tag; };
+
+  // The whole column scrolls (Gustavo, 2026-12-17: the versions' list had its own small scroll under the rest): the
+  // cards, the preferences and the versions, the bar at the right of the column. `list` is the column's content,
+  // moving with the scroll.
+  BeginScroll("##updates_column", ImRect(column.Min, ImVec2(column.Max.x + Px(16.0f), column.Max.y)));
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  const ImRect list(origin, ImVec2(origin.x + column.GetWidth(), origin.y + column.GetHeight()));
 
   // --- The two cards: the installed version, the last check ("Today, 01:58") ---
   float y = list.Min.y + Px(26.0f);
@@ -625,7 +634,8 @@ void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& p
       } else {
         kicker = Upper(progress.state == Update::State::kVerifying ? t_.update_verifying : t_.update_installing);
       }
-      std::snprintf(text, sizeof(text), t_.downloading_title, newer ? version_of(newer->tag).c_str() : "");
+      const std::string target = !update_target_.empty() ? update_target_ : newer ? newer->tag : std::string();
+      std::snprintf(text, sizeof(text), t_.downloading_title, version_of(target).c_str());
       title = text;
       sub = t_.downloading_sub;
       fraction = progress.state == Update::State::kDownloading && progress.total ? float(percent) / 100.0f : 1.0f;
@@ -751,9 +761,8 @@ void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& p
       button_ids[0] = ImGui::GetItemID();
       button_ids[1] = button_ids[0];
       if (state.pressed) {
-        if (failed_update && newer) {
-          update_.Start(*newer, exe_dir_);
-        } else if (newer && !error) {
+        if ((failed_update || !error) && newer) {
+          update_target_ = newer->tag;
           update_.Start(*newer, exe_dir_);
         } else {
           CheckForUpdatesNow();
@@ -843,6 +852,84 @@ void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& p
     LabelMid(kLabel, r.Min.x + Px(20.0f), cy, state.focused ? col::kText : Hex(0xE9E1DC), t_.release_notes_title);
     if (state.pressed) open_notes();
   }
+
+  // --- The versions (launcher next, GHWoRRecomp 2026-12-17): any of them installed, an older one too ---
+  const Release* chosen_version = nullptr;
+  if (!off) {
+    const std::vector<const Release*> offered = OfferedReleases();
+    const Version running = Version::Parse(kVersion);
+    y += Px(18.0f);
+    constexpr Type kGroupType{Font::kMonoBold, 13, 0.16f};
+    DrawLabel(kGroupType, ImVec2(list.Min.x + Px(20.0f), y), ink::kWarmNote, Upper(t_.versions_group));
+    y += LineHeight(kGroupType) + Px(8.0f);
+    if (offered.empty()) {
+      y += Px(4.0f) + DrawParagraph(Type{Font::kUiRegular, 18}, ImVec2(list.Min.x + Px(20.0f), y + Px(4.0f)),
+                                    list.GetWidth() - Px(40.0f), 1.4f, ink::kWarmQuiet,
+                                    checking ? t_.checking_updates : t_.versions_none);
+    } else {
+      // The newest stable one, marked.
+      const Release* latest_stable = nullptr;
+      for (const Release* release : offered) {
+        if (!release->prerelease && !latest_stable) latest_stable = release;
+      }
+      float ry = y + Px(2.0f);
+      const bool mouse_moved = ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f;
+      const Release* install = nullptr;
+      constexpr Type kChip{Font::kMonoBold, 11, 0.1f};
+      constexpr Type kName{Font::kUiSemiBold, 19};
+      constexpr Type kDate{Font::kUiRegular, 15};
+      for (const Release* release : offered) {
+        const bool installed = release->version == running;
+        const ImRect r(ImVec2(list.Min.x + Px(2.0f), ry), ImVec2(list.Max.x - Px(2.0f), ry + Px(62.0f)));
+        ImGui::PushID(release->tag.c_str());
+        const ItemState state = Item("##version", r, !updating);
+        const ImGuiID id = ImGui::GetItemID();
+        ImGui::PopID();
+        if (!updating) ids.push_back({id, id});
+        if (g.NavId == id || (state.hovered && mouse_moved)) versions_chosen_ = release->tag;
+        const bool on = versions_chosen_ == release->tag;
+        if (state.focused) {
+          FillRect(r, Fade(col::kAccent, 0.14f), 14.0f);
+          StrokeRect(r, col::kAccent, 14.0f, 2.0f);
+        } else if (on || state.hovered) {
+          FillRect(r, Hex(0xFFFFFF, on ? 14 : 8), 14.0f);
+        }
+        const float cy = r.GetCenter().y;
+        // The version, its chips, its date under it; at the right what A does.
+        const float top = cy - (LineHeight(kName) + Px(2.0f) + LineHeight(kDate)) * 0.5f;
+        const float x = r.Min.x + Px(20.0f);
+        const std::string name = version_of(release->tag);
+        DrawLabel(kName, ImVec2(x, top), on || state.focused ? col::kText : Hex(0xE9E1DC), name);
+        float cx = x + MeasureText(kName, name).x + Px(12.0f);
+        const float chip_cy = top + LineHeight(kName) * 0.5f;
+        const ImU32 kind_color = release->prerelease ? ink::kYellow : ink::kGreen;
+        cx += OutlineChip(kChip, cx, chip_cy, Upper(release->prerelease ? t_.version_beta : t_.version_stable),
+                          kind_color, kind_color) + Px(8.0f);
+        if (release == latest_stable) {
+          OutlineChip(kChip, cx, chip_cy, Upper(t_.version_latest_stable), col::kAccent, col::kAccent);
+        }
+        DrawLabel(kDate, ImVec2(x, top + LineHeight(kName) + Px(2.0f)), ink::kWarmQuiet,
+                  PublishedDate(release->published, language_));
+        const char* action = installed ? t_.version_installed
+                             : release->version < running ? t_.version_go_back
+                                                         : t_.version_install;
+        const float ax = r.Max.x - Px(20.0f) - MeasureText(kValue, action).x;
+        LabelMid(kValue, ax, cy, installed ? ink::kGreen : ink::kWarm, action);
+        if (state.pressed && !installed) install = release;
+        ry = r.Max.y + Px(4.0f);
+      }
+      y = ry;
+      for (const Release* release : offered) {
+        if (release->tag == versions_chosen_) chosen_version = release;
+      }
+      if (install) InstallRelease(*install);
+    }
+  }
+  // The column's height for its scroll, then out of it.
+  ImGui::SetCursorScreenPos(origin);
+  ImGui::Dummy(ImVec2(1.0f, y - origin.y + Px(24.0f)));
+  EndScroll();
+  draw = ImGui::GetWindowDrawList();
   ColumnNav(ids);
 
   // --- The panel: what the new version brings (or the installed one's notes) ---
@@ -851,7 +938,7 @@ void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& p
     const ImRect inner(ImVec2(panel.Min.x + Px(36.0f), panel.Min.y + Px(36.0f)),
                        ImVec2(panel.Max.x - Px(36.0f), panel.Max.y - Px(30.0f)));
     const Version running = Version::Parse(kVersion);
-    const Release* shown = newer;
+    const Release* shown = chosen_version ? chosen_version : newer;
     if (!shown && updates_ && updates_->ok) shown = updates_->Of(running);
     constexpr Type kKicker{Font::kMonoBold, 13, 0.16f};
     constexpr Type kTitle{Font::kTitle, 30, -0.01f};
@@ -938,6 +1025,53 @@ void App::UpdatesBoard(const ImRect& window, const ImRect& list, const ImRect& p
   }
   (void)g;
   if (changed) Changed();
+}
+
+std::vector<const Release*> App::OfferedReleases() const {
+  // Every release with its archive, newest first; betas only for a player who asks for them (the installed one always).
+  std::vector<const Release*> offered;
+  if (!updates_ || !updates_->ok) return offered;
+  const Version running = Version::Parse(kVersion);
+  for (const Release& release : updates_->releases) {
+    if (release.asset_url.empty()) continue;
+    if (release.prerelease && !settings_.o.beta_updates && !(release.version == running)) continue;
+    offered.push_back(&release);
+  }
+  return offered;
+}
+
+void App::InstallRelease(const Release& release) {
+  // Launcher next (GHWoRRecomp 2026-12-17): another version from Settings > Updates' list, asked first. An older one
+  // may not read what a newer one wrote (imported content, new settings), so the saves are backed up before it
+  // (Settings > Saves, "before changing version"); the settings files and the user data are kept as in any update.
+  const Update::State state = update_.Get().state;
+  if (state == Update::State::kDownloading || state == Update::State::kVerifying ||
+      state == Update::State::kInstalling || state == Update::State::kDone || game_running_) {
+    return;
+  }
+  const Version running = Version::Parse(kVersion);
+  const bool older = release.version < running;
+  const std::string target = release.tag.empty() || release.tag[0] == 'v' || release.tag[0] == 'V' ? release.tag
+                                                                                                    : "v" + release.tag;
+  const std::string current = "v" + std::string(kVersion);
+  char title[256];
+  std::snprintf(title, sizeof(title), older ? t_.version_older_title : t_.version_newer_title, target.c_str());
+  char text[2048];
+  std::snprintf(text, sizeof(text), older ? t_.version_older_text : t_.version_newer_text, target.c_str(),
+                current.c_str());
+  const Release chosen = release;
+  AskConfirm(title, text, older ? t_.version_go_back : t_.version_install, [this, chosen, older] {
+    if (older) {
+      const saves::Made made = saves::MakeBackup(SavesLocation(), saves::Kind::kBeforeVersion, kVersion,
+                                                 settings_.o.save_backups_kept);
+      Log("saves' backup before changing version: %d%s%s", int(made.result), made.error.empty() ? "" : ": ",
+          made.error.c_str());
+      backups_loaded_ = false;
+    }
+    Log("Settings > Updates: installing %s in place of %s", chosen.tag.c_str(), kVersion);
+    update_target_ = chosen.tag;
+    update_.Start(chosen, exe_dir_);
+  }, older ? Icon::kWarning : Icon::kDownload);
 }
 
 }  // namespace launcher

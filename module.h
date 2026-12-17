@@ -37,6 +37,8 @@ enum class Page : int {
   kPlay, kDlc, kAchievements, kModsImport, kModsHighway, kModsGameplay, kModsTiming, kModsStage, kModsSound, kModsTools, kModsPacks,
   kModsCharacters, kModsInstruments, kCustomCharacters, kCustomSongs, kControls,
   kDisplay, kGraphics, kEffects, kAudio, kGame, kOnline, kUpdates,
+  // GHWoRRecomp 2026-12-17: Settings > Saves, the saves' backups (save_backups.h); drawn before Updates.
+  kSaves,
   kProfiles, kProfile, kProfileGame, kProfileEdit,
   // GXNova's DLC tab (Gustavo's 2026-12-11 design, WoR-DLC-*): kDlc the official DLC, then the module's Import (its
   // source games), a source game's page (what its import brought, switched on and off) and Custom (coming soon); under
@@ -47,8 +49,8 @@ enum class Page : int {
 inline constexpr bool IsDlcPage(Page page) {
   return page == Page::kDlc || (page >= Page::kDlcImport && page <= Page::kDlcCustomSongs);
 }
-// The Settings tab's categories, kDisplay to kUpdates.
-inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kUpdates; }
+// The Settings tab's categories, kDisplay to kSaves.
+inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kSaves; }
 // The Mods tab's sections, kModsImport to kModsInstruments.
 inline constexpr bool IsModsPage(Page page) { return page >= Page::kModsImport && page <= Page::kModsInstruments; }
 // The Custom tab's sections (GHWoRRecomp 2026-12-10: the community's content), kCustomCharacters to kCustomSongs.

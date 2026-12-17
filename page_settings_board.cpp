@@ -96,6 +96,7 @@ std::vector<App::SettingsSection> App::SettingsSections() const {
                                            {Page::kGraphics, t_.nav_graphics, Icon::kImage}};
   if (has_effects) sections.push_back({Page::kEffects, t_.nav_effects, Icon::kSparkles});
   sections.push_back({Page::kAudio, t_.nav_audio, Icon::kSpeaker});
+  sections.push_back({Page::kSaves, t_.nav_saves, Icon::kDrive});
   sections.push_back({Page::kUpdates, t_.nav_updates, Icon::kDownload});
   return sections;
 }
@@ -197,6 +198,7 @@ void App::SettingsBoard(const ImRect& window) {
                       : page_ == Page::kGraphics ? t_.nav_graphics
                       : page_ == Page::kEffects  ? t_.nav_effects
                       : page_ == Page::kAudio    ? t_.nav_audio
+                      : page_ == Page::kSaves    ? t_.nav_saves
                                                  : t_.nav_updates;
   const char* intro = page_ == Page::kModsHighway ? t_.gx_intro_highway
                       : page_ == Page::kModsGameplay ? t_.gx_intro_gameplay
@@ -207,12 +209,14 @@ void App::SettingsBoard(const ImRect& window) {
                       : page_ == Page::kGraphics ? t_.settings_intro_graphics
                       : page_ == Page::kEffects  ? t_.board_intro_effects
                       : page_ == Page::kAudio    ? t_.board_intro_audio
+                      : page_ == Page::kSaves    ? t_.board_intro_saves
                                                  : t_.board_intro_updates;
 
   // --- The rows, and the defaults' (a reset's values, the changes' count) ---
   Options& o = settings_.o;
   std::vector<OptionRow> rows;
-  if (page_ != Page::kUpdates) SettingsRowsOf(page_, o, rows);
+  const bool own_board = page_ == Page::kUpdates || page_ == Page::kSaves;
+  if (!own_board) SettingsRowsOf(page_, o, rows);
   std::vector<int> defaults(rows.size(), -1);
   {
     Options d = o;
@@ -231,7 +235,7 @@ void App::SettingsBoard(const ImRect& window) {
     ResetModsTools(d);
     d.ui_glyphs = 0;
     std::vector<OptionRow> default_rows;
-    if (page_ != Page::kUpdates) SettingsRowsOf(page_, d, default_rows);
+    if (!own_board) SettingsRowsOf(page_, d, default_rows);
     for (size_t i = 0; i < rows.size(); ++i) {
       if (rows[i].default_index >= 0) {
         defaults[i] = rows[i].default_index;
@@ -270,7 +274,7 @@ void App::SettingsBoard(const ImRect& window) {
     } else {
       std::snprintf(count, sizeof(count), t_.changes_many, changes);
     }
-    const bool updates = page_ == Page::kUpdates;
+    const bool updates = own_board;
     const float count_width = updates ? 0.0f : MeasureText(kChanges, count).x + Px(16.0f);
     const float intro_width = list_right - list_left - count_width - Px(24.0f);
     header_bottom += DrawParagraph(kIntro, ImVec2(list_left, header_bottom), intro_width, 1.4f, ink::kWarmQuiet, intro);
@@ -285,6 +289,12 @@ void App::SettingsBoard(const ImRect& window) {
   // Settings > Updates: its own card and rows (page_updates.cpp).
   if (page_ == Page::kUpdates) {
     UpdatesBoard(window, ImRect(ImVec2(list_left, header_bottom), ImVec2(list_right, bottom)), panel);
+    SideColumnNav();
+    return;
+  }
+  // Settings > Saves: its own cards and rows (page_saves.cpp).
+  if (page_ == Page::kSaves) {
+    SavesBoard(window, ImRect(ImVec2(list_left, header_bottom), ImVec2(list_right, bottom)), panel);
     SideColumnNav();
     return;
   }
