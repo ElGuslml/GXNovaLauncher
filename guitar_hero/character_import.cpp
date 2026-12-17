@@ -716,6 +716,11 @@ struct WtSong {
   const char* bassist_instrument = "";
   const char* vocalist_instrument = "";   // a singer who plays a guitar (GH Metallica's James)
   bool guest = false;   // a guest artist's song (Mods > Characters' guest row, not the band's; GHWoRRecomp's 122)
+  // WoR's name of the song (written as song=, which the game matches before the title and artist keys: a downloadable
+  // song's keys are not in our tables; GHWoRRecomp's local_docs/164 section 5), and what its singer plays when no
+  // song of ours says it: 1 a guitar, 2 a bass (Lemmy).
+  const char* wor_song = "";
+  int singer_plays = 0;
 };
 // GH Van Halen's guitars and basses: 9 and 3 (GHWoRRecomp's local_docs/94).
 constexpr WtPart kGhvhParts[] = {
@@ -1245,6 +1250,16 @@ constexpr WtSong kGhmSongs[] = {
     {"theunforgiveniii", 0xA66E82F5, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Midnight_Eclipse", "MetallicaSacredBlue", "ESP_Explorer_Ken_Lawrence"},
     {"whereverimayroam", 0xC4C7CE24, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaBlackPBass", "ESP_Explorer_Rusty"},
     {"whiplash", 0x0982AE19, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Wavecaster", "MetallicaBlueInfection", "ESP_V_Kill_Em_All"},
+    // Songs of other games by the same artists, by WoR's name only (GHWoRRecomp's local_docs/164 section 5): Lemmy sings
+    // Motorhead's with his bass, as Ace of Spades (World Tour's Overkill, its downloadable Jailbait, Iron Fist, Love Me
+    // Like A Reptile); Metallica plays World Tour's Trapped Under Ice (its clips hold the microphone: James without a
+    // guitar) and Death Magnetic's The End Of The Line (no clips of its own: James with his).
+    {"dlc301", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc301", 2},
+    {"dlc107", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc107", 2},
+    {"dlc108", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc108", 2},
+    {"dlc109", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc109", 2},
+    {"dlc329", 0, 0, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "", "", "", false, "dlc329", 0},
+    {"dlc17", 0, 0, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "", "", "", false, "dlc17", 1},
 };
 constexpr WtLookInstruments kGhmLookInstruments[] = {
     {"James", "GHM_James_Truckster", "GHM_Band_Surveyor"},
@@ -1623,10 +1638,13 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
   for (const WtSong& song : what.characters ? game.songs : std::span<const WtSong>()) {
     char key[16];
     std::vector<std::pair<std::string, std::string>> fields = {{"source_song", song.song}};
-    std::snprintf(key, sizeof key, "%08x", song.title);
-    fields.emplace_back("title_key", key);
-    std::snprintf(key, sizeof key, "%08x", song.artist);
-    fields.emplace_back("artist_key", key);
+    if (*song.wor_song) fields.emplace_back("song", song.wor_song);
+    if (song.title && song.artist) {
+      std::snprintf(key, sizeof key, "%08x", song.title);
+      fields.emplace_back("title_key", key);
+      std::snprintf(key, sizeof key, "%08x", song.artist);
+      fields.emplace_back("artist_key", key);
+    }
     fields.emplace_back("band", song.band);
     for (const auto& [position, id] : {std::pair{"guitarist", song.guitarist}, std::pair{"bassist", song.bassist},
                                        std::pair{"drummer", song.drummer}, std::pair{"vocalist", song.vocalist}}) {
@@ -1634,6 +1652,8 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
     }
     if (*song.vocalist_part) fields.emplace_back("vocalist_part", song.vocalist_part);
     if (song.guest) fields.emplace_back("guest", "1");
+    if (song.singer_plays) fields.emplace_back("vocalist_guitar", "1");
+    if (song.singer_plays == 2) fields.emplace_back("vocalist_bass", "1");
     for (const auto& [key, value] : {std::pair{"guitarist_instrument", song.guitarist_instrument},
                                      std::pair{"bassist_instrument", song.bassist_instrument},
                                      std::pair{"vocalist_instrument", song.vocalist_instrument}}) {
@@ -1681,6 +1701,19 @@ constexpr GuestSong kGh5GuestSongs[] = {
     {"dlc550", 0x14B53D96, 0xB1AA12ED, "Band_MattBellamy", "", "", "", "GH5_M_Bellamy", true},
     {"dlc551", 0x740A8D19, 0x3A825A9B, "Band_JohnnyCash", "", "", "", "GH5_JohnnyCash_1", true},
     {"dlc560", 0x9C0AD8A3, 0x5A827F81, "Band_KurtCobain", "", "", "", "GH5_KurtCobain_Lefty", true},
+    // The guests' songs of other games, by WoR's name only (GHWoRRecomp's local_docs/164 section 5; Gustavo, 2026-12-16):
+    // Kurt Cobain right-handed with his guitar (his left-handed strums are in his two GH5 song paks only): World Tour's
+    // About A Girl, Smash Hits' Heart-Shaped Box, World Tour's six Nirvana downloads; Matt Bellamy in World Tour's
+    // Assassin without a guitar (its clips hold the microphone; his word).
+    {"dlc251", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc414", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc40", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc41", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc42", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc126", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc127", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc128", 0, 0, "Band_KurtCobain", "", "", "", "GH5_KurtCobain", true},
+    {"dlc256", 0, 0, "Band_MattBellamy", "", "", "", "GH5_M_Bellamy", false},
 };
 constexpr GuestSong kBhGuestSongs[] = {
     {"dlc613", 0x458E0014, 0x83DBB173, "Band_NoDoubt_DontSpeak", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung",
@@ -1691,6 +1724,15 @@ constexpr GuestSong kBhGuestSongs[] = {
     {"dlc644", 0x5F376698, 0x3A7CBE0E, "Band_TaylorSwift2", "", "", "", "BH_TaylorSwift2", false},
     {"dlc650", 0x51A437E9, 0xB71B701F, "Band_AdamLevine", "", "", "", "BH_AdamLevine", false},
     {"dlc667", 0xECEEA413, 0x3A7CBE0E, "Band_TaylorSwift3", "", "", "", "BH_TaylorSwift", true},
+    // The guests' songs of other games, by WoR's name only (GHWoRRecomp's local_docs/164 section 5): No Doubt whole in
+    // World Tour's Spiderwebs, GH5's Ex-Girlfriend and the download New; Adam Levine in Harder To Breathe and This Love,
+    // Taylor Swift in Our Song (downloads), the singers without an instrument (their clips hold the microphone).
+    {"dlc318", 0, 0, "Band_NoDoubt_DontSpeak", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung", "BH_GwenStefani", false},
+    {"dlc521", 0, 0, "Band_NoDoubt_DontSpeak", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung", "BH_GwenStefani", false},
+    {"dlc1036", 0, 0, "Band_NoDoubt_DontSpeak", "BH_TomDumont", "BH_TonyKanal", "BH_AdrianYoung", "BH_GwenStefani", false},
+    {"dlc1037", 0, 0, "Band_AdamLevine", "", "", "", "BH_AdamLevine", false},
+    {"dlc1218", 0, 0, "Band_AdamLevine", "", "", "", "BH_AdamLevine", false},
+    {"dlc1038", 0, 0, "Band_TaylorSwift", "", "", "", "BH_TaylorSwift", false},
 };
 
 struct Gh5Look {
@@ -2611,13 +2653,16 @@ ImportResult ImportGh5(SourceGame game, const SourceFiles& files, const std::fil
   result.instruments += int(instruments.presets.size());
   // Its guest artists' songs (Mods > Characters' guest row): the game gives them their guest while that row is on.
   for (const GuestSong& g : !what.characters ? std::span<const GuestSong>()
-                            : game == SourceGame::kBh ? std::span(kBhGuestSongs) : std::span(kGh5GuestSongs)) {
+                            : game == SourceGame::kBh ? std::span<const GuestSong>(kBhGuestSongs)
+                                                     : std::span<const GuestSong>(kGh5GuestSongs)) {
     char key[16];
     std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song}};
-    std::snprintf(key, sizeof key, "%08x", g.title);
-    fields.emplace_back("title_key", key);
-    std::snprintf(key, sizeof key, "%08x", g.artist);
-    fields.emplace_back("artist_key", key);
+    if (g.title && g.artist) {   // the downloads' and other games' songs: by WoR's name only
+      std::snprintf(key, sizeof key, "%08x", g.title);
+      fields.emplace_back("title_key", key);
+      std::snprintf(key, sizeof key, "%08x", g.artist);
+      fields.emplace_back("artist_key", key);
+    }
     fields.emplace_back("band", g.band);
     fields.insert(fields.end(), {{"guitarist", g.guitarist}, {"bassist", g.bassist}, {"drummer", g.drummer},
                                  {"vocalist", g.vocalist}, {"guest", "1"}});

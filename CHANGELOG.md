@@ -4,6 +4,13 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the guest artists play their songs of other games and their downloads too (GHWoRRecomp's local_docs/164
+  section 5): `[song]` blocks by WoR's name of the song only (`song=dlcNNN`, no title or artist keys: a download's
+  are not in our tables), `WtSong::wor_song` and `singer_plays` (`vocalist_guitar`, `vocalist_bass`). GH5: Kurt Cobain
+  right-handed in About A Girl, Heart-Shaped Box and the six Nirvana downloads, Matt Bellamy in Assassin without a
+  guitar. Band Hero: No Doubt in Spiderwebs, Ex-Girlfriend and New, Adam Levine in Harder To Breathe and This Love,
+  Taylor Swift in Our Song. GH Metallica: Lemmy with his bass in Overkill, Jailbait, Iron Fist and Love Me Like A
+  Reptile; the band in Trapped Under Ice and The End Of The Line. Import those games' characters again to have them.
 - Guitar Hero: GH Van Halen's Ice Cream Man gives David Lee Roth his acoustic (`vocalist_instrument = VH_DLR_Acoustic`
   in `kGhvhSongs`): he sang it with his look's Red Frankenstrat. Import GH Van Halen's characters again to have it
   (GHWoRRecomp's local_docs/164 section 2).
