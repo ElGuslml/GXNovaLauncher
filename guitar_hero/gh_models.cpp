@@ -205,6 +205,9 @@ const std::vector<Gh3Template>& Gh3Templates() {
       {0xF650E1A3, {1, 2, 3, 6, 7, 8, 9, 10}},
       {0xD7C965AE, {1, 2, 3, 6, 7, 8, 9}},                    // SkinShader_Pass2
       {0xDD4D7730, {1, 2, 3, 6, 7, 8, 9}},                    // SkinShader_Pass1_Pass2
+      // GH III's male singer and Bret Michaels (GHWoRRecomp's local_docs/164 section 4): twelve parameters and four
+      // textures as SkinShader's with one more; WoR's version has SkinShader's seven (GH Metallica's rule, WtTemplates).
+      {0x4EC03414, {1, 2, 3, 6, 7, 8, 9}},
   };
   return t;
 }

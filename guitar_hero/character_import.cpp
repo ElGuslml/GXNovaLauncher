@@ -191,13 +191,17 @@ constexpr Gh3Character kCast[] = {
     {"Midori", "Midori", nullptr, true},
     {"Xavier", "Xavier Stone", nullptr, false},
 };
-// The guests: their pak, character id, name, outfit and GH III skeleton.
+// The guests and the band: their pak, character id, name, outfit, GH III skeleton and sex. The band (GHWoRRecomp's
+// local_docs/164 section 4) is GH III's singers, bassist and drummer, whom its menus never name: their paks and
+// skeletons are those of the game's band_* profiles (models\Band\<pak>), the singers' skeleton 121 bones, the
+// drummer's 100; a bone WoR has and they lack comes from the closest WoR preset (gh::BuildSkeleton).
 struct Gh3Guest {
   const char* pak;
   const char* who;
   const char* name;
   int outfit;
   const char* skeleton;
+  bool female = false;
 };
 constexpr Gh3Guest kGuests[] = {
     {"Slash_1", "Slash", "Slash", 1, "GH3_Guitarist_Slash"},
@@ -206,6 +210,11 @@ constexpr Gh3Guest kGuests[] = {
     {"Ripper_1", "Ripper", "Grim Ripper", 1, "GH3_Guitarist_Ripper"},
     {"Satan", "Lou", "Lou", 1, "GH3_Guitarist_Satan"},
     {"Satan_2", "Lou", "Lou", 2, "GH3_Guitarist_Satan"},
+    {"Singer_Male", "SingerMale", "Male Singer", 1, "GH3_Singer_Male"},
+    {"Singer_Female", "SingerFemale", "Female Singer", 1, "GH3_Singer_Female", true},
+    {"Singer_Brett", "BretMichaels", "Bret Michaels", 1, "GH3_Singer_BretMichaels"},
+    {"Bassist", "Bassist", "Bassist", 1, "GH3_Bassist"},
+    {"Drummer", "Drummer", "Drummer", 1, "GH3_Drummer"},
 };
 
 // The drum sticks' bones: Bone_Guitar_Body (left), Bone_Guitar_Fret_Pos (right).
@@ -238,7 +247,7 @@ std::vector<Job> Gh3Jobs(const SourceFiles& files) {
   }
   for (const Gh3Guest& g : kGuests) {
     const std::string pak = std::string(kPakDir) + g.pak + ".pak.xen";
-    if (files.Exists(pak)) jobs.push_back({pak, g.who, g.name, g.skeleton, nullptr, false, g.outfit, 1});
+    if (files.Exists(pak)) jobs.push_back({pak, g.who, g.name, g.skeleton, nullptr, g.female, g.outfit, 1});
   }
   return jobs;
 }

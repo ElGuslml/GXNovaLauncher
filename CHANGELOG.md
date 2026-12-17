@@ -4,6 +4,11 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: GH III's band among its imported characters (GHWoRRecomp's local_docs/164 section 4): Male Singer, Female
+  Singer, Bret Michaels, Bassist and Drummer (`kGuests` with a sex; their band profiles' skeletons, 121 / 125 / 100
+  bones), and GH III's template 4EC03414 (the male singer's and Bret's) as SkinShader's seven parameters. The other 70
+  looks unchanged byte for byte; the Python prototype (build_gh3_cast.py) gives the same pack. Import GH III's
+  characters again to have them.
 - Guitar Hero: the guest artists play their songs of other games and their downloads too (GHWoRRecomp's local_docs/164
   section 5): `[song]` blocks by WoR's name of the song only (`song=dlcNNN`, no title or artist keys: a download's
   are not in our tables), `WtSong::wor_song` and `singer_plays` (`vocalist_guitar`, `vocalist_bass`). GH5: Kurt Cobain
