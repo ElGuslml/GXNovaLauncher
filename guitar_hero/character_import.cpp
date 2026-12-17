@@ -627,6 +627,29 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
     ++result.characters;
   }
   if (progress) progress(done, int(jobs.size()));
+  // Its guests in their songs of other games (GHWoRRecomp's local_docs/164 section 5; Mods > Characters' guest row), by
+  // WoR's name of the song: Tom Morello the guitarist of Rage Against The Machine's Killing In The Name (Smash Hits),
+  // Bret Michaels the singer of Poison's Nothin' But A Good Time (Smash Hits) and Every Rose Has Its Thorn (Band Hero).
+  struct Gh3GuestSong {
+    const char* song;
+    const char* look;
+    const char* position;
+  };
+  static constexpr Gh3GuestSong kGh3GuestSongs[] = {
+      {"dlc420", "GH3_Morello_1", "guitarist"},
+      {"dlc429", "GH3_BretMichaels_1", "vocalist"},
+      {"dlc616", "GH3_BretMichaels_1", "vocalist"},
+  };
+  for (const Gh3GuestSong& g : kGh3GuestSongs) {
+    if (pack.defs.find(std::string("id=") + g.look + "\n") == std::string::npos) continue;   // not converted
+    std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song},
+                                                               {"band", "none"}};
+    for (const char* position : {"guitarist", "bassist", "drummer", "vocalist"}) {
+      fields.emplace_back(position, std::string_view(position) == g.position ? g.look : "");
+    }
+    fields.emplace_back("guest", "1");
+    pack.Define(fields, "song");
+  }
   result.bytes = pack.Finish();
   if (result.characters == 0) throw Failure("no GH III character could be converted");
   return result;
@@ -3259,10 +3282,11 @@ const std::vector<SourceGameInfo>& SourceGames() {
   static constexpr const char* kGhmBand[] = {"off", "normal", "alternate", "zombie"};
   // GH Van Halen's Alex: his five kits (GH Van Halen's drum sets 1-5) outside its venues.
   static constexpr const char* kGhvhKits[] = {"1", "2", "3", "4", "5"};
-  // Their guest artists in their songs (GH Metallica's, GH5's, Band Hero's): off or on.
+  // Their guest artists in their songs (GH III's, GH Metallica's, GH5's, Band Hero's): off or on.
   static constexpr const char* kGuests[] = {"off", "on"};
   static const std::vector<SourceGameInfo> games = {
-      {SourceGame::kGh3, "gh3", "Guitar Hero III: Legends of Rock", 0x415607F7},
+      {SourceGame::kGh3, "gh3", "Guitar Hero III: Legends of Rock", 0x415607F7, nullptr, {}, nullptr, nullptr, {},
+       "imported_guests_gh3", kGuests},
       {SourceGame::kGhm, "ghm", "Guitar Hero: Metallica", 0x41560830, "imported_band_look_ghm", kGhmBand,
        "imported_venue_brightness_ghm", nullptr, {}, "imported_guests_ghm", kGuests},
       {SourceGame::kGh5, "gh5", "Guitar Hero 5", 0x41560840, nullptr, {}, "imported_venue_brightness_gh5", nullptr, {},

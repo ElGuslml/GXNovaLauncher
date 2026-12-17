@@ -15,7 +15,9 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
   right-handed in About A Girl, Heart-Shaped Box and the six Nirvana downloads, Matt Bellamy in Assassin without a
   guitar. Band Hero: No Doubt in Spiderwebs, Ex-Girlfriend and New, Adam Levine in Harder To Breathe and This Love,
   Taylor Swift in Our Song. GH Metallica: Lemmy with his bass in Overkill, Jailbait, Iron Fist and Love Me Like A
-  Reptile; the band in Trapped Under Ice and The End Of The Line. Import those games' characters again to have them.
+  Reptile; the band in Trapped Under Ice and The End Of The Line. GH III: Tom Morello the guitarist of Killing In The
+  Name, Bret Michaels the singer of Nothin' But A Good Time and Every Rose Has Its Thorn, with GH III's own "Guest
+  artists" row (`imported_guests_gh3`, off). Import those games' characters again to have them.
 - Guitar Hero: GH Van Halen's Ice Cream Man gives David Lee Roth his acoustic (`vocalist_instrument = VH_DLR_Acoustic`
   in `kGhvhSongs`): he sang it with his look's Red Frankenstrat. Import GH Van Halen's characters again to have it
   (GHWoRRecomp's local_docs/164 section 2).
