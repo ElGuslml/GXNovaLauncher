@@ -818,7 +818,7 @@ constexpr WtSong kGhvhSongs[] = {
     {"hangemhigh", 0xE2B717CC, 0x7CD3EB96, "band_vanhalen", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "", "VH_White_Frankenstrat"},
     {"hearaboutitlater", 0xE6915EB7, 0x7CD3EB96, "band_vanhalen", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "", "VH_Danelectro_Star"},
     {"hotforteacher", 0xEB593A63, 0x7CD3EB96, "band_vanhalen", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "", "VH_Red_Frankenstrat"},
-    {"icecreamman", 0x78734DEC, 0x7CD3EB96, "band_vanhalen_dlr_guitar", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "vocals_and_guitar", "VH_White_Frankenstrat"},
+    {"icecreamman", 0x78734DEC, 0x7CD3EB96, "band_vanhalen_dlr_guitar", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "vocals_and_guitar", "VH_White_Frankenstrat", "", "VH_DLR_Acoustic"},
     {"imtheone", 0xA30F2180, 0x7CD3EB96, "band_vanhalen", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "", "VH_White_Frankenstrat"},
     {"jamiescryin", 0xA7E11AEF, 0x7CD3EB96, "band_vanhalen", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "", "VH_White_Frankenstrat"},
     {"jump", 0x3C1CDD4C, 0x7CD3EB96, "band_vanhalen", "GHVH_Eddie_1", "GHVH_Wolf_1", "GHVH_Alex_1", "GHVH_DLR_1", "", "VH_Sunburst_Wolfgang"},

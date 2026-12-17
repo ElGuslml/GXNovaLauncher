@@ -4,6 +4,9 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: GH Van Halen's Ice Cream Man gives David Lee Roth his acoustic (`vocalist_instrument = VH_DLR_Acoustic`
+  in `kGhvhSongs`): he sang it with his look's Red Frankenstrat. Import GH Van Halen's characters again to have it
+  (GHWoRRecomp's local_docs/164 section 2).
 - Guitar Hero: Rock Band's songs keep their own show (`guitar_hero/rb_performance.*`, GHWoRRecomp's local_docs/163, phase
   5), translated to the game's: the cameras' cuts and who is in each, the lights with their flashes, strobes and
   silhouettes, the spots and the pyro; when each member rests, plays softly, hard or a solo; the left hands' places on the
