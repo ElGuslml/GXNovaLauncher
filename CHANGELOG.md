@@ -15,6 +15,11 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
   The updater writes `install-files.txt` and deletes, at the next update, the listed files the new archive lacks.
   After an update the launcher's own program is started when there is one (an older version's game program would
   start the game).
+- Guitar Hero: Band Hero's Don't Speak and Just A Girl play every clip of No Doubt's capture (GHWoRRecomp's
+  local_docs/126, "Don't Speak's guitarist"). Band Hero keeps some of their clips' animations in "moment" loop paks
+  (`L_<part>_Moment_<song>_anims.pak.xen`) that WoR never loads, so in Don't Speak the guitarist stayed on the bassist's
+  spot; `WithMomentAnims` puts them into the song pak (8 and 4 animations). Every other song unchanged byte for byte.
+  Import Band Hero's songs again to have it.
 - Guitar Hero: GH III's band among its imported characters (GHWoRRecomp's local_docs/164 section 4): Male Singer, Female
   Singer, Bret Michaels, Bassist and Drummer (`kGuests` with a sex; their band profiles' skeletons, 121 / 125 / 100
   bones), and GH III's template 4EC03414 (the male singer's and Bret's) as SkinShader's seven parameters. The other 70

@@ -2401,6 +2401,33 @@ Bytes RenamedSongPak(Bytes b, const std::string& internal, const std::string& dl
   return b;
 }
 
+// Band Hero keeps some of a song's clip animations out of its song pak, in "moment" loop paks it loads with the song
+// (DATA/COMPRESSED/PAK/L_<part>_Moment_<song>_anims.pak.xen: No Doubt's Don't Speak and Just A Girl, e.g. the
+// guitarist's G_DontSpeak_01-03, which walk him to the stage's other side). WoR has no such paks, so a clip naming one
+// of those animations left its member where he stood (Don't Speak's guitarist on the bassist's spot). Their animations
+// go into the song pak (GHWoRRecomp's local_docs/126, "Don't Speak's guitarist").
+Bytes WithMomentAnims(Bytes pak, const SourceFiles& files, const std::string& stem) {
+  std::vector<Entry> extra;
+  for (const char* part : {"GUIT", "BASS", "SING", "DRUM"}) {
+    const std::string path = std::string("DATA/COMPRESSED/PAK/L_") + part + "_Moment_" + stem + "_anims.pak.xen";
+    if (!files.Exists(path)) continue;
+    for (Entry& e : Entries(gh::Inflate(ReadSource(files, path))))
+      if (e.kind == kSka) extra.push_back(std::move(e));
+  }
+  if (extra.empty()) return pak;
+  std::vector<Entry> entries = Entries(pak);
+  if (entries.empty()) throw Failure("an empty song pak");
+  std::set<uint32_t> have;
+  for (const Entry& e : entries)
+    if (e.kind == kSka) have.insert(e.full);
+  for (Entry& e : extra) {
+    if (!have.insert(e.full).second) continue;
+    e.w3 = entries[0].w3;  // the song pak's asset context
+    entries.push_back(std::move(e));
+  }
+  return ghqb::WritePak(entries);
+}
+
 // arms/stand_shift.py (GHWoRRecomp's local_docs/evidence/126_gh5_guests): the guest songs' clip animations made on
 // GH5's guitar singer's mic stand (Bone_Mic_Adjust_Height at x 1.1587, Bone_Mic_Adjust_Angle at 0.3507, 0.0147:
 // Johnny Cash's own skeleton) and played on WoR's (1.3709; 0.0574, 0): the two bones' translation tracks (a 0x1F4
@@ -2859,6 +2886,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
       merged.pak = GuitarSingerStand(
           RenamedSongPak(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")), stem, dlc),
           dlc);
+      merged.pak = WithMomentAnims(std::move(merged.pak), files, stem);
       for (const Entry& e : Entries(merged.pak)) merged.ska += e.kind == kSka;
     } else {
       const std::vector<Entry> disc =
