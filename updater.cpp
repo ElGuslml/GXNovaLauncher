@@ -110,6 +110,12 @@ bool Kept(const std::string& relative) {
   return first == "assets" || first == "userdata" || first == "logs" || first == "update" || EndsWith(relative, ".toml");
 }
 
+// A file the player may edit that a release ships (GHWoRRecomp issue #19: the controller mappings,
+// gamecontrollerdb.txt): an update puts it in place when there is none, and never replaces or deletes one.
+bool PlayersOwn(const std::string& relative) {
+  return Lower(relative) == "gamecontrollerdb.txt";
+}
+
 }  // namespace
 
 Version Version::Parse(const std::string& text) {
@@ -373,6 +379,7 @@ void Update::Run(Release release, std::filesystem::path exe_dir) {
       return;
     }
     if (Kept(relative)) continue;
+    if (PlayersOwn(relative) && std::filesystem::exists(exe_dir / FromUtf8(relative), ec)) continue;
     if (!archive.Extract(entry, data, &error)) {
       Fail(error);
       clean();
@@ -403,7 +410,7 @@ void Update::Run(Release release, std::filesystem::path exe_dir) {
     std::ifstream in(exe_dir / kInstalledFiles);
     for (std::string line; std::getline(in, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
-      if (line.empty() || !SafeRelative(line) || Kept(line)) continue;
+      if (line.empty() || !SafeRelative(line) || Kept(line) || PlayersOwn(line)) continue;
       const bool kept = std::any_of(files.begin(), files.end(), [&](const std::string& f) { return Lower(f) == Lower(line); });
       if (!kept && std::filesystem::is_regular_file(exe_dir / FromUtf8(line), ec)) obsolete.push_back(line);
     }

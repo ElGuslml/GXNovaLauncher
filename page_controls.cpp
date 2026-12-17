@@ -47,10 +47,12 @@ constexpr int kInputLeftTrigger = 32;
 constexpr int kInputRightTrigger = 33;
 constexpr uint64_t Bit(int input) { return uint64_t(1) << input; }
 
-constexpr int kControls = 13;
-enum Control : int { kA, kB, kX, kY, kLB, kRB, kLT, kRT, kLS, kRS, kStart, kBack, kGuide };
-constexpr const char* kControlNames[kControls] = {"a",  "b",  "x",  "y",     "lb",   "rb",   "lt",
-                                                  "rt", "ls", "rs", "start", "back", "guide"};
+// The D-pad's four directions too (GHWoRRecomp issue #19, the SDK's gamepad_remap): a Wii guitar through a raphnet
+// adapter strums on buttons its mapping may not put on the D-pad.
+constexpr int kControls = 17;
+enum Control : int { kA, kB, kX, kY, kLB, kRB, kLT, kRT, kLS, kRS, kStart, kBack, kGuide, kDUp, kDDown, kDLeft, kDRight };
+constexpr const char* kControlNames[kControls] = {"a",  "b",  "x",     "y",    "lb",    "rb",   "lt",     "rt",    "ls",
+                                                  "rs", "start", "back", "guide", "dpup", "dpdown", "dpleft", "dpright"};
 
 struct InputName {
   const char* name;
@@ -104,6 +106,10 @@ constexpr Sources kDefaultSources = {
     Bit(SDL_GAMEPAD_BUTTON_START),
     Bit(SDL_GAMEPAD_BUTTON_BACK),
     Bit(SDL_GAMEPAD_BUTTON_GUIDE) | Bit(SDL_GAMEPAD_BUTTON_MISC1) | Bit(SDL_GAMEPAD_BUTTON_TOUCHPAD),
+    Bit(SDL_GAMEPAD_BUTTON_DPAD_UP),
+    Bit(SDL_GAMEPAD_BUTTON_DPAD_DOWN),
+    Bit(SDL_GAMEPAD_BUTTON_DPAD_LEFT),
+    Bit(SDL_GAMEPAD_BUTTON_DPAD_RIGHT),
 };
 
 std::string_view Trim(std::string_view s) {
@@ -612,6 +618,14 @@ int ControlOf(int bind) {
       return kStart;
     case Bind::kBack:
       return kBack;
+    case Bind::kDpadUp:
+      return kDUp;
+    case Bind::kDpadDown:
+      return kDDown;
+    case Bind::kDpadLeft:
+      return kDLeft;
+    case Bind::kDpadRight:
+      return kDRight;
     default:
       return -1;
   }
@@ -1156,6 +1170,8 @@ App::AxisState App::UpdateAxis(SDL_JoystickID id, SDL_JoystickType kind, bool ti
   if (xbox_one_guitar) {
     axes[size_t(kGipTiltSource)] = std::max(0, XboxOneGuitarTilt(id));
   }
+  // A PS4 or PS5 Rock Band guitar's tilt is the accelerometer's X (its pickup selector is the right stick's Y).
+  const bool ps_guitar = tilt && IsPlayStationRockBandGuitar(id);
 
   // The assignment: pushed all the way or tilted and held, then let go. Where each source has stayed, and since when.
   WhammyCalibration& cal = whammy_cal_;
@@ -1181,7 +1197,10 @@ App::AxisState App::UpdateAxis(SDL_JoystickID id, SDL_JoystickType kind, bool ti
     if (cal.step == WhammyCalibration::kHold) {
       // All the way: a source far enough from where it began, still for 0.8 s. The axis the game reads first, then the
       // others, then the accelerometer: a guitar's other axes may move with it.
-      const size_t usual = xbox_one_guitar ? size_t(kGipTiltSource) : tilt ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_RIGHTX;
+      const size_t usual = xbox_one_guitar ? size_t(kGipTiltSource)
+                           : ps_guitar     ? size_t(kAccelSource)
+                           : tilt          ? SDL_GAMEPAD_AXIS_RIGHTY
+                                           : SDL_GAMEPAD_AXIS_RIGHTX;
       double best = 0.0;
       for (size_t a = 0; a < axes.size(); ++a) {
         double moved = std::abs(cal.still[a] - cal.start[a]) / AxisSpan(int(a));
@@ -1232,6 +1251,9 @@ App::AxisState App::UpdateAxis(SDL_JoystickID id, SDL_JoystickType kind, bool ti
   }
   if (!assigned && xbox_one_guitar) {
     entry = {kGipTiltSource, kXboxOneGuitarTiltRest, kXboxOneGuitarTiltFull};
+  }
+  if (!assigned && ps_guitar) {
+    entry = {kAccelSource, kPsGuitarTiltRest, kPsGuitarTiltFull};
   }
   double position = 0.0;
   if (entry.axis >= 0) {
@@ -1974,13 +1996,19 @@ void App::PadControlRows(const ControlDevice& device, std::vector<ControlRow>& r
     row.desc = desc;
     push(std::move(row));
   };
-  // The Xbox 360 controller's buttons (the menus'): each its own row, the D-pad fixed last.
+  // The Xbox 360 controller's buttons (the menus'): each its own row, the D-pad's four directions last (GHWoRRecomp
+  // issue #19: a guitar's strum through an adapter may be on other buttons).
   auto xbox_rows = [&]() {
     for (int r = 0; r < kRows; ++r) {
       if (kRowControl[r] < 0) continue;
       pad_bind(kRowControl[r], t_.pad_buttons[r], 0, Format(t_.bind_desc_nav, t_.pad_buttons[r]));
     }
-    fixed("pad:dpad", t_.pad_buttons[12], t_.pad_buttons[12], t_.dpad_fixed_desc);
+    constexpr std::pair<int, Bind> kDirections[] = {
+        {kDUp, Bind::kDpadUp}, {kDDown, Bind::kDpadDown}, {kDLeft, Bind::kDpadLeft}, {kDRight, Bind::kDpadRight}};
+    for (const auto& [control, bind] : kDirections) {
+      const char* name = t_.binds[int(bind)];
+      pad_bind(control, name, 0, Format(t_.bind_desc_nav, name));
+    }
   };
 
   // A real guitar or drum kit: its own controls, the game's functions on its buttons (the sensors first).

@@ -67,6 +67,12 @@ void RestartGameInput();
 // Xbox One guitar or drum kit is connected (the SDK's CountRawInstruments): with them on, SDL's GameInput driver also
 // takes Xbox 360 instruments and controllers, as gamepads or as well as XInput.
 void ChooseGameInputReports();
+// Before SDL's gamepad subsystem first starts: gamecontrollerdb.txt beside the launcher (the file the game reads, the
+// SDK's hid.sdl.mappings_file default; a release ships one with the raphnet adapters' entries). A controller SDL has
+// no mapping for, such as a Wii guitar through a raphnet USB adapter, is no gamepad without it, and the Controls page
+// did not list it (GHWoRRecomp issue #19; AletheiaXeno's patch). SDL reads the file again each time the subsystem
+// starts; SDL_GAMECONTROLLERCONFIG_FILE in the environment wins.
+void UseGamepadMappingsFile();
 // The installer ran and GameInput still does not answer.
 bool GameInputInstallFailed();
 
@@ -79,5 +85,13 @@ int XboxOneGuitarTilt(SDL_JoystickID id);
 // The SDK's default for that tilt (kGipGuitarTilt): from 0 level to 0xD0 tilted.
 inline constexpr int kXboxOneGuitarTiltRest = 0x00;
 inline constexpr int kXboxOneGuitarTiltFull = 0xD0;
+
+// A PS4 or PS5 Rock Band guitar SDL reads through its PlayStation drivers, as the SDK's IsPlayStationRockBandGuitar
+// judges it (GHWoRRecomp issue #23): its tilt is the accelerometer's X (its report's byte over 255 times g; SDL also
+// gives it as the right shoulder past 0xF0), and its pickup selector is on the right stick's Y.
+bool IsPlayStationRockBandGuitar(SDL_JoystickID id);
+// The SDK's default for that tilt (kPsGuitarTilt), in thousandths of m/s2: from 0 level to 0xD0 of 255 times g.
+inline constexpr int kPsGuitarTiltRest = 0;
+inline constexpr int kPsGuitarTiltFull = 7998;
 
 }  // namespace launcher

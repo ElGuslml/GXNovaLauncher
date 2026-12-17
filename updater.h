@@ -11,7 +11,8 @@
 //   caches), logs\ and the .toml files (the settings).
 // - The files it put in place are listed in install-files.txt; the next update (to a newer version or, from Settings >
 //   Updates' list, an older one) deletes the listed files its own archive lacks, the same way (renamed, put back on a
-//   failure). An installation from the setup or a zip has no list until its first update.
+//   failure). An installation from the setup or a zip has no list until its first update. gamecontrollerdb.txt (the
+//   controller mappings a player may edit) is put in place only when there is none, and never deleted.
 // - Then the launcher starts its new self (main.cpp; the launcher's own program when there is one). The next start
 //   deletes what is left (CleanUpAfterUpdate).
 // Nothing here is specific to a game besides game.h's names.

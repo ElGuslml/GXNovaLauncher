@@ -4,6 +4,13 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Controllers through adapters and PS4 / PS5 Rock Band guitars (GHWoRRecomp issues #19 and #23, `feat/controller-adapters`):
+  `gamecontrollerdb.txt` beside the launcher is read, as the game reads it (`UseGamepadMappingsFile`, AletheiaXeno's
+  patch: a Wii guitar through a raphnet adapter has no mapping in SDL and was missing from Controls); the updater puts
+  that file in place only when there is none and never deletes it (`PlayersOwn`); the menus' layout assigns the D-pad's
+  four directions (`gamepad_device_remap`'s `dpup` ... `dpright`, the SDK's next-7) instead of a fixed row, and a game's
+  functions on the D-pad (a guitar's strum) are rows too; a PS4 or PS5 Rock Band guitar's tilt meter shows the
+  accelerometer's X from 0 to 7998 (`IsPlayStationRockBandGuitar`, the SDK's next-8).
 - Settings > Saves (GHWoRRecomp's local_docs/166, every game): the saves backed up at Play when they changed since a
   backup kept (`save_backups.h`: the profile's `B13EBABEBABEBABE\<TITLEID>\` and `<TITLEID>\`, in
   `<store>\save_backups\<profile>\<TITLEID>\`; not the achievements nor the playtime), up to 10 automatic ones

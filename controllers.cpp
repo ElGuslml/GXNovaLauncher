@@ -367,6 +367,22 @@ bool IsXboxOneGuitar(SDL_JoystickID id) {
          ((vendor == 0x3651 || vendor == 0x3958) && product == 0x4161);     // CRKD / RedOctane Stage Tour
 }
 
+void UseGamepadMappingsFile() {
+  const std::filesystem::path file = LauncherDir() / L"gamecontrollerdb.txt";
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(file, error)) return;
+  const std::u8string path = file.u8string();
+  const bool set = SDL_SetHint(SDL_HINT_GAMECONTROLLERCONFIG_FILE, reinterpret_cast<const char*>(path.c_str()));
+  Log("gamecontrollerdb.txt beside the launcher: %s",
+      set ? "its controller mappings are used" : "left alone (SDL_GAMECONTROLLERCONFIG_FILE is set)");
+}
+
+bool IsPlayStationRockBandGuitar(SDL_JoystickID id) {
+  if (!game::kHasWhammy || SDL_GetJoystickTypeForID(id) != SDL_JOYSTICK_TYPE_GUITAR) return false;
+  const SDL_GamepadType type = SDL_GetGamepadTypeForID(id);
+  return type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+}
+
 int XboxOneGuitarTilt(SDL_JoystickID id) {
 #if defined(LAUNCHER_HAS_GAMEINPUT)
   auto it = g_gip_devices.find(id);
