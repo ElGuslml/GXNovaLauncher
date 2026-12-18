@@ -13,6 +13,10 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
   burning particle gets `burnpervertex = [1, 1, 1, 1]` (World Tour has none, and WoR's burn shader multiplies the burn by
   it, so every burn was a plain alpha blend covering what was behind it: its colored washes turned into haze), and an
   object without a light group joins `imported_none` (a missing one gets no light in WoR: Times Square's ball was black).
+  GH Metallica's and GH Van Halen's venues too, the same engine (GHWoRRecomp's local_docs/168 section 17): their burning
+  particles (160 and 44, mostly smoke) and the objects without a light group (73 and 109: speaker cones, walkways,
+  light rigs, Meadowlands' encore bulbs). GH Metallica's smoke no longer has its burn halved: without burnpervertex the
+  halving changed nothing, with it the smoke burns as in GH Metallica. Smash Hits unchanged.
   DLC > Import: Import again for a game imported from a disc image or a folder chosen by hand (no installed recomp
   found, as World Tour's ISO) asks for it again; it was missing.
 - Guitar Hero: Custom > Songs' Scan again asks first (GHWoRRecomp's local_docs/168, `feat/rescan-choice`). A window
