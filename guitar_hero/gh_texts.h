@@ -487,6 +487,29 @@ struct GuitarHeroTexts {
   const char* gx_cc_no_match;
   // GXNova's Custom > Songs page (page_custom_songs_board.cpp).
   const char* gx_cs_sort;
+  // Custom > Songs: the scan's window, what to convert (page_rescan.cpp; GHWoRRecomp's local_docs/168).
+  const char* rs_title;
+  const char* rs_looking;
+  const char* rs_up_to_date;       // %s: the songs
+  const char* rs_why;
+  const char* rs_where;
+  const char* rs_reason[7];        // CloneHeroReason's order
+  const char* rs_reason_text[7];   // what is read for each
+  const char* rs_convert[2];       // the button: %s songs
+  const char* rs_nothing;
+  const char* rs_rest;
+  const char* rs_about;
+  const char* rs_comparing;        // %d of %d
+  const char* rs_left;             // %s: a time ("about 3 min")
+  const char* rs_cancelled_kept[2];  // %s songs converted before the cancel
+  const char* rs_pending[2];       // %s songs with changes left as they were
+  const char* rs_conversion;       // the panel's row
+  const char* rs_again;
+  const char* rs_again_chart;
+  const char* rs_again_all;
+  const char* rs_try_again;
+  const char* rs_folder_again;
+  const char* rs_list_again;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.

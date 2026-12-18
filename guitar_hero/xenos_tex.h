@@ -18,16 +18,21 @@
 
 namespace gh {
 
-enum class TexFormat { kDxt1, kDxt5, kArgb };
+enum class TexFormat { kDxt1, kDxt5, kArgb, kRaw };
 
-// One texture: its key, format, size and levels (the top first; each level's blocks in the DDS's byte order).
+// One texture: its key, format, size and levels (the top first; each level's blocks in the DDS's byte order). kRaw: a
+// texture of another dictionary as it is (its entry, D3D header and data: a format this code does not write, GH
+// Aerosmith's DXN normal maps), no levels.
 struct TexLevels {
   uint32_t key = 0;
   TexFormat format = TexFormat::kDxt1;
   int width = 0, height = 0;
   std::vector<std::vector<uint8_t>> levels;
+  std::vector<uint8_t> raw_entry, raw_header, raw_data;  // kRaw's: 40, 0x34 bytes and its data
   size_t Bytes() const;
 };
+// A texture of a .tex dictionary as it is (kRaw), by its key; nullopt when it is not there.
+std::optional<TexLevels> RawTexture(std::span<const uint8_t> tex, uint32_t key);
 
 // A DDS (DXT1, DXT5 or 32-bit) as levels; nullopt with `error` set for another kind.
 std::optional<TexLevels> ReadDds(std::span<const uint8_t> dds, std::string* error = nullptr);

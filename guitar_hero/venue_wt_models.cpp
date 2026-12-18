@@ -382,7 +382,65 @@ Bytes PropToGh5(Span g) {
   return out;
 }
 
+// wt70.record_size: 0x70 or 0x90, the size for which every record's +0x28 is 0x100 + its stride (0 for neither).
+size_t RecordSize(Span g, size_t s0) {
+  const Span s = g.subspan(s0);
+  const uint32_t nrec = W(s, 0x4C), rec0 = W(s, 0x80);
+  for (const auto& [size, counts] : {std::pair<size_t, size_t>{0x90, 0x5C}, {0x70, 0x44}}) {
+    bool ok = true;
+    for (uint32_t i = 0; i < nrec && ok; ++i) {
+      const size_t r = rec0 + size * size_t(i);
+      if (r + size > s.size()) {
+        ok = false;
+        break;
+      }
+      const uint32_t vc = W(s, r + counts) & 0xFFFF;
+      if (vc && (W(s, r + 0x1C) % vc || W(s, r + 0x28) != 0x100 + W(s, r + 0x1C) / vc)) ok = false;
+    }
+    if (ok) return size;
+  }
+  return 0;
+}
+
 }  // namespace
+
+Bytes ToWt90(Span g, int* quads) {
+  if (quads) *quads = -1;
+  if (g.size() < 0x28) return Bytes(g.begin(), g.end());
+  const size_t at = FindSceneWord(g, 0x20 + size_t(W(g, 0x24)));
+  if (at == std::string::npos || at < 0x30) return Bytes(g.begin(), g.end());
+  const size_t s0 = at - 0x30;
+  if (RecordSize(g, s0) != 0x70) return Bytes(g.begin(), g.end());
+  Bytes s(g.begin() + s0, g.end());
+  const uint32_t nrec = W(s, 0x4C), rec0 = W(s, 0x80);
+  std::vector<Bytes> recs;
+  for (uint32_t i = 0; i < nrec; ++i) recs.emplace_back(s.begin() + rec0 + 0x70 * i, s.begin() + rec0 + 0x70 * (i + 1));
+  s.resize(gh::Align(s.size(), 0x80), 0);
+  const size_t new0 = s.size();
+  int q = 0;
+  for (const Bytes& r : recs) {
+    // wt70.record90: WT 0x00-0x2B as they are, 0x2C-0x57 -> 0x44-0x6F, 0x5C-0x6F -> 0x7C-0x8F, the index buffer (+0x58)
+    // -> +0x2C, then GH Van Halen's words: a second buffer -1, -1, the buffer's size (2 x icount), 0, 0x102 (one buffer).
+    Bytes o(0x90, 0);
+    std::copy(r.begin(), r.begin() + 0x2C, o.begin());
+    std::copy(r.begin() + 0x2C, r.begin() + 0x58, o.begin() + 0x44);
+    std::copy(r.begin() + 0x5C, r.begin() + 0x70, o.begin() + 0x7C);
+    const uint32_t ic = W(r, 0x44) >> 16;
+    PW(o, 0x2C, W(r, 0x58));
+    PW(o, 0x30, 0xFFFFFFFF);
+    PW(o, 0x34, 0xFFFFFFFF);
+    PW(o, 0x38, 2 * ic);
+    PW(o, 0x3C, 0);
+    PW(o, 0x40, 0x102);
+    q += W(r, 0x64) == 13 ? 1 : 0;
+    Append(s, o);
+  }
+  PW(s, 0x80, uint32_t(new0));
+  if (quads) *quads = q;
+  Bytes out(g.begin(), g.begin() + s0);
+  Append(out, s);
+  return out;
+}
 
 bool IsWtScene(Span g) {
   static const uint8_t kFill[4] = {0xFA, 0xAA, 0xBA, 0xCA};

@@ -4,6 +4,23 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: Guitar Hero World Tour and Guitar Hero: Aerosmith as import sources (GHWoRRecomp's local_docs/168).
+  World Tour: its 86 songs (the version-0 animations converted to WoR's, `ska_v0`), its nine guest characters, its 16
+  highways (World Tour's own Punk, Glam, Goth, Pop and Clive Winston named "... (2008)") and its 17 venues (its 0x70
+  scene records laid out as GH Van Halen's 0x90). GH Aerosmith: its characters (styles 1-4 too) and its four new
+  highways.
+- Guitar Hero: Custom > Songs' Scan again asks first (GHWoRRecomp's local_docs/168, `feat/rescan-choice`). A window
+  counts what changed in the player's folders by reason (new songs, notes or song.ini changed, audio changed, a newer
+  chart converter, a newer audio measure, songs not compatible before, songs gone) and by folder (each chosen folder
+  and its playlists), with what converting each takes on this PC; what is ticked is converted, the rest stays as it was
+  and is offered again. A newer converter, a newer measure and the songs left out are not ticked by default. Each part
+  of a song keeps its own version in library.txt (`chart_files`, `audio_files`, `converter`, `rock_band`,
+  `audio_measure`, `channels`; a library of before is recognized by its stamps, nothing converted), so a converter
+  change converts the notes again without reading any audio: the audio's numbers are reused (1,996 songs from two hard
+  disks in 61 s, every pak the same byte for byte). This PC's speed is measured at each scan, per drive
+  (`scan_rates.txt`), and the state line says the time left. A cancel keeps the songs converted until then. A folder
+  (its menu) or a playlist (its menu) is scanned again alone; a song is converted again from its panel (its notes only,
+  or its audio too), and a song left out is tried again. The drummers' generation converts only the notes too.
 - Controllers through adapters and PS4 / PS5 Rock Band guitars (GHWoRRecomp issues #19 and #23, `feat/controller-adapters`):
   `gamecontrollerdb.txt` beside the launcher is read, as the game reads it (`UseGamepadMappingsFile`, AletheiaXeno's
   patch: a Wii guitar through a raphnet adapter has no mapping in SDL and was missing from Controls); the updater puts

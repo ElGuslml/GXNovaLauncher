@@ -67,6 +67,7 @@ GuitarHero::~GuitarHero() = default;
 void GuitarHero::Poll() {
   PollCharacters();
   PollCloneHero();
+  PollRescan();
   PollSongGeneration();
   PollDlcIndex();
 }
@@ -92,16 +93,19 @@ std::vector<const char*> GuitarHero::BusyWith() const {
 }
 
 bool GuitarHero::Progressing() const {
-  return songs_analysis_ || drum_speed_ || generation_job_ || songs_job_ || songs_rescan_ || songs_changes_job_;
+  return songs_analysis_ || drum_speed_ || generation_job_ || songs_job_ || songs_rescan_ || songs_changes_job_ ||
+         songs_rescan_job_;
 }
 
 bool GuitarHero::HoldsPlay() const {
-  return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || drum_speed_ || dlc_index_job_.valid();
+  return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || drum_speed_ || dlc_index_job_.valid() ||
+         songs_rescan_job_;
 }
 
 void GuitarHero::PreparePlay() {
   if (generation_job_) generation_job_->cancel = true;
   if (songs_analysis_) songs_analysis_->cancel = true;
+  if (songs_rescan_job_) songs_rescan_job_->cancel = true;
   if (drum_speed_) drum_speed_->cancel = true;
   if (songs_changes_job_) songs_changes_job_->cancel = true;
   // The content index of every package, before the game reads its downloadable content. Play is pressed again once
@@ -119,6 +123,7 @@ void GuitarHero::PreparePlay() {
 
 void GuitarHero::DrawOverlay() {
   DrawSongAnalysis();
+  DrawRescan();
   if (page_ == Page::kPlay && generation_job_ && !app_.GameRunning()) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 at = viewport->Pos + ImVec2(viewport->Size.x - Px(315), viewport->Size.y - Px(79));
@@ -140,6 +145,10 @@ void GuitarHero::WaitForTasks() {
     songs_changes_job_->cancel = true;
     WaitLogged(songs_changes_job_->result, "the song folders' check");
   }
+  if (songs_rescan_job_ && songs_rescan_job_->result.valid()) {
+    songs_rescan_job_->cancel = true;
+    WaitLogged(songs_rescan_job_->result, "the song folders' comparison");
+  }
   FinishSongGeneration();
   WaitLogged(character_scan_, "the imported characters' reading");
   WaitLogged(dlc_index_job_, "the DLC index of every package");
@@ -149,7 +158,7 @@ void GuitarHero::WaitForTasks() {
     character_import_->cancel = true;
     WaitLogged(character_import_->result, "the characters' import");
   }
-  // So does a scan of Clone Hero's songs, the library left as it was.
+  // So does a scan of Clone Hero's songs: the songs converted until then kept, the others as they were.
   if (songs_job_) {
     Log("closing: the scan of Clone Hero's songs cancelled");
     songs_job_->cancel = true;

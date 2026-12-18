@@ -27,6 +27,7 @@
 #include "gh_qb_files.h"
 #include "qb_script.h"
 #include "venue_wt.h"
+#include "ska_v0.h"
 
 namespace launcher {
 namespace {
@@ -106,6 +107,7 @@ std::span<const VenueRecipe> Recipes(SourceGame game) {
   if (game == SourceGame::kGhm) return k_ghm_venues;
   if (game == SourceGame::kGhvh) return k_ghvh_venues;
   if (game == SourceGame::kGhsh) return k_ghsh_venues;
+  if (game == SourceGame::kGhwt) return k_ghwt_venues;
   return {};
 }
 
@@ -2102,7 +2104,15 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
   VenueOut result;
   // GH Smash Hits: GH Metallica's engine, a later build (its engine's rules: ghm_like), without GH Metallica's own
   // zones' steps (the Forum's guest, the band's encore clips).
-  const bool ghm = game_id == "ghm", ghsh = game_id == "ghsh", ghm_like = ghm || ghsh, wt = ghm_like || game_id == "ghvh";
+  // Guitar Hero World Tour (GHWoRRecomp's local_docs/168): Smash Hits' rules (its convert_ghwt.py is convert_ghsh.py's
+  // copy), its 0x70-byte mesh records re-laid first (venue_wt::ToWt90), its animations (version 0) made 0x1F4.
+  const bool ghwt = game_id == "ghwt";
+  const bool ghm = game_id == "ghm", ghsh = game_id == "ghsh" || ghwt, ghm_like = ghm || ghsh,
+             wt = ghm_like || game_id == "ghvh";
+  // GH Metallica's particle rules (the burn halved; the lit particles of the light group None into imported_none only
+  // when they burn) for GH Metallica and Smash Hits; World Tour's as GH Van Halen's (the burn as it is, every lit
+  // particle into imported_none: its converter's ghm_fixes.GAME is neither "ghm" nor "ghsh").
+  const bool burn_rule = ghm_like && !ghwt;
   const std::string zone = rc.zone, zl = Lower(zone);
   const std::vector<Entry> es = ReadPak(src);
   const uint32_t kQb = gh::Key(".qb"), kNqb = gh::Key(".nqb"), kScn = gh::Key(".scn"), kSkin = gh::Key(".skin"),
@@ -2171,7 +2181,7 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
     Entry e = e0;
     if (e.kind == kScn) {
       if (venue_wt::IsWtScene(e.data)) {
-        e.data = venue_wt::WtSceneToWor(e.data);
+        e.data = venue_wt::WtSceneToWor(ghwt ? venue_wt::ToWt90(e.data) : e.data);
         ++wt_scenes;
       } else {
         e.data = ConvertScene(e.data);
@@ -2189,12 +2199,17 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         e.data = it->second.first;
         ++own_skins;
       } else if (ghm_like && venue_wt::IsWtSkin(e.data)) {
-        e.data = venue_wt::WtZoneSkinToWor(e.data);  // GH Metallica's and GH Smash Hits' encore props
+        // GH Metallica's, GH Smash Hits' and World Tour's encore props
+        e.data = venue_wt::WtZoneSkinToWor(ghwt ? venue_wt::ToWt90(e.data) : e.data);
         ++wt_skins;
       } else {
         e.data = gh::Gh5SkinToWor(e.data);
         ++skins;
       }
+    } else if (e.kind == kSka && ghwt && gh::IsSkaV0(e.data)) {
+      std::string error;
+      e.data = gh::SkaV0To1F4(e.data, &error);
+      if (e.data.empty()) throw Failure("an animation (" + Hex8(e.full) + ") not converted: " + error);
     } else if (e.kind == kSka && ghm) {
       // The zone's own band animations (Meadowlands' reactions): the mic chain's bind tracks, so the hand IK targets
       // stay where the hands are. (The Python's rule is GH Metallica's engine's, but GH Smash Hits' zones have no
@@ -2246,13 +2261,13 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       // The particle nodes read as in their game, then the light group None a real group.
       RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
         const int before = count;
-        ValuePtr r = FixNqbWalk(type, v, ghm_like, count);
+        ValuePtr r = FixNqbWalk(type, v, burn_rule, count);
         nodes += count - before;
         return r;
       });
       RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
         const int before = count;
-        ValuePtr r = NoneGroupWalk(type, v, ghm_like, count);
+        ValuePtr r = NoneGroupWalk(type, v, burn_rule, count);
         groups += count - before;
         return r;
       });
@@ -2398,7 +2413,7 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         wor = sh.wor->Value(x.wor_key);
       }
       if (x.fixes & kFixDefinition) v = FixDefinition(v);
-      if (x.fixes & kFixGroup) v = DefinitionGroup(v, ghm_like);
+      if (x.fixes & kFixGroup) v = DefinitionGroup(v, burn_rule);
       if (x.fixes & kFixWorLook) v = WorLook(v, wor);
       if (x.fixes & kFixNearFade) v = NearFade(v, x.wor_key != 0, wor);
       if (x.fixes & kFixCreation) v = Creation(v);
@@ -2499,7 +2514,8 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       }
     }
     const uint32_t kMdl = gh::Key(".mdl");
-    for (const char* t : k_ghsh_housings) {  // sorted by name, as the Python's
+    for (const char* t : ghwt ? std::span<const char* const>(k_ghwt_housings)
+                              : std::span<const char* const>(k_ghsh_housings)) {  // sorted by name, as the Python's
       if (!types.count(gh::Key(t))) continue;
       std::vector<Entry> files;
       for (const char* ext : {".tex", ".mdl"}) {
@@ -2509,7 +2525,7 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         Entry f = it->second;
         f.kind = gh::Key(ext);
         f.w3 = 0;
-        if (f.kind == kMdl) f.data = venue_wt::WtSceneToWor(f.data);
+        if (f.kind == kMdl) f.data = venue_wt::WtSceneToWor(ghwt ? venue_wt::ToWt90(f.data) : f.data);
         files.push_back(std::move(f));
       }
       if (files.size() != 2) {
@@ -2602,9 +2618,17 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
                   const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
   const std::span<const VenueRecipe> recipes = Recipes(game);
   if (recipes.empty()) return;
-  const bool ghm = game == SourceGame::kGhm, ghsh = game == SourceGame::kGhsh;
+  // World Tour (GHWoRRecomp's local_docs/168) as GH Smash Hits (its converter is Smash Hits' copy), but its housings,
+  // its jumbotron texture and no saturation.
+  const bool ghwt = game == SourceGame::kGhwt;
+  const bool ghm = game == SourceGame::kGhm, ghsh = game == SourceGame::kGhsh || ghwt;
   const bool wt = ghm || ghsh || game == SourceGame::kGhvh;
-  const std::string game_id = game == SourceGame::kBh ? "bh" : ghm ? "ghm" : ghsh ? "ghsh" : wt ? "ghvh" : "gh5";
+  const std::string game_id = game == SourceGame::kBh ? "bh"
+                              : ghm                   ? "ghm"
+                              : ghwt                  ? "ghwt"
+                              : ghsh                  ? "ghsh"
+                              : wt                    ? "ghvh"
+                                                      : "gh5";
   const std::filesystem::path wor_zones = wor_data / "compressed" / "ZONES";
   const int total = int(recipes.size());
   if (progress) progress(0, total);
@@ -2647,7 +2671,8 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
   }
   std::set<uint32_t> housing_files;
   if (ghsh) {
-    for (const char* t : k_ghsh_housings) {
+    for (const char* t : ghwt ? std::span<const char* const>(k_ghwt_housings)
+                              : std::span<const char* const>(k_ghsh_housings)) {
       for (const char* ext : {".tex", ".mdl"}) {
         housing_files.insert(gh::Key(std::string("models\\lighthousings\\") + t + "\\" + t + ext));
       }
@@ -2726,6 +2751,7 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
   // jumbotron_viewport_params.textureasset): a zone whose pak holds it gets jumbotron= (the game's
   // imported_venue_jumbotrons).
   const char* jumbotron = ghm    ? "tex\\zones\\Z_Justice\\RMM_Jumbotron.dds"
+                          : ghwt ? "tex\\zones\\Metalfest\\JG_MF_TVScreen_D.dds"
                           : ghsh ? "tex\\zones\\Z_Amazon\\RMM_Jumbotron.dds"
                           : wt   ? "tex\\JumboTronScreen_D.dds"
                                  : nullptr;
@@ -2797,7 +2823,9 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
     if (wt) {
       // 6 peds in every crowd: WoR's own 6-ped config. Their look: the screen at 0.6 saturation (their
       // Default_TOD_Manager's), which their lightshows' coloured ambient lights were made for, and no tone map LUT.
-      defs += "crowd_config=crowd_config_nojiggle_1536_xenon\nsaturation=0.6\ntone_map=none\n";
+      // World Tour has no saturation of its own (its Default_TOD_Manager none; local_docs/168).
+      defs += ghwt ? "crowd_config=crowd_config_nojiggle_1536_xenon\ntone_map=none\n"
+                   : "crowd_config=crowd_config_nojiggle_1536_xenon\nsaturation=0.6\ntone_map=none\n";
     } else {
       defs += "crowd_config=crowd_config_nojiggle_2x_1536_xenon\n";
     }

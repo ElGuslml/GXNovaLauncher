@@ -202,6 +202,8 @@ struct Gh3Guest {
   int outfit;
   const char* skeleton;
   bool female = false;
+  int colour = 1;                // its style (GH Aerosmith's looks by venue)
+  const char* mesh = nullptr;    // its body's skin in the pak, when the pak holds others (Joe Perry's guitars)
 };
 constexpr Gh3Guest kGuests[] = {
     {"Slash_1", "Slash", "Slash", 1, "GH3_Guitarist_Slash"},
@@ -217,6 +219,66 @@ constexpr Gh3Guest kGuests[] = {
     {"Drummer", "Drummer", "Drummer", 1, "GH3_Drummer"},
 };
 
+// GH Aerosmith's (GHWoRRecomp's local_docs/168 section 4, its 168_aerosmith/report.md): GH III's cast in 7 styles (Gustavo:
+// styles 1-4 too, "puede haber personas que no tengan el GH3"), Lou in 4, then its own: Joe Perry, Brad Whitford, Tom
+// Hamilton (each a style per venue era), DMC, Steven Tyler and Joey Kramer (band only, a look per venue), the rhythm
+// guitarist and the generic band. Joe Perry's paks hold guitars beside his body: his skin by its mesh.
+constexpr Gh3Guest kGhaGuests[] = {
+    {"Satan", "Lou", "Lou", 1, "GH3_Guitarist_Satan"},
+    {"Satan_color2", "Lou", "Lou", 1, "GH3_Guitarist_Satan", false, 2},
+    {"Satan_color3", "Lou", "Lou", 1, "GH3_Guitarist_Satan", false, 3},
+    {"Satan_color4", "Lou", "Lou", 1, "GH3_Guitarist_Satan", false, 4},
+    {"Satan_2", "Lou", "Lou", 2, "GH3_Guitarist_Satan"},
+    {"JoeP_1", "JoeP", "Joe Perry", 1, "GH3_Guitarist_JoeP", false, 1, "models\\guitarists\\JoePerry_1.skin"},
+    {"JoeP_1_color2", "JoeP", "Joe Perry", 1, "GH3_Guitarist_JoeP", false, 2, "models\\guitarists\\JoePerry_nipmuc.skin"},
+    {"JoeP_1_color3", "JoeP", "Joe Perry", 1, "GH3_Guitarist_JoeP", false, 3, "models\\guitarists\\JoePerry_maxkc.skin"},
+    {"JoeP_1_color4", "JoeP", "Joe Perry", 1, "GH3_Guitarist_JoeP", false, 4, "models\\guitarists\\JoePerry_orpheum.skin"},
+    {"JoeP_1_color5", "JoeP", "Joe Perry", 1, "GH3_Guitarist_JoeP", false, 5, "models\\guitarists\\JoePerry_Nine_Lives.skin"},
+    {"JoeP_1_color6", "JoeP", "Joe Perry", 1, "GH3_Guitarist_JoeP", false, 6, "models\\guitarists\\JoePerry_JPPlay.skin"},
+    {"JoeP_2", "JoeP", "Joe Perry", 2, "GH3_Guitarist_JoeP", false, 1, "models\\guitarists\\JoePerry_1.skin"},
+    {"BradW", "BradW", "Brad Whitford", 1, "GH3_guitarist_BradW"},
+    {"BradW_1_color2", "BradW", "Brad Whitford", 1, "GH3_guitarist_BradW", false, 2},
+    {"BradW_1_color3", "BradW", "Brad Whitford", 1, "GH3_guitarist_BradW", false, 3},
+    {"BradW_1_color4", "BradW", "Brad Whitford", 1, "GH3_guitarist_BradW", false, 4},
+    {"BradW_1_color5", "BradW", "Brad Whitford", 1, "GH3_guitarist_BradW", false, 5},
+    {"BradW_1_color6", "BradW", "Brad Whitford", 1, "GH3_guitarist_BradW", false, 6},
+    {"TomH", "TomH", "Tom Hamilton", 1, "GH3_Bassist_TomH"},
+    {"TomH_1_color2", "TomH", "Tom Hamilton", 1, "GH3_Bassist_TomH", false, 2},
+    {"TomH_1_color3", "TomH", "Tom Hamilton", 1, "GH3_Bassist_TomH", false, 3},
+    {"TomH_1_color4", "TomH", "Tom Hamilton", 1, "GH3_Bassist_TomH", false, 4},
+    {"TomH_1_color5", "TomH", "Tom Hamilton", 1, "GH3_Bassist_TomH", false, 5},
+    {"TomH_1_color6", "TomH", "Tom Hamilton", 1, "GH3_Bassist_TomH", false, 6},
+    {"DMC_1", "DMC", "DMC", 1, "GH3_Guitarist_DMC"},
+    {"Aero_Singer", "Steven", "Steven Tyler", 1, "GH3_Singer_StevenTyler"},
+    {"Aero_Singer_Nipmuc", "Steven", "Steven Tyler", 1, "GH3_Singer_StevenTyler", false, 2},
+    {"Aero_Singer_MaxKC", "Steven", "Steven Tyler", 1, "GH3_Singer_StevenTyler", false, 3},
+    {"Aero_Singer_Orpheum", "Steven", "Steven Tyler", 1, "GH3_Singer_StevenTyler", false, 4},
+    {"Aero_Singer_Nine_Lives", "Steven", "Steven Tyler", 1, "GH3_Singer_StevenTyler", false, 5},
+    {"Aero_Singer_JPPlay", "Steven", "Steven Tyler", 1, "GH3_Singer_StevenTyler", false, 6},
+    {"Aero_Drummer", "Joey", "Joey Kramer", 1, "GH3_Drummer_joeyK"},
+    {"Aero_Drummer_Nipmuc", "Joey", "Joey Kramer", 1, "GH3_Drummer_joeyK", false, 2},
+    {"Aero_Drummer_MaxKC", "Joey", "Joey Kramer", 1, "GH3_Drummer_joeyK", false, 3},
+    {"Aero_Drummer_Orpheum", "Joey", "Joey Kramer", 1, "GH3_Drummer_joeyK", false, 4},
+    {"Aero_Drummer_Nine_Lives", "Joey", "Joey Kramer", 1, "GH3_Drummer_joeyK", false, 5},
+    {"Aero_Drummer_JPPlay", "Joey", "Joey Kramer", 1, "GH3_Drummer_joeyK", false, 6},
+    {"Rhythm", "Rhythm", "Rhythm Guitarist", 1, "GH3_guitarist_rhythm"},
+    {"Singer_Male", "SingerMale", "Male Singer", 1, "GH3_Singer_Male"},
+    {"Singer_Female", "SingerFemale", "Female Singer", 1, "GH3_Singer_Female", true},
+    {"Bassist", "Bassist", "Bassist", 1, "GH3_Bassist"},
+    {"Drummer", "Drummer", "Drummer", 1, "GH3_Drummer"},
+};
+
+// A GH III-era game: GH III or GH Aerosmith (the same formats; local_docs/168).
+struct Gh3Game {
+  const char* id;        // "gh3", "gha"
+  const char* prefix;    // "GH3", "GHA": ids, paths
+  const char* short_name;
+  int styles;            // the cast's styles an outfit
+  std::span<const Gh3Guest> guests;
+};
+constexpr Gh3Game kGh3Game{"gh3", "GH3", "GH III", 4, kGuests};
+constexpr Gh3Game kGhaGame{"gha", "GHA", "GH Aerosmith", 7, kGhaGuests};
+
 // The drum sticks' bones: Bone_Guitar_Body (left), Bone_Guitar_Fret_Pos (right).
 constexpr uint32_t kStickLeft = 0x3BB7EE74, kStickRight = 0x00D7DF90;
 
@@ -229,15 +291,16 @@ struct Job {
   const char* twin;
   bool female;
   int outfit, colour;
+  std::string mesh;  // its body's skin, when its pak holds others
 };
 
-std::vector<Job> Gh3Jobs(const SourceFiles& files) {
+std::vector<Job> Gh3Jobs(const SourceFiles& files, const Gh3Game& game) {
   std::vector<Job> jobs;
   for (const Gh3Character& c : kCast) {
     for (int outfit = 1; outfit <= 2; ++outfit) {
       const std::string skeleton =
           std::string("GH3_Guitarist_") + c.who + (outfit == 1 ? "" : "_2");
-      for (int colour = 1; colour <= 4; ++colour) {
+      for (int colour = 1; colour <= game.styles; ++colour) {
         const std::string stem =
             std::string(c.who) + "_" + std::to_string(outfit) + (colour == 1 ? "" : "_color" + std::to_string(colour));
         const std::string pak = kPakDir + stem + ".pak.xen";
@@ -245,18 +308,26 @@ std::vector<Job> Gh3Jobs(const SourceFiles& files) {
       }
     }
   }
-  for (const Gh3Guest& g : kGuests) {
+  for (const Gh3Guest& g : game.guests) {
     const std::string pak = std::string(kPakDir) + g.pak + ".pak.xen";
-    if (files.Exists(pak)) jobs.push_back({pak, g.who, g.name, g.skeleton, nullptr, g.female, g.outfit, 1});
+    if (files.Exists(pak)) {
+      jobs.push_back({pak, g.who, g.name, g.skeleton, nullptr, g.female, g.outfit, g.colour, g.mesh ? g.mesh : ""});
+    }
   }
   return jobs;
 }
 
-// A character pak's skin (the last) and texture dictionary (the largest).
-void SkinAndTex(const std::vector<uint8_t>& pak, std::vector<uint8_t>& skin, std::vector<uint8_t>& tex) {
+// A character pak's skin (the one of `mesh` when given, else the last) and texture dictionary (the largest).
+void SkinAndTex(const std::vector<uint8_t>& pak, std::vector<uint8_t>& skin, std::vector<uint8_t>& tex,
+                const std::string& mesh = {}) {
   const uint32_t kSkin = gh::Key(".skin"), kTex = gh::Key(".tex");
+  const uint32_t want = mesh.empty() ? 0 : gh::Key(mesh);
+  bool named = false;
   for (const gh::PakEntry& e : gh::PakEntries(pak)) {
-    if (e.kind == kSkin) skin.assign(pak.begin() + e.at, pak.begin() + e.at + e.size);
+    if (e.kind == kSkin && !named) {
+      skin.assign(pak.begin() + e.at, pak.begin() + e.at + e.size);
+      named = want && e.full == want;
+    }
     if (e.kind == kTex && e.size > tex.size()) tex.assign(pak.begin() + e.at, pak.begin() + e.at + e.size);
   }
 }
@@ -529,13 +600,64 @@ class SharedTextures {
   std::unordered_map<uint32_t, size_t> where_;  // a texture -> the first of them that holds it
 };
 
+std::vector<std::string> FitWtdeTextures(std::vector<gh::TexLevels>& textures, const std::set<uint32_t>& protect);
+
+// A look's texture dictionary within CAS_Full_Body's budget (7,850 KB; GHWoRRecomp's local_docs/124): as it is when
+// under it, else every texture decoded and made DXT again with its mips (gh::PictureToDxt), then GHWT:DE's rule
+// (FitWtdeTextures: the largest a level down until it fits). Two of GH Aerosmith's Steven Tyler looks (8,168 KB).
+std::vector<uint8_t> TexWithinBudget(std::vector<uint8_t> tex, const std::string& what, ImportResult& result) {
+  constexpr size_t kBudget = 7850 * 1024;
+  if (tex.size() <= kBudget) return tex;
+  std::vector<gh::TexLevels> textures;
+  for (uint32_t key : gh::TexKeys(tex)) {
+    const gh::Image image = gh::DecodeTexture(tex, key);
+    if (image.rgba.empty() || image.width < 4 || image.height < 4) {
+      // A format not decoded here (DXN normal maps): as it is.
+      if (auto raw = gh::RawTexture(tex, key)) {
+        textures.push_back(std::move(*raw));
+      } else {
+        result.notes.push_back(what + ": texture " + Hex8(key) + " not read (drawn without it)");
+      }
+      continue;
+    }
+    gh::TexLevels t = gh::PictureToDxt(image.rgba, image.width, image.height);
+    t.key = key;
+    textures.push_back(std::move(t));
+  }
+  std::vector<std::string> changed = FitWtdeTextures(textures, {});
+  std::vector<uint8_t> out = gh::XenosDictionary(textures);
+  // The whole file within it (its headers and pages too): the largest texture with levels to spare a level down more.
+  while (out.size() > kBudget) {
+    gh::TexLevels* best = nullptr;
+    for (gh::TexLevels& t : textures) {
+      if (t.levels.size() > 1 && (!best || t.Bytes() > best->Bytes())) best = &t;
+    }
+    if (!best) break;
+    char text[96];
+    std::snprintf(text, sizeof text, "%08X %dx%d->%dx%d", best->key, best->width, best->height,
+                  std::max(best->width >> 1, 1), std::max(best->height >> 1, 1));
+    changed.push_back(text);
+    best->width = std::max(best->width >> 1, 1);
+    best->height = std::max(best->height >> 1, 1);
+    best->levels.erase(best->levels.begin());
+    out = gh::XenosDictionary(textures);
+  }
+  std::string list;
+  for (const std::string& c : changed) list += (list.empty() ? "" : ", ") + c;
+  result.notes.push_back(what + ": textures over the budget (" + std::to_string(tex.size() / 1024) + " KB), now " +
+                         std::to_string(out.size() / 1024) + " KB" + (list.empty() ? "" : ": " + list));
+  return out;
+}
+
 ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wor_archives,
                        const std::filesystem::path& out_dir, const ImportTexts& texts,
-                       const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel) {
+                       const std::function<void(int, int)>& progress, const std::atomic<bool>* cancel,
+                       const Gh3Game& game = kGh3Game) {
   ImportResult result;
-  // GH III's skeletons (zones\global), by their name's key.
+  const std::string prefix = game.prefix, short_name = game.short_name, id = game.id;
+  // The game's skeletons (zones\global), by their name's key.
   const auto zones = files.Read(kZones);
-  if (!zones) throw Failure("GH III's DATA/COMPRESSED/ZONES/global.pak.xen not found");
+  if (!zones) throw Failure(short_name + "'s DATA/COMPRESSED/ZONES/global.pak.xen not found");
   std::vector<uint8_t> global = gh::Inflate(*zones);
   if (const auto pab = files.Read("DATA/COMPRESSED/ZONES/global.pab.xen")) {
     const std::vector<uint8_t> more = gh::Inflate(*pab);
@@ -550,10 +672,10 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
   }
   const WorRefs refs(wor_archives);
   const SharedTextures shared(files, wor_archives, result);
-  const std::vector<Job> jobs = Gh3Jobs(files);
-  if (jobs.empty()) throw Failure("no GH III character found in " + files.Describe());
-  PackWriter pack(out_dir, "gh3");
-  pack.defs = "# GH III's playable cast, imported by the launcher from " + files.Describe() + "\n\n";
+  const std::vector<Job> jobs = Gh3Jobs(files, game);
+  if (jobs.empty()) throw Failure("no " + short_name + " character found in " + files.Describe());
+  PackWriter pack(out_dir, id);
+  pack.defs = "# " + short_name + "'s cast, imported by the launcher from " + files.Describe() + "\n\n";
   struct Done {
     std::string rocker, drum, like;
     std::array<double, 3> left, right;
@@ -567,7 +689,7 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
     const std::string stem = std::filesystem::path(job.pak).filename().string();
     auto gsk = gh3_skeletons.find(gh::Key(job.skeleton));
     if (gsk == gh3_skeletons.end()) {
-      result.skipped.push_back(stem + ": no GH III skeleton " + job.skeleton);
+      result.skipped.push_back(stem + ": no " + short_name + " skeleton " + job.skeleton);
       continue;
     }
     const gh::Skeleton gskel = gh::ReadSkeleton(gsk->second);
@@ -577,7 +699,7 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
                              (job.colour == 1 ? "" : "_c" + std::to_string(job.colour));
     const auto pak = files.Read(job.pak);
     std::vector<uint8_t> skin, tex;
-    if (pak) SkinAndTex(gh::Inflate(*pak), skin, tex);
+    if (pak) SkinAndTex(gh::Inflate(*pak), skin, tex, job.mesh);
     if (skin.empty() || tex.empty()) {
       result.skipped.push_back(stem + ": no skin or texture in its pak");
       continue;
@@ -590,15 +712,16 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
       result.skipped.push_back(stem + ": " + e.what());
       continue;
     }
-    const std::string mesh = "models\\GH3\\" + job.who + "\\" + base;
+    const std::string mesh = "models\\" + prefix + "\\" + job.who + "\\" + base;
     pack.archive().Add(mesh + ".skin", wor_skin);
-    pack.archive().Add(mesh + ".tex", shared.Complete("GH3_" + base, wor_skin, std::move(tex), result));
+    pack.archive().Add(mesh + ".tex", TexWithinBudget(shared.Complete(prefix + "_" + base, wor_skin, std::move(tex), result),
+                                                      prefix + "_" + base, result));
     const auto key = std::make_pair(job.who, job.outfit);
     if (!skeletons_done.count(key)) {
       const Skeletons sk = BuildSkeletons(refs, like, gskel);
       Done d;
-      d.rocker = "skeletons\\GH3_Rocker_" + job.who + "_" + std::to_string(job.outfit);
-      d.drum = "skeletons\\GH3_Drummer_" + job.who + "_" + std::to_string(job.outfit);
+      d.rocker = "skeletons\\" + prefix + "_Rocker_" + job.who + "_" + std::to_string(job.outfit);
+      d.drum = "skeletons\\" + prefix + "_Drummer_" + job.who + "_" + std::to_string(job.outfit);
       pack.archive().Add(d.rocker + ".ske", sk.guitar);
       pack.archive().Add(d.drum + ".ske", sk.drummer);
       d.left = sk.left;
@@ -611,16 +734,16 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
         texts.outfit + " " + std::to_string(job.outfit) +
         (job.colour == 1 ? "" : " \xC2\xB7 " + texts.style + " " + std::to_string(job.colour));
     const std::string who_lower = LowerAscii(job.who);
-    pack.Define({{"id", "GH3_" + base},
-                 {"name", job.name + " (GH III, " + variant + ")"},
+    pack.Define({{"id", prefix + "_" + base},
+                 {"name", job.name + " (" + short_name + ", " + variant + ")"},
                  {"mesh", mesh},
                  {"body_skeleton", d.rocker},
                  {"body_skeleton2", d.drum},
-                 {"skeleton_id", "gh3_rocker_" + who_lower + "_" + std::to_string(job.outfit)},
+                 {"skeleton_id", LowerAscii(prefix) + "_rocker_" + who_lower + "_" + std::to_string(job.outfit)},
                  {"stick_left", Fixed6(d.left)},
                  {"stick_right", Fixed6(d.right)},
                  {"like", d.like},
-                 {"game", "gh3"},
+                 {"game", id},
                  {"group", who_lower},
                  {"group_name", job.name},
                  {"variant", variant}});
@@ -640,18 +763,56 @@ ImportResult ImportGh3(const SourceFiles& files, const std::filesystem::path& wo
       {"dlc429", "GH3_BretMichaels_1", "vocalist"},
       {"dlc616", "GH3_BretMichaels_1", "vocalist"},
   };
-  for (const Gh3GuestSong& g : kGh3GuestSongs) {
-    if (pack.defs.find(std::string("id=") + g.look + "\n") == std::string::npos) continue;   // not converted
-    std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song},
-                                                               {"band", "none"}};
-    for (const char* position : {"guitarist", "bassist", "drummer", "vocalist"}) {
-      fields.emplace_back(position, std::string_view(position) == g.position ? g.look : "");
+  // GH Aerosmith's band in WoR's Aerosmith songs (Back In The Saddle, Kings and Queens, Rag Doll, Love in an Elevator,
+  // Livin' on the Edge) and Joe Perry in his Mercy: Joe the guitarist, Tom the bassist, Joey the drummer, Steven the
+  // singer (Brad has no place: WoR's bands are four).
+  struct Gh3BandSong {
+    const char* song;
+    const char* guitarist;
+    const char* bassist;
+    const char* drummer;
+    const char* vocalist;
+  };
+  static constexpr Gh3BandSong kGhaBandSongs[] = {
+      {"dlc401", "GHA_JoeP_1", "GHA_TomH_1", "GHA_Joey_1", "GHA_Steven_1"},
+      {"dlc1084", "GHA_JoeP_1", "GHA_TomH_1", "GHA_Joey_1", "GHA_Steven_1"},
+      {"dlc1226", "GHA_JoeP_1", "GHA_TomH_1", "GHA_Joey_1", "GHA_Steven_1"},
+      {"dlc1227", "GHA_JoeP_1", "GHA_TomH_1", "GHA_Joey_1", "GHA_Steven_1"},
+      {"dlc1228", "GHA_JoeP_1", "GHA_TomH_1", "GHA_Joey_1", "GHA_Steven_1"},
+      {"dlc1064", "GHA_JoeP_1", "", "", ""},
+  };
+  auto converted = [&](const char* look) {
+    return *look && pack.defs.find(std::string("id=") + look + "\n") != std::string::npos;
+  };
+  if (id == "gh3") {
+    for (const Gh3GuestSong& g : kGh3GuestSongs) {
+      if (!converted(g.look)) continue;
+      std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song},
+                                                                 {"band", "none"}};
+      for (const char* position : {"guitarist", "bassist", "drummer", "vocalist"}) {
+        fields.emplace_back(position, std::string_view(position) == g.position ? g.look : "");
+      }
+      fields.emplace_back("guest", "1");
+      pack.Define(fields, "song");
     }
-    fields.emplace_back("guest", "1");
-    pack.Define(fields, "song");
+  } else {
+    for (const Gh3BandSong& g : kGhaBandSongs) {
+      std::vector<std::pair<std::string, std::string>> fields = {{"source_song", g.song}, {"song", g.song},
+                                                                 {"band", "none"}};
+      bool any = false;
+      for (const auto& [position, look] : {std::pair{"guitarist", g.guitarist}, std::pair{"bassist", g.bassist},
+                                           std::pair{"drummer", g.drummer}, std::pair{"vocalist", g.vocalist}}) {
+        const bool here = converted(look);
+        any = any || here;
+        fields.emplace_back(position, here ? look : "");
+      }
+      if (!any) continue;
+      fields.emplace_back("guest", "1");
+      pack.Define(fields, "song");
+    }
   }
   result.bytes = pack.Finish();
-  if (result.characters == 0) throw Failure("no GH III character could be converted");
+  if (result.characters == 0) throw Failure("no " + short_name + " character could be converted");
   return result;
 }
 
@@ -665,6 +826,7 @@ struct WtLook {
   const char* who;
   const char* name;
   int look;
+  bool female = false;  // its WoR base (ClosestLike) a woman's
 };
 constexpr WtLook kGhmLooks[] = {
     {"jameshetfield", "gh_rocker_male_james", "James", "James Hetfield", 1},
@@ -701,6 +863,20 @@ constexpr WtLook kGhvhLooks[] = {
 // Greendale, its own unlockable character (CAS_Full_Body FolkSpecial).
 constexpr WtLook kGhshLooks[] = {
     {"m_folk_special", "gh_rocker_male_folk_special", "Mario", "Mario Greendale", 1},
+};
+// Guitar Hero World Tour's guests (GHWoRRecomp's local_docs/168 section 4, its characters.md): the nine WoR and the
+// other games lack (Skeleton and BoneMan_Female WoR has). World Tour writes 0x70-byte mesh records (gh_models.cpp's
+// kRec70).
+constexpr WtLook kGhwtLooks[] = {
+    {"zakkwylde", "gh_rocker_male_zakk", "Zakk", "Zakk Wylde", 1},
+    {"tednugent", "gh_rocker_male_ted", "Ted", "Ted Nugent", 1},
+    {"ozzy", "gh_rocker_male_ozzy", "Ozzy", "Ozzy Osbourne", 1},
+    {"billy", "gh_rocker_male_billy", "Billy", "Billy Corgan", 1},
+    {"travisbarker", "gh_rocker_male_travis", "Travis", "Travis Barker", 1},
+    {"sting", "gh_rocker_male_sting", "Sting", "Sting", 1},
+    {"hayleywilliams", "gh_rocker_female_hayley", "Hayley", "Hayley Williams", 1, true},
+    {"jimi", "gh_rocker_male_jimi", "Jimi", "Jimi Hendrix", 1},
+    {"rockbot", "gh_rocker_male_rockbot", "Rockbot", "Rockubot", 1},
 };
 // A World Tour-era game's instrument part (a guitar's or a bass's body, neck, head, pickguard, bridge, knobs or
 // pickups, each its own model rigid on Bone_Guitar_Body): its CAS array, its id, its model's path in the game's paks
@@ -1373,6 +1549,23 @@ struct WtGame {
   std::span<const WtLookInstruments> look_instruments = {};
   std::span<const WtImage> images = {};
 };
+// World Tour's guests in its songs, by WoR's name (World Tour's songs are WoR's dlc251-dlc336): a singer who plays
+// guitar (Zakk in Stillborn, Jimi, Billy) or bass (Sting) as the singer with that instrument; the duels' boss the
+// guitarist.
+constexpr WtSong kGhwtSongs[] = {
+    {"crazytrain", 0, 0, "none", "GHWT_Zakk_1", "", "", "GHWT_Ozzy_1", "", "", "", "", true, "dlc263"},
+    {"mrcrowley", 0, 0, "none", "GHWT_Zakk_1", "", "", "GHWT_Ozzy_1", "", "", "", "", true, "dlc292"},
+    {"stillborn", 0, 0, "none", "", "", "", "GHWT_Zakk_1", "", "", "", "", true, "dlc319", 1},
+    {"stranglehold", 0, 0, "none", "GHWT_Ted_1", "", "", "", "", "", "", "", true, "dlc320"},
+    {"bossted", 0, 0, "none", "GHWT_Ted_1", "", "", "", "", "", "", "", true, "dlc260"},
+    {"bosszakk", 0, 0, "none", "GHWT_Zakk_1", "", "", "", "", "", "", "", true, "dlc261"},
+    {"dammit", 0, 0, "none", "", "", "GHWT_Travis_1", "", "", "", "", "", true, "dlc264"},
+    {"demolitionman", 0, 0, "none", "", "", "", "GHWT_Sting_1", "", "", "", "", true, "dlc265", 2},
+    {"miserybusiness", 0, 0, "none", "", "", "", "GHWT_Hayley_1", "", "", "", "", true, "dlc289"},
+    {"purplehaze", 0, 0, "none", "", "", "", "GHWT_Jimi_1", "", "", "", "", true, "dlc306", 1},
+    {"windcriesmary", 0, 0, "none", "", "", "", "GHWT_Jimi_1", "", "", "", "", true, "dlc335", 1},
+    {"today", 0, 0, "none", "", "", "", "GHWT_Billy_1", "", "", "", "", true, "dlc326", 1},
+};
 constexpr WtGame kGhm{"ghm",     "GH Metallica",      "GHM",      kGhmLooks, true,     kGhmParts,
                       kGhmPresets, kGhvhInstrumentPaks, nullptr,    nullptr,   kGhmSongs, &kGhmKit,
                       kGhmLookInstruments, kGhmImages};
@@ -1383,7 +1576,11 @@ constexpr WtGame kGhvh{"ghvh",         "GH Van Halen",       "GHVH",
 constexpr WtGame kGhsh{"ghsh",       "GH Smash Hits",     "GHSH",   kGhshLooks, true,    kGhshParts,
                        kGhshPresets, kGhshInstrumentPaks, nullptr, nullptr,   {},      nullptr,
                        {},           kGhshImages};
+constexpr WtGame kGhwt{"ghwt", "GH World Tour", "GHWT", kGhwtLooks, true, {}, {}, {}, nullptr, nullptr, kGhwtSongs};
 constexpr const char* kWtParts = "DATA/PAK/CAS/cas_full_parts.pak.xen";
+// A file only World Tour's disc has (its Ted Nugent duel): GH Metallica's, GH Van Halen's and Smash Hits' have the same
+// character paks.
+constexpr const char* kGhwtWitness = "DATA/COMPRESSED/SONGS/BossTed_song.pak.xen";
 constexpr const char* kWtSkeletons = "DATA/COMPRESSED/PAK/global_rag_skel.pak.xen";
 
 // A pak's files by their full path's key (the World Tour-era ones unwrapped).
@@ -1564,7 +1761,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
     const std::string base = std::string(look.who) + "_" + (look.look ? std::to_string(look.look) : "zomb");
     try {
       const gh::Skeleton skel = gh::ReadSkeleton(sk->second);
-      const std::string like = refs.ClosestLike(skel, false);
+      const std::string like = refs.ClosestLike(skel, look.female);
       const std::vector<uint8_t> gh5_skin = gh::WtSkinToGh5(skin->second, gh::Key(base));
       std::vector<uint8_t> wor_skin = gh::Gh5SkinToWor(gh5_skin);
       const Skeletons built = BuildSkeletons(refs, like, skel);
@@ -2877,6 +3074,7 @@ std::vector<std::string> FitWtdeTextures(std::vector<gh::TexLevels>& textures, c
     return n;
   };
   auto drop = [](gh::TexLevels& t, size_t n) {
+    if (t.levels.empty()) return;  // a texture kept as it is (kRaw)
     n = std::min(n, t.levels.size() - 1);
     t.width = std::max(t.width >> n, 1);
     t.height = std::max(t.height >> n, 1);
@@ -3300,18 +3498,29 @@ const std::vector<SourceGameInfo>& SourceGames() {
       // Custom characters of Guitar Hero World Tour: Definitive Edition, from a folder of the player's mods
       // (GHWoRRecomp's local_docs/124).
       {SourceGame::kGhwtde, "ghwtde", "GHWT:DE custom characters", 0},
+      // Guitar Hero World Tour's guests (GHWoRRecomp's local_docs/168), from its disc image: no World Tour recomp.
+      {SourceGame::kGhwt, "ghwt", "Guitar Hero World Tour", 0x4156081A, nullptr, {}, "imported_venue_brightness_ghwt",
+       nullptr, {}, "imported_guests_ghwt", kGuests},
+      // GH Aerosmith's cast and band (GHWoRRecomp's local_docs/168 section 4): GH III's formats.
+      {SourceGame::kGha, "gha", "Guitar Hero: Aerosmith", 0x41560819, nullptr, {}, nullptr, nullptr, {},
+       "imported_guests_gha", kGuests},
   };
   return games;
 }
 
 bool HasGame(const SourceFiles& files, SourceGame game) {
   switch (game) {
-    case SourceGame::kGh3:
-      return files.Exists(kZones) && files.Exists(std::string(kPakDir) + "Axel_1.pak.xen");
+    case SourceGame::kGh3:  // GH Aerosmith has Axel too: GH III by Slash, whom GH Aerosmith lacks
+      return files.Exists(kZones) && files.Exists(std::string(kPakDir) + "Axel_1.pak.xen") &&
+             files.Exists(std::string(kPakDir) + "Slash_1.pak.xen");
+    case SourceGame::kGha:
+      return files.Exists(kZones) && files.Exists(std::string(kPakDir) + "JoeP_1.pak.xen");
     case SourceGame::kGhm:
     case SourceGame::kGhvh:
     case SourceGame::kGhsh:
-      return files.Exists(kWtParts) && files.Exists(kWtSkeletons);
+      return files.Exists(kWtParts) && files.Exists(kWtSkeletons) && !files.Exists(kGhwtWitness);
+    case SourceGame::kGhwt:
+      return files.Exists(kWtParts) && files.Exists(kWtSkeletons) && files.Exists(kGhwtWitness);
     case SourceGame::kGh5:
     case SourceGame::kBh:
       // The same archives as WoR's: told apart by a look only that game has.
@@ -3359,9 +3568,27 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
       case SourceGame::kGh3:
         result = ImportGh3(files, wor_archives, work, texts, progress, cancel);
         break;
+      case SourceGame::kGha: {
+        // Its cast, then its four highways of its own (highway_import.h).
+        const int highways = what.highways && !what.highway_folder.empty() ? HighwayCount(game) : 0;
+        int looks = 0;
+        if (what.characters) {
+          result = ImportGh3(files, wor_archives, work, texts, [&](int done, int total) {
+            looks = total;
+            if (progress) progress(done, total + highways);
+          }, cancel, kGhaGame);
+        }
+        if (highways) {
+          ImportHighways(game, files, what.highway_folder, work, texts, result, [&](int done, int total) {
+            if (progress) progress(looks + done, looks + total);
+          }, cancel);
+        }
+        break;
+      }
       case SourceGame::kGhm:
       case SourceGame::kGhvh:
-      case SourceGame::kGhsh: {
+      case SourceGame::kGhsh:
+      case SourceGame::kGhwt: {
         // Its characters and instruments, then its venues (venue_import.h), then its highways (highway_import.h),
         // then its songs (song_import.h), one bar for all.
         const int venues = what.venues ? VenueCount(game) : 0;
@@ -3370,7 +3597,11 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         int looks = 0;
         if (what.characters || what.instruments) {
           result = ImportWt(
-              game == SourceGame::kGhm ? kGhm : game == SourceGame::kGhvh ? kGhvh : kGhsh, files, wor_archives, work, texts,
+              game == SourceGame::kGhm    ? kGhm
+              : game == SourceGame::kGhvh ? kGhvh
+              : game == SourceGame::kGhwt ? kGhwt
+                                          : kGhsh,
+              files, wor_archives, work, texts,
               [&](int done, int total) {
                 looks = total;
                 if (progress) progress(done, total + venues + highways + song_count);

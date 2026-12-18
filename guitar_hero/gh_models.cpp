@@ -205,6 +205,9 @@ const std::vector<Gh3Template>& Gh3Templates() {
       {0xF650E1A3, {1, 2, 3, 6, 7, 8, 9, 10}},
       {0xD7C965AE, {1, 2, 3, 6, 7, 8, 9}},                    // SkinShader_Pass2
       {0xDD4D7730, {1, 2, 3, 6, 7, 8, 9}},                    // SkinShader_Pass1_Pass2
+      // SkinShader_Pass3 (GH Aerosmith's DMC and Joey Kramer: 13 parameters, 4 textures; GHWoRRecomp's local_docs/168):
+      // as SkinShader_Pass2 (SkinShader's seven, the passes' textures and matrices as they are).
+      {0xA0CE5538, {1, 2, 3, 6, 7, 8, 9}},
       // GH III's male singer and Bret Michaels (GHWoRRecomp's local_docs/164 section 4): twelve parameters and four
       // textures as SkinShader's with one more; WoR's version has SkinShader's seven (GH Metallica's rule, WtTemplates).
       {0x4EC03414, {1, 2, 3, 6, 7, 8, 9}},
@@ -902,6 +905,20 @@ std::vector<uint8_t> Gh3SkinToGh5(Span g, const Skeleton& gh3_skeleton, const st
 
 namespace {
 
+// A World Tour-era mesh record's fields: GH Metallica's, GH Van Halen's and Smash Hits' (2009) are 0x90 bytes; World
+// Tour's own (2008) 0x70, its index stream's size not written (2 x the index count). Told apart by the scene's own
+// stride: its records from +0x80 to the table at +0x8C (GHWoRRecomp's local_docs/168, wt2008_to_gh5.py).
+struct WtRecord {
+  size_t size, A, asize, fmt, B, bsize, C, counts, mat, x68;  // bsize 0: none
+};
+constexpr WtRecord kRec90{0x90, 0x10, 0x1C, 0x24, 0x2C, 0x38, 0x7C, 0x5C, 0x4C, 0x68};
+constexpr WtRecord kRec70{0x70, 0x10, 0x1C, 0x24, 0x58, 0, 0x5C, 0x44, 0x34, 0x50};
+
+const WtRecord& RecordLayout(Span g, size_t s0) {
+  const uint32_t n = std::max<uint32_t>(W(g, s0 + 0x4C), 1);
+  return (W(g, s0 + 0x8C) - W(g, s0 + 0x80)) / n == 0x70 ? kRec70 : kRec90;
+}
+
 // WtSkinToGh5 and WtInstrumentToGh5: `instrument` keeps the source node's key, every record's vertex colours, and a
 // chrome (4D7335F8) record's two UV sets (vh_to_wor.skinned).
 Bytes WtToGh5(Span g, uint32_t node_key, bool instrument) {
@@ -946,17 +963,20 @@ Bytes WtToGh5(Span g, uint32_t node_key, bool instrument) {
     return 0u;
   };
   std::vector<Gh5Mesh> meshes;
+  const WtRecord& L = RecordLayout(g, s0);
   for (uint32_t i = 0; i < n; ++i) {
-    // The World Tour-era record: GH5's with one word less at +0x28 and three more at +0x6C.
-    const size_t r = rec0 + 0x90 * size_t(i);
+    // The World Tour-era record: GH5's with one word less at +0x28 and three more at +0x6C (2009; World Tour's own
+    // through kRec70).
+    const size_t r = rec0 + L.size * size_t(i);
     Gh5Mesh m;
     m.record = r;
-    const uint32_t A = W(g, r + 0x10), asize = W(g, r + 0x1C), fmt = W(g, r + 0x24), B = W(g, r + 0x2C),
-                   bsize = W(g, r + 0x38), C = W(g, r + 0x7C), counts = W(g, r + 0x5C);
+    const uint32_t A = W(g, r + L.A), asize = W(g, r + L.asize), fmt = W(g, r + L.fmt), B = W(g, r + L.B),
+                   C = W(g, r + L.C), counts = W(g, r + L.counts);
     m.icount = counts >> 16;
     m.vcount = counts & 0xFFFF;
-    m.material = W(g, r + 0x4C);
-    m.bones = W(g, r + 0x68);
+    const uint32_t bsize = L.bsize ? W(g, r + L.bsize) : 2 * m.icount;
+    m.material = W(g, r + L.mat);
+    m.bones = W(g, r + L.x68);
     if (m.vcount == 0 || asize % m.vcount != 0) Fail("stream A is not a whole number of vertices");
     const uint32_t st = asize / m.vcount;
     const bool src_colour = (fmt & 0x10) != 0;
@@ -1057,13 +1077,14 @@ std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bo
   const size_t s0 = size_t(found - g.begin()) - 0x30, base = s0 + 0x20;
   const uint32_t n = W(g, s0 + 0x4C);
   const size_t rec0 = s0 + W(g, s0 + 0x80);
-  if (rec0 + 0x90 * size_t(n) > g.size()) Fail("a record table past the file's end");
+  const WtRecord& L = RecordLayout(g, s0);
+  if (rec0 + L.size * size_t(n) > g.size()) Fail("a record table past the file's end");
   static const uint8_t kCafe[16] = {0xCA, 0xFE, 0xBA, 0xB4, 0xCA, 0xFE, 0xBA, 0xB4,
                                     0xCA, 0xFE, 0xBA, 0xB4, 0xCA, 0xFE, 0xBA, 0xB4};
   std::vector<Bytes> keep;
   for (uint32_t i = 0; i < n; ++i) {
-    const size_t r = rec0 + 0x90 * size_t(i);
-    const uint32_t C = W(g, r + 0x7C), vcount = W(g, r + 0x5C) & 0xFFFF;
+    const size_t r = rec0 + L.size * size_t(i);
+    const uint32_t C = W(g, r + L.C), vcount = W(g, r + L.counts) & 0xFFFF;
     bool all_in = true;
     if (C && base + C >= 0x20 && base + C <= g.size() &&
         std::memcmp(g.data() + base + C - 0x20, kCafe, 16) == 0) {
@@ -1078,10 +1099,12 @@ std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bo
         q += 16 + 32 * size_t(count);
       }
     }
-    if (!all_in) keep.emplace_back(g.begin() + r, g.begin() + r + 0x90);
+    if (!all_in) keep.emplace_back(g.begin() + r, g.begin() + r + L.size);
   }
-  for (size_t i = 0; i < keep.size(); ++i) std::copy(keep[i].begin(), keep[i].end(), g.begin() + rec0 + 0x90 * i);
+  for (size_t i = 0; i < keep.size(); ++i) std::copy(keep[i].begin(), keep[i].end(), g.begin() + rec0 + L.size * i);
   PutBE32(g, s0 + 0x4C, uint32_t(keep.size()));
+  // The table after the records moved up with them: the stride stays what RecordLayout reads (nothing reads that table).
+  if (!keep.empty()) PutBE32(g, s0 + 0x8C, W(g, s0 + 0x80) + uint32_t(L.size * keep.size()));
   return g;
 }
 

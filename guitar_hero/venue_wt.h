@@ -28,6 +28,10 @@ bool IsWtSkin(Span g);
 // lists where their count differs, then GH5 -> WoR's rules, the jumbotron screens' gain), the records re-laid.
 // `records` its record count.
 Bytes WtSceneToWor(Span scn, int* records = nullptr);
+// World Tour's own scenes and skins (wt70.to_wt90, GHWoRRecomp's local_docs/168): mesh records of 0x70 bytes re-laid
+// in GH Van Halen's 0x90 layout, the new array appended at the scene's end (+0x80 pointed at it); anything else as it
+// is. `quads`: the primitive-13 records (-1 when nothing changed).
+Bytes ToWt90(Span g, int* quads = nullptr);
 // A World Tour-era skin of a zone (GH Metallica's encore props, The Forum's guest) in WoR's layout (wt_skin.convert):
 // through the character converter when every material is a character template, else stream A kept whole
 // (wt_skin.prop_to_gh5), then GH5 -> WoR. `character` says which.

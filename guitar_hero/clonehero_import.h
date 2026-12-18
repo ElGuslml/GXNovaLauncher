@@ -132,8 +132,53 @@ struct CloneHeroResult {
   int songs = 0;           // in the library
   int converted = 0;       // of them, new or changed
   int left_out = 0;
+  int pending = 0;         // changed and not chosen: as they were (new ones not added), offered again at the next scan
+  bool cancelled = false;  // ok and cancelled: what was converted before the cancel is kept, the rest as it was
   std::vector<std::string> missing;  // folders that are not there now: their songs stay as they were
 };
+
+// Why a scan would convert a song again (GHWoRRecomp's local_docs/168), from its files' sizes and times alone: a new
+// song, its notes (or song.ini) changed, its audio changed, a newer converter of the notes, a newer measure of the
+// audio, a song left out before (tried again), a song whose folder is gone (taken out).
+enum class CloneHeroReason { kNew, kChart, kAudio, kConverter, kMeasure, kLeftOut, kGone, kCount };
+
+// A song a scan would convert again (or take out).
+struct CloneHeroPending {
+  CloneHeroReason reason = CloneHeroReason::kNew;
+  std::string id;                 // a song of the library's; empty: a new one
+  std::string title, artist;      // the library's; a new song's folder name
+  std::filesystem::path folder;   // as CloneHeroSong::folder
+  bool rock_band = false;
+  uint64_t audio_bytes = 0;       // its audio's files (read unless only its notes are converted)
+  double seconds = 0;             // what converting it takes on this PC
+};
+
+// What the folders hold against the library, without reading any song's notes or audio (a scan's first step).
+struct CloneHeroSurvey {
+  bool ok = false;
+  std::string error;
+  int songs = 0;                  // found
+  std::vector<CloneHeroPending> pending;
+  std::vector<std::string> missing;
+  bool rates_measured = false;    // the times from this PC's earlier scans of those drives (else: about)
+};
+CloneHeroSurvey SurveyCloneHero(const std::vector<std::filesystem::path>& roots, const std::filesystem::path& folder,
+                                const std::atomic<bool>& cancel, const std::filesystem::path& only = {});
+
+// What a scan converts when the player chose (the scan's window): the songs whose folders are here (CloneHeroFolderKey;
+// a gone song's: taken out). The others that changed stay as they were; a new song not chosen is not added.
+struct CloneHeroChoice {
+  std::set<std::wstring> folders;
+  std::map<std::string, bool> again;  // songs converted again whatever changed, by id: true with their audio read
+};
+
+struct CloneHeroProgress {
+  int phase = 0;              // 0 searching the folders, 1 comparing, 2 converting
+  int done = 0, total = 0;
+  double seconds_left = -1;   // < 0: not known yet
+};
+
+struct CloneHeroScan;
 
 // What a scan does for a song without a drum chart that has no record of its drummer's hits yet: nothing, or hear them
 // in its audio (drum_hits.h). A record is reused unless drum_again requests a different method or newer version.
@@ -207,6 +252,16 @@ CloneHeroResult ScanCloneHero(const std::vector<std::filesystem::path>& roots, c
                               const std::function<void(int done, int total)>& progress = {},
                               const std::atomic<bool>* cancel = nullptr, bool drum_again = false,
                               const std::filesystem::path& only = {});
+struct CloneHeroScan {
+  CloneHeroDrums drums = CloneHeroDrums::kNone;
+  bool drum_again = false;
+  std::filesystem::path only;
+  const CloneHeroChoice* choice = nullptr;  // none: everything that changed
+  std::function<void(const CloneHeroProgress&)> progress;
+  const std::atomic<bool>* cancel = nullptr;
+};
+CloneHeroResult ScanCloneHero(const std::vector<std::filesystem::path>& roots, const std::filesystem::path& folder,
+                              const CloneHeroScan& how);
 // How the folders differ from the library: the songs it does not have yet, and its songs whose folder is gone (not those
 // of a chosen folder that is not there now). Nothing is converted or written; a changed chart is not noticed.
 struct CloneHeroChanges {

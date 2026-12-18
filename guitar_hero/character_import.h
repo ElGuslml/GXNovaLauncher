@@ -62,7 +62,7 @@ std::vector<WtdeMod> ListWtdeMods(const SourceFiles& files);
 
 // The source games, in the order the game's menu shows them (GHWoRRecomp's src/imported_characters.cpp kGames).
 // kGhwtde: Guitar Hero World Tour: Definitive Edition's custom characters (a folder of the player's mods; wtde_skin.h).
-enum class SourceGame { kGh3, kGhm, kGh5, kBh, kGhvh, kGhsh, kGhwtde };
+enum class SourceGame { kGh3, kGhm, kGh5, kBh, kGhvh, kGhsh, kGhwtde, kGhwt, kGha };
 struct SourceGameInfo {
   SourceGame game;
   const char* id;     // the game's key in the files: cas_imported_<id>, Mods\imported-<id>

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "gh_formats.h"
+#include "ska_v0.h"
 #include "gh_models.h"
 #include "gh_qb_files.h"
 #include "qb_script.h"
@@ -59,6 +60,7 @@ struct KeyName {
 #include "song_recipes_ghvh.inc"
 #include "song_recipes_ghsh.inc"
 #include "song_recipes_gh5.inc"
+#include "song_recipes_ghwt.inc"
 
 // --- small helpers ----------------------------------------------------------------------------------------------------
 
@@ -1793,9 +1795,11 @@ std::vector<ValuePtr> OnePulseAShot(const std::vector<ValuePtr>& events, const s
 
 // build_mocap_test.scriptevents_with_clips: the new .perf.xml.qb; `round_flags` set when GH Metallica's
 // ChangeNodeFlag events were carried.
+// `own_scripts`: the performance's events that call the song's own scripts carried too (World Tour's Crazy Train,
+// Mr. Crowley and Misery Business: their faces and moments; GHWoRRecomp's local_docs/168).
 Bytes ScripteventsWithClips(const std::vector<Entry>& song, const std::string& dlc,
                             const std::unordered_map<uint32_t, int>& frames, const std::vector<ValuePtr>& kit_events,
-                            const std::vector<uint32_t>* cuts, bool& round_flags) {
+                            const std::vector<uint32_t>* cuts, bool& round_flags, bool own_scripts = false) {
   const Bytes* perf_xml = FileOf(song, K("songs\\" + dlc + ".perf.xml.qb"));
   const Bytes* mid = FileOf(song, K("songs\\" + dlc + ".mid.qb"));
   const Bytes* scripts = FileOf(song, K("songs\\" + dlc + "_song_scripts.qb"));
@@ -1880,12 +1884,17 @@ Bytes ScripteventsWithClips(const std::vector<Entry>& song, const std::string& d
                                   K("LightShow_SetTime"), K("Band_SetIKChainTarget"), K("Band_EnableAutoFret"),
                                   K("Band_DisableAutoFret"), K("Band_EnableAutoChords"), K("Band_DisableAutoChords"),
                                   K("Band_HideMic"), K("Band_ShowMic")};
+  std::set<uint32_t> own;
+  if (own_scripts) {
+    for (const QbItem& it : Items(*scripts)) own.insert(it.key);
+  }
   std::vector<ValuePtr> all = performance->elems;
   all.insert(all.end(), lightshow.begin(), lightshow.end());
   for (const ValuePtr& ev : all) {
     const auto scr = scr_of(ev);
     const auto time = time_of(ev);
-    if (scr && std::find(std::begin(extra_kinds), std::end(extra_kinds), *scr) != std::end(extra_kinds) &&
+    if (scr && (std::find(std::begin(extra_kinds), std::end(extra_kinds), *scr) != std::end(extra_kinds) ||
+                own.count(*scr)) &&
         !imported_has(ev)) {
       out.push_back(ev);
     } else if (scr == K("ChangeNodeFlag")) {
@@ -1985,6 +1994,47 @@ ValuePtr SongProps(const QbGlobals& g, uint32_t song) {
 }
 
 // The shared state of one import: the games' globals, skeletons, the drum binds, the anim paks.
+// World Tour's animations (.ska version 0, which WoR does not read: its songs' clips, faces and loops came out
+// distorted) as version 0x1F4, each in place (ska_v0.h; GHWoRRecomp's local_docs/168).
+void SkaV0ToCurrent(std::vector<Entry>& entries) {
+  for (Entry& e : entries) {
+    if (e.kind != kSka || !gh::IsSkaV0(e.data)) continue;
+    std::string error;
+    Bytes out = gh::SkaV0To1F4(e.data, &error);
+    if (out.empty()) throw Failure("an animation (" + Hex8(e.full) + ") not converted: " + error);
+    e.data = std::move(out);
+  }
+}
+
+// The song's own scripts its scriptevents call that WoR's g_valid_script_events lacks (World Tour's Crazy Train,
+// Mr. Crowley and Misery Business run scripts of their _song_scripts.qb: CrazyTrain_Facial_01, ...): the game drops a
+// scriptevent not in that list, so songs.txt names them (event:#key) and the game adds them at its start
+// (src/imported_characters.cpp, as El Noa Noa's BandManager_ShowInstrument; GHWoRRecomp's local_docs/168).
+std::vector<uint32_t> OwnScriptEvents(const std::vector<Entry>& song, const std::string& dlc, const QbGlobals& wor) {
+  std::vector<uint32_t> out;
+  const Bytes* perf_xml = FileOf(song, K("songs\\" + dlc + ".perf.xml.qb"));
+  const Bytes* scripts = FileOf(song, K("songs\\" + dlc + "_song_scripts.qb"));
+  if (!perf_xml || !scripts) return out;
+  std::set<uint32_t> own, valid;
+  for (const QbItem& it : Items(*scripts)) own.insert(it.key);
+  if (const ValuePtr v = wor.FirstData(K("g_valid_script_events"))) {
+    for (const ValuePtr& e : v->elems)
+      if (e) valid.insert(e->word);
+  }
+  for (const QbItem& it : Items(*perf_xml)) {
+    if (it.key != K(dlc + "_scriptevents")) continue;
+    const ValuePtr events = Decode(*perf_xml, it);
+    for (const ValuePtr& ev : events ? events->elems : std::vector<ValuePtr>()) {
+      if (!ev) continue;
+      const auto scr = WordOf(Last(ev->comps, K("scr")));
+      if (scr && own.count(*scr) && !valid.count(*scr) && std::find(out.begin(), out.end(), *scr) == out.end()) {
+        out.push_back(*scr);
+      }
+    }
+  }
+  return out;
+}
+
 struct Shared {
   const SourceFiles* files = nullptr;
   QbGlobals ghm, wor;
@@ -1997,11 +2047,14 @@ struct Shared {
   std::map<std::string, std::vector<Entry>> paks;  // inflated GH Metallica paks of DATA/COMPRESSED/PAK, read once
   std::unordered_map<uint32_t, std::string> anim_paks, loop_names;
   bool band_loops = true;  // the band loop sets the songs name (build_mocap_test.band_loops; not GH Smash Hits')
+  bool ska_v0 = false;     // World Tour's animations (version 0) made 0x1F4 as they are read (SkaV0ToCurrent)
 
   const std::vector<Entry>& Pak(const std::string& name) {
     auto it = paks.find(name);
     if (it != paks.end()) return it->second;
-    return paks[name] = Entries(gh::Inflate(ReadSource(*files, "DATA/COMPRESSED/PAK/" + name)));
+    std::vector<Entry> e = Entries(gh::Inflate(ReadSource(*files, "DATA/COMPRESSED/PAK/" + name)));
+    if (ska_v0) SkaV0ToCurrent(e);
+    return paks[name] = std::move(e);
   }
   const venue_wt::MicShift& Shift(const std::string& skeleton) {
     auto it = shifts.find(skeleton);
@@ -2267,7 +2320,7 @@ Merged MergedSongPak(Shared& sh, const Bytes& song_pak, const Bytes& anims_pak, 
       }
   }
   replace[K("songs\\" + dlc + ".perf.xml.qb")] =
-      ScripteventsWithClips(song, dlc, AnimFrames(anims), kit, cuts ? &*cuts : nullptr, result.round_flags);
+      ScripteventsWithClips(song, dlc, AnimFrames(anims), kit, cuts ? &*cuts : nullptr, result.round_flags, sh.ska_v0);
   result.kit = !kit.empty();
   {  // the mic chain
     const auto shifts = MemberShifts(sh, stem);
@@ -2652,6 +2705,8 @@ struct SongSource {
   // GH5's and Band Hero's (GHWoRRecomp's local_docs/126 "B"): the disc's song paks are the GH5 / WoR engine's, renamed
   // only (RenamedSongPak); no chart, capture or loop work.
   bool renamed = false;
+  // Guitar Hero World Tour's (GHWoRRecomp's local_docs/168): its animations are .ska version 0 (SkaV0ToCurrent).
+  bool ska_v0 = false;
 };
 const OfficialTable& NoOfficialTable() {
   static const OfficialTable t;
@@ -2668,6 +2723,11 @@ const SongSource kSongSources[] = {
      &NoOfficialTable, false, false, false, true},
     {SourceGame::kBh, kBhSongs, {}, {}, "imported-songs-bh", 2108074, "gh5_1_songlist", false, false, false,
      &NoOfficialTable, false, false, false, true},
+    // Guitar Hero World Tour's (GHWoRRecomp's local_docs/168): Smash Hits' way (its clips the game's globals, the
+    // .perf's anim structs from each song's own loop sets, no band loop sets; its drummer's layer complete), its
+    // animations made 0x1F4.
+    {SourceGame::kGhwt, kGhwtSongs, {}, {}, "imported-songs-ghwt", 2108075, "gh4_songlist", false, true, false,
+     &NoOfficialTable, true, false, false, false, true},
 };
 const SongSource* SourceOf(SourceGame game) {
   for (const SongSource& s : kSongSources)
@@ -2861,6 +2921,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     }
   }
   sh.band_loops = src->band_loops;
+  sh.ska_v0 = src->ska_v0;
   for (const KeyName& k : src->loop_anim_paks) sh.anim_paks[k.key] = k.name;
   for (const KeyName& k : src->loop_names) sh.loop_names[k.key] = k.name;
   const SongTexts st = src->renamed ? SongTexts{} : ReadSongTexts(files, src->songs);
@@ -2898,8 +2959,8 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
       merged.pak = WithMomentAnims(std::move(merged.pak), files, stem);
       for (const Entry& e : Entries(merged.pak)) merged.ska += e.kind == kSka;
     } else {
-      const std::vector<Entry> disc =
-          Entries(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")));
+      std::vector<Entry> disc = Entries(gh::Inflate(ReadSource(files, "DATA/COMPRESSED/SONGS/" + stem + "_song.pak.xen")));
+      if (src->ska_v0) SkaV0ToCurrent(disc);
       const auto mocap_name = MocapPak(sh.ghm, key);
       const std::vector<Entry>* mocap = mocap_name ? &sh.Pak(*mocap_name) : nullptr;
       Bytes song = SongPak(disc, key, dlc, st, fix, src->star_from_expert, src->song_sets, src->rebuild_drums);
@@ -2925,6 +2986,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     if (!DrummerAnims(*scripts).empty()) words.push_back("drummer_capture");
     if (merged.kit) words.push_back("kit_notes");
     if (merged.round_flags) words.push_back("round_flags");
+    for (const uint32_t e : OwnScriptEvents(inflated, dlc, sh.wor)) words.push_back("event:#" + Hex8(e));
     if (!words.empty()) {
       std::string n = dlc;
       for (const std::string& w : words) n += " " + w;

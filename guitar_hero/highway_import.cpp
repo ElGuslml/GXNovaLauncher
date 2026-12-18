@@ -30,6 +30,9 @@ struct Highway {
   // A World Tour picture another game names otherwise (GH Smash Hits' "Tribal" is World Tour's "Rock"): World Tour's
   // English name, as GH Metallica's import writes it, so the gallery has it once.
   const char* world_tour_name = nullptr;
+  // After its name: World Tour's own pictures GH Metallica / GH Van Halen file under the same names with other pixels
+  // (their "GH World Tour - Punk" is another picture than World Tour's Punk).
+  const char* suffix = nullptr;
 };
 
 // gen_table.py's output.
@@ -115,6 +118,38 @@ constexpr Highway kGhsh[] = {
     {"highway_greenrockgod", 0xB8452F8D, 0x9EB93B71, false},
 };
 
+// Guitar Hero World Tour's (GHWoRRecomp's local_docs/evidence/168_wt_highways/gen_wt_highways.py): Rock, Metal and
+// Black Metal are the pictures GH Metallica / GH Van Halen import as World Tour's; World Tour's own Punk, Glam, Goth,
+// Pop and Clive Winston get " (2008)" after their names (Gustavo, 2026-12-17); its guests', Skeleton's and Rockubot's
+// are new.
+constexpr Highway kGhwt[] = {
+    {"highway_casey", 0x5999EC30, 0xDBE68323, true, "Rock"},
+    {"highway_johnny", 0xF51D15EB, 0xC9E47D7E, false, nullptr, " (2008)"},
+    {"highway_axel", 0xED67BBE0, 0x355B4E5C, true, "Metal"},
+    {"highway_izzy", 0x1F4F0A99, 0x957AA1CF, false, nullptr, " (2008)"},
+    {"highway_lars", 0x2C8153F7, 0xA5109883, true, "Black Metal"},
+    {"highway_judy", 0xA177C495, 0x095E8089, false, nullptr, " (2008)"},
+    {"highway_midori", 0x7A991572, 0x0EC9C808, false, nullptr, " (2008)"},
+    {"highway_barker", 0x9064E47F, 0x47B25033, false},
+    {"highway_corgan", 0xEE2FB913, 0x86E5E72B, false},
+    {"highway_hendrix", 0xD702FA72, 0x57FEF50B, false},
+    {"highway_nugent", 0x7888FD67, 0xF25755CF, false},
+    {"highway_sting", 0x3FB12791, 0xB254A71A, false},
+    {"highway_winston", 0xAB17610B, 0xCCB97235, false, nullptr, " (2008)"},
+    {"highway_wylde", 0xAD43D01A, 0x98FDBFD6, false},
+    {"highway_skeleton", 0x6581720B, 0x998B2C00, false},
+    {"highway_rockbot", 0xFD76517D, 0x3AB7A665, false},
+};
+
+// GH Aerosmith's four of its own (Gustavo, 2026-12-17; its other ten are GH III's: local_docs/evidence/168_aerosmith/
+// highways.txt): each in its character's pak (models/guitarists/<x>_highway.tex), named as the character.
+constexpr Highway kGha[] = {
+    {"JoeP_1", 0xC72FEC05, 0, false, "Joe Perry"},
+    {"BradW", 0x67FC7120, 0, false, "Brad Whitford"},
+    {"TomH", 0xFD524335, 0, false, "Tom Hamilton"},
+    {"DMC_1", 0x0587B7E8, 0, false, "DMC"},
+};
+
 std::span<const Highway> HighwaysOf(SourceGame game) {
   switch (game) {
     case SourceGame::kGhm:
@@ -123,6 +158,10 @@ std::span<const Highway> HighwaysOf(SourceGame game) {
       return kGhvh;
     case SourceGame::kGhsh:
       return kGhsh;
+    case SourceGame::kGhwt:
+      return kGhwt;
+    case SourceGame::kGha:
+      return kGha;
     default:
       return {};
   }
@@ -130,7 +169,8 @@ std::span<const Highway> HighwaysOf(SourceGame game) {
 
 // The pictures' names start with their game: short, as the gallery's tiles show them.
 const char* LabelOf(SourceGame game, bool world_tour) {
-  if (world_tour) return "GH World Tour";
+  if (world_tour || game == SourceGame::kGhwt) return "GH World Tour";
+  if (game == SourceGame::kGha) return "GH Aerosmith";
   return game == SourceGame::kGhm ? "GH Metallica" : game == SourceGame::kGhsh ? "GH Smash Hits" : "GH Van Halen";
 }
 
@@ -208,6 +248,7 @@ void ImportHighways(SourceGame game, const SourceFiles& files, const std::filesy
                                 : text != texts_of.end() && !text->second.empty() ? text->second
                                                                                    : NameFromPak(h.pak));
     if (name.empty()) name = NameFromPak(h.pak);
+    if (h.suffix) name += h.suffix;
     std::string file = std::string(LabelOf(game, h.world_tour)) + " - " + name;
     // Two of the game's highways named alike get a number.
     for (int n = 2;; ++n) {

@@ -205,6 +205,18 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   const ImGuiID singer_id = ImGui::GetID("##songs_singer");  // the panel's, with the two below
   const ImGuiID drummer_id = ImGui::GetID("##songs_drummer");
   const ImGuiID folder_id = ImGui::GetID("##songs_open_folder");
+  const ImGuiID again_id = ImGui::GetID("##songs_again");
+  // A song converted again (or one left out tried again): the folder it is in read alone, it converted.
+  auto convert_again = [this](const std::filesystem::path& song_folder, const std::string& id, bool whole) {
+    auto choice = std::make_shared<CloneHeroChoice>();
+    if (id.empty()) choice->folders.insert(CloneHeroFolderKey(song_folder));
+    else choice->again[id] = whole;
+    std::filesystem::path dir = song_folder;  // a .sng file's or a package's song: the folder that holds it
+    std::error_code ec;
+    while (!std::filesystem::is_directory(dir, ec) && dir.has_relative_path()) dir = dir.parent_path();
+    Log("clone hero: %s converted again%s", Utf8Of(song_folder).c_str(), whole ? ", its audio too" : "");
+    StartCloneHero(std::move(choice), dir);
+  };
   std::vector<ImGuiID> panel_ids;  // from the top
   ImRect folders_anchor;
 
@@ -296,7 +308,18 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     ImU32 color = ink::kWarmQuiet;
     const int total = songs_job_ ? songs_job_->total.load() : 0, done = songs_job_ ? songs_job_->done.load() : 0;
     if (scanning) {
-      state = total ? Text(gt().songs_converting, done, total) : std::string(gt().songs_searching);
+      const int phase = songs_job_ ? songs_job_->phase.load() : 0;
+      const double left_s = songs_job_ ? songs_job_->seconds_left.load() : -1.0;
+      state = phase == 1 && total ? Text(gt().rs_comparing, done, total)
+              : phase == 2 && total ? Text(gt().songs_converting, done, total)
+                                    : std::string(gt().songs_searching);
+      if (phase == 2 && total && done < total && left_s >= 0) {
+        // As the drummers' sheet says a time, without its "about" when under a minute.
+        const std::string eta = left_s < 60 ? std::string(gt().gen_under_min)
+                                : left_s >= 3600 ? Text(gt().gen_hours, left_s / 3600)
+                                                 : Text(gt().gen_minutes, std::max(1, int(std::lround(left_s / 60))));
+        state += "  \xC2\xB7  " + Text(gt().rs_left, eta.c_str());
+      }
     } else if (!songs_notice_.empty()) {
       state = songs_notice_;
       color = songs_notice_error_ ? ink::kRed : ink::kGreen;
@@ -315,7 +338,8 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       y += Px(8.0f);
       const ImRect bar(ImVec2(left, y), ImVec2(right, y + Px(4.0f)));
       FillRect(bar, Hex(0xFFFFFF, 30), 2.0f);
-      const float fraction = total ? float(done) / float(total) : 0.0f;
+      const bool converting = songs_job_ && songs_job_->phase.load() == 2;
+      const float fraction = total && converting ? float(done) / float(total) : 0.0f;
       FillRect(ImRect(bar.Min, ImVec2(bar.Min.x + width * fraction, bar.Max.y)), col::kAccent, 2.0f);
       y = bar.Max.y;
     }
@@ -569,7 +593,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       x_used = x_used || by_pad;
       const bool menu = (mouse && on_menu) || (state.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || by_pad;
       if (menu && !scanning) {
-        enum Action { kRename, kOwnName, kOpenFolder };
+        enum Action { kRename, kOwnName, kOpenFolder, kScanAgain };
         std::vector<Action> actions;
         CustomMenu m;
         m.open = true;
@@ -582,7 +606,12 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
         item(kRename, gt().custom_list_rename, Icon::kPencil);
         if (list.renamed) item(kOwnName, gt().songs_list_own_name, Icon::kRefresh);
         if (!list.folders.empty()) item(kOpenFolder, gt().songs_open_folder, Icon::kFolder);
-        m.pick = [this, actions, key = list.key, dirs = list.folders](int i) {
+        item(kScanAgain, gt().rs_list_again, Icon::kRefresh);
+        std::set<std::string> list_ids;
+        if (list.folders.empty()) {
+          for (const int i : list.songs) list_ids.insert(songs[size_t(i)].id);
+        }
+        m.pick = [this, actions, key = list.key, dirs = list.folders, list_ids = std::move(list_ids), name = list.name](int i) {
           switch (actions[size_t(i)]) {
             case kRename:
               AskSongListName(key);
@@ -594,6 +623,9 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
               break;
             case kOpenFolder:
               for (const std::filesystem::path& dir : dirs) OpenFolder(dir);
+              break;
+            case kScanAgain:
+              OpenRescan({}, dirs, list_ids, name);
               break;
           }
         };
@@ -1008,6 +1040,16 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
         };
         custom_menu_ = std::move(m);
       }
+      // Converted again: its notes alone (its audio's numbers kept), or everything.
+      if (choice(again_id, gt().rs_conversion, "", 0, gt().rs_again, Icon::kRefresh) && !scanning) {
+        CustomMenu m;
+        m.open = true;
+        m.anchor = chip;
+        m.labels = {gt().rs_again_chart, gt().rs_again_all};
+        m.icons = {Icon::kRefresh, Icon::kRefresh};
+        m.pick = [convert_again, folder = song->folder, id = song->id](int i) { convert_again(folder, id, i == 1); };
+        custom_menu_ = std::move(m);
+      }
       if (!song->drum_note.empty() && w.y + Px(20.0f) < inner.Max.y - Px(40.0f)) {
         constexpr Type kNote{Font::kUiRegular, 14};
         const char* message = song->drum_note.starts_with("AI ") ? gt().gen_ai_unavailable :
@@ -1023,6 +1065,21 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       if (w.y < limit) {
         w.y += PanelFact(inner, w.y, gt().custom_folder,
                          Utf8Of(out->kind == "duplicate" && !out->detail.empty() ? PathOf(out->detail) : out->folder), true);
+      }
+      // Tried again (its files fixed, or a newer converter that can read it).
+      if (out->kind != "duplicate" && w.y + Px(44.0f) < inner.Max.y - Px(48.0f)) {
+        constexpr Type kAgain{Font::kUiSemiBold, 17};
+        const float cy = w.y + Px(26.0f);
+        const ImRect r(ImVec2(inner.Min.x - Px(10.0f), cy - Px(20.0f)),
+                       ImVec2(inner.Min.x + Px(40.0f) + MeasureText(kAgain, gt().rs_try_again).x, cy + Px(20.0f)));
+        const ItemState state = Item(again_id, r, !scanning);
+        if (state.hovered || state.focused) FillRect(r, Hex(0xFFFFFF, 14), 10.0f);
+        if (state.focused) StrokeRect(r, Hex(0xFFFFFF, 220), 10.0f, 2.0f);
+        DrawIcon(Icon::kRefresh, ImVec2(inner.Min.x, cy - Px(9.0f)), 18.0f, col::kAccent, 1.9f);
+        LabelMid(kAgain, inner.Min.x + Px(28.0f), cy, scanning ? col::kTextDim : col::kText, gt().rs_try_again);
+        panel_ids.push_back(again_id);
+        if (state.pressed && !scanning) convert_again(out->folder, {}, true);
+        w.y = r.Max.y + Px(8.0f);
       }
     }
     // The song's folder, in Explorer (a package's or a .sng file's: the folder that holds it).
@@ -1131,10 +1188,11 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
       CustomMenu m;
       m.open = true;
       m.anchor = folders_anchor;
-      m.labels = {gt().songs_open_folder, gt().songs_stop_reading};
-      m.icons = {Icon::kFolder, Icon::kClose};
+      m.labels = {gt().songs_open_folder, gt().rs_folder_again, gt().songs_stop_reading};
+      m.icons = {Icon::kFolder, Icon::kRefresh, Icon::kClose};
       m.pick = [this, which, dir = PathOf(folders[size_t(which)])](int i) {
         if (i == 0) OpenFolder(dir);
+        else if (i == 1) OpenRescan(dir, {}, {}, Utf8Of(dir));
         else songs_folder_remove_ = which;
       };
       custom_menu_ = std::move(m);
@@ -1149,7 +1207,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
   }
   if (cancel) {
     if (songs_job_) songs_job_->cancel = true;
-    else songs_rescan_ = false;
+    else songs_rescan_ = false, songs_rescan_choice_.reset(), songs_rescan_only_.clear();
   } else if (remove_folder >= 0) {
     std::vector<std::string>& all = own_.clonehero_folders;
     Log("clone hero: %s no longer read", all[size_t(remove_folder)].c_str());
@@ -1175,7 +1233,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     }
     AnimateDrummers(std::move(animate_ids), std::move(animate_subject));
   } else if (scan) {
-    StartCloneHero();
+    OpenRescan();
   } else if (browse) {
     BrowseCloneHero();
   }

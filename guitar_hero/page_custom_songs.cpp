@@ -133,17 +133,25 @@ void GuitarHero::BrowseCloneHero() {
       holder, window_, start.empty() ? nullptr : start.c_str(), false);
 }
 
-void GuitarHero::StartCloneHero() {
+void GuitarHero::StartCloneHero() { StartCloneHero(nullptr); }
+
+void GuitarHero::StartCloneHero(std::shared_ptr<const CloneHeroChoice> choice, std::filesystem::path chosen_only) {
   if (own_.clonehero_folders.empty() && songs_add_root_.empty()) return;
   if (songs_changes_job_) songs_changes_job_->cancel = true;
   songs_changes_.reset();
   if (generation_job_) {
     generation_job_->cancel = true;
     songs_rescan_ = true;
+    songs_rescan_choice_ = std::move(choice);
+    songs_rescan_only_ = std::move(chosen_only);
     return;
   }
   if (songs_job_) {
-    songs_rescan_ = true;  // a folder added meanwhile: read again after this one
+    if (!choice) {  // a folder added meanwhile: read again after this one
+      songs_rescan_ = true;
+      songs_rescan_choice_.reset();
+      songs_rescan_only_.clear();
+    }
     return;
   }
   auto job = std::make_unique<CloneHeroJob>();
@@ -156,25 +164,37 @@ void GuitarHero::StartCloneHero() {
   }
   const std::filesystem::path out = CloneHeroFolder(exe_dir_);
   // A folder added: it alone is read, the others' songs stay as they are.
-  std::filesystem::path only;
+  std::filesystem::path only = std::move(chosen_only);
+  if (!only.empty()) names = Utf8Of(only) + " (alone)";
   if (!songs_add_root_.empty()) {
     roots.push_back(songs_add_root_);
     if (CloneHeroHasPlaylists(out)) only = songs_add_root_, names = Utf8Of(songs_add_root_) + " (added)";
   }
   CloneHeroJob* raw = job.get();
+  job->choice = std::move(choice);
   ReserveCloneHeroIds(GameFilesFolder(exe_dir_));
   job->result = std::async(std::launch::async, [raw, roots, out, only] {
+    CloneHeroScan how;
+    how.only = only;
+    how.choice = raw->choice.get();
+    how.cancel = &raw->cancel;
     // No drummer is heard for songs without a drum chart until the dialog that asks for it.
-    return ScanCloneHero(roots, out, CloneHeroDrums::kNone,
-                         [raw](int done, int total) {
-                           raw->done = done;
-                           raw->total = total;
-                         },
-                         &raw->cancel, false, only);
+    how.progress = [raw](const CloneHeroProgress& p) {
+      raw->phase = p.phase;
+      raw->done = p.done;
+      raw->total = p.total;
+      raw->seconds_left = p.seconds_left;
+    };
+    return ScanCloneHero(roots, out, how);
   });
+  if (job->choice) {
+    Log("clone hero: converting %d songs chosen (%d again) in %s", int(job->choice->folders.size()),
+        int(job->choice->again.size()), names.c_str());
+  } else {
+    Log("clone hero: reading %s", names.c_str());
+  }
   songs_job_ = std::move(job);
   songs_notice_.clear();
-  Log("clone hero: reading %s", names.c_str());
 }
 
 void GuitarHero::PollCloneHero() {
@@ -229,10 +249,13 @@ void GuitarHero::PollCloneHero() {
     songs_notice_error_ = false;
     for (const std::string& missing : r.missing) Log("clone hero: %s is not there: its songs stay", missing.c_str());
     if (r.ok) {
-      Log("clone hero: %d songs, %d of them new or changed, %d left out, in %.1f s", r.songs, r.converted, r.left_out, seconds);
+      Log("clone hero: %d songs, %d of them new or changed, %d left out, %d with changes left as they were%s, in %.1f s",
+          r.songs, r.converted, r.left_out, r.pending, r.cancelled ? " (cancelled)" : "", seconds);
       songs_notice_ = !r.missing.empty() ? Text(gt().songs_missing, r.missing.front().c_str())
-                      : r.songs == 1 ? Text(gt().songs_done_one[r.converted ? 1 : 0], "1")
-                                     : Text(gt().songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str());
+                      : r.cancelled      ? CountText(gt().rs_cancelled_kept, r.converted)
+                      : r.songs == 1     ? Text(gt().songs_done_one[r.converted ? 1 : 0], "1")
+                                         : Text(gt().songs_done, Grouped(r.songs).c_str(), Grouped(r.converted).c_str());
+      if (r.missing.empty() && !r.cancelled && r.pending) songs_notice_ += " " + CountText(gt().rs_pending, r.pending);
       songs_notice_error_ = !r.missing.empty();
       if (!songs_add_root_.empty()) {
         own_.clonehero_folders.push_back(Utf8Of(songs_add_root_));
@@ -257,7 +280,7 @@ void GuitarHero::PollCloneHero() {
     songs_add_root_.clear();
     if (songs_rescan_) {
       songs_rescan_ = false;
-      StartCloneHero();
+      StartCloneHero(std::move(songs_rescan_choice_), std::move(songs_rescan_only_));
     }
   }
   // The chosen song's album picture, read on a thread.

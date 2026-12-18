@@ -391,9 +391,34 @@ Bytes Compress(const Picture& p, bool dxt5) {
 }  // namespace
 
 size_t TexLevels::Bytes() const {
-  size_t n = 0;
+  size_t n = raw_data.size();
   for (const auto& l : levels) n += l.size();
   return n;
+}
+
+std::optional<TexLevels> RawTexture(std::span<const uint8_t> tex, uint32_t key) {
+  auto be32 = [&](size_t at) {
+    return uint32_t(tex[at]) << 24 | uint32_t(tex[at + 1]) << 16 | uint32_t(tex[at + 2]) << 8 | tex[at + 3];
+  };
+  if (tex.size() < 16 || be32(0) != 0xFACECAA7) return std::nullopt;
+  const uint32_t count = uint32_t(tex[6]) << 8 | tex[7], table = be32(8);
+  for (uint32_t n = 0; n < count; ++n) {
+    const size_t at = table + size_t(n) * 40;
+    if (at + 40 > tex.size() || be32(at + 4) != key) continue;
+    const uint32_t header = be32(at + 28), size = be32(at + 32), data = be32(at + 36);
+    if (header + 0x34 > tex.size() || data + uint64_t(size) > tex.size()) return std::nullopt;
+    TexLevels t;
+    t.key = key;
+    t.format = TexFormat::kRaw;
+    t.raw_entry.assign(tex.begin() + at, tex.begin() + at + 40);
+    t.raw_header.assign(tex.begin() + header, tex.begin() + header + 0x34);
+    t.raw_data.assign(tex.begin() + data, tex.begin() + data + size);
+    const uint32_t d2 = be32(header + 28 + 8);
+    t.width = int(d2 & 0x1FFF) + 1;
+    t.height = int((d2 >> 13) & 0x1FFF) + 1;
+    return t;
+  }
+  return std::nullopt;
 }
 
 std::optional<TexLevels> ReadDds(std::span<const uint8_t> d, std::string* error) {
@@ -494,6 +519,26 @@ std::vector<uint8_t> XenosDictionary(const std::vector<TexLevels>& textures) {
   std::fill(out.begin() + 0x1C, out.begin() + table, 0xEF);
   for (int i = 0; i < n; ++i) {
     const TexLevels& t = textures[size_t(i)];
+    if (t.format == TexFormat::kRaw) {
+      // As it is: its data at a page of its own, its entry's data words moved with it, its header copied.
+      out.resize(size_t(Up(int64_t(out.size()), 4096)), 0);
+      const size_t at = out.size();
+      out.insert(out.end(), t.raw_data.begin(), t.raw_data.end());
+      out.resize(size_t(Up(int64_t(out.size()), 4096)), 0);
+      const size_t hdr = hdrs + 0x34 * size_t(i);
+      const size_t ent = table + 40 * size_t(i);
+      auto word = [&](size_t k) {
+        return uint32_t(t.raw_entry[4 * k]) << 24 | uint32_t(t.raw_entry[4 * k + 1]) << 16 |
+               uint32_t(t.raw_entry[4 * k + 2]) << 8 | t.raw_entry[4 * k + 3];
+      };
+      for (int k = 0; k < 6; ++k) Put32(out, ent + 4 * size_t(k), word(size_t(k)));
+      Put32(out, ent + 24, uint32_t(at + (word(6) - word(9))));
+      Put32(out, ent + 28, uint32_t(hdr));
+      Put32(out, ent + 32, uint32_t(t.raw_data.size()));
+      Put32(out, ent + 36, uint32_t(at));
+      std::copy(t.raw_header.begin(), t.raw_header.end(), out.begin() + std::ptrdiff_t(hdr));
+      continue;
+    }
     const Encoded e = Encode(t);
     const size_t at = out.size();
     out.insert(out.end(), e.data.begin(), e.data.end());

@@ -188,7 +188,7 @@ void GuitarHero::PollSongGeneration() {
   if ((playing || importing) && !songs_analysis_) return;
   if (!playing && !importing && !songs_job_ && songs_rescan_) {
     songs_rescan_ = false;
-    StartCloneHero();
+    StartCloneHero(std::move(songs_rescan_choice_), std::move(songs_rescan_only_));
   }
   if (songs_job_) return;
   if (songs_analysis_) {

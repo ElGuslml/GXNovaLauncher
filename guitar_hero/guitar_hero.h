@@ -262,9 +262,12 @@ class GuitarHero final : public Module {
   // Custom > Songs (page_custom_songs.cpp): Clone Hero's, read and converted by clonehero_import.h on a thread.
   struct CloneHeroJob {
     std::atomic<int> done{0}, total{0};
+    std::atomic<int> phase{0};             // CloneHeroProgress::phase
+    std::atomic<double> seconds_left{-1};  // while converting; < 0: not known yet
     std::atomic<bool> cancel{false};
     std::chrono::steady_clock::time_point start;
     std::future<CloneHeroResult> result;
+    std::shared_ptr<const CloneHeroChoice> choice;  // none: everything that changed
   };
   void ReadCloneHero();    // the library the last scan left
   // The same on a thread, while the drum generation writes the library (a library of 100,000 songs takes 0.5 s to read
@@ -281,7 +284,32 @@ class GuitarHero final : public Module {
   int songs_reading_serial_ = 0;
   void BrowseCloneHero();  // a folder chosen: added to clonehero_folders and read (PollCloneHero)
   void StartCloneHero();
+  // A scan of what the player chose (the scan's window, a song converted again); `only`: a chosen folder, or the folder
+  // that holds the songs, read alone.
+  void StartCloneHero(std::shared_ptr<const CloneHeroChoice> choice, std::filesystem::path only = {});
   void PollCloneHero();
+  // The scan's window (page_rescan.cpp, GHWoRRecomp's local_docs/168): what changed, by reason and by folder, each with
+  // what converting it takes on this PC; the player ticks what is converted now.
+  struct RescanJob {
+    std::atomic<bool> cancel{false};
+    std::future<CloneHeroSurvey> result;
+    std::optional<CloneHeroSurvey> survey;
+    std::filesystem::path only;                // a chosen folder, read alone
+    std::vector<std::filesystem::path> under;  // a playlist's folders: only the songs under them
+    std::set<std::string> ids;                 // a playlist without folders: only its songs
+    std::string subject;                       // the folder's or the playlist's name
+    std::vector<int> group_of;                 // each pending song's folder group
+    std::vector<std::string> groups;           // the groups' names
+    std::vector<bool> group_on;
+    bool reason_on[size_t(CloneHeroReason::kCount)] = {};
+    bool opened = false, focused = false;
+    float height = 0;
+  };
+  void OpenRescan(std::filesystem::path only = {}, std::vector<std::filesystem::path> under = {},
+                  std::set<std::string> ids = {}, std::string subject = {});
+  void PollRescan();
+  void DrawRescan();
+  std::unique_ptr<RescanJob> songs_rescan_job_;
   // The sheet that adds a folder (what it holds, then its drummers) or makes the drummers of songs already in the
   // library (page_song_generation.cpp).
   struct AnalysisJob {
@@ -377,6 +405,8 @@ class GuitarHero final : public Module {
   int songs_charters_ = 0;
   bool songs_read_ = false;
   bool songs_rescan_ = false;
+  std::shared_ptr<const CloneHeroChoice> songs_rescan_choice_;  // what that scan converts (none: everything changed)
+  std::filesystem::path songs_rescan_only_;
   bool songs_dirty_ = true;
   std::vector<int> songs_shown_;  // indices into the library's songs, or its songs left out
   std::string songs_search_;
