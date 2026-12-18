@@ -625,8 +625,15 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
       return state.pressed;
     };
     if (imported) {
-      if (found && pill("##again", gt().characters_import_again, PillLook::kSoft, Icon::kNone, idle && anything_ticked(info.game))) {
-        import_found = info.game;
+      // Imported from a disc image or a folder chosen by hand (no installed recomp found, as World Tour's ISO): Import
+      // again asks for it once more.
+      if (pill("##again", gt().characters_import_again, PillLook::kSoft, found ? Icon::kNone : Icon::kFolder,
+               idle && anything_ticked(info.game))) {
+        if (found) {
+          import_found = info.game;
+        } else {
+          browse = info.game;
+        }
       }
       if (pill("##delete", gt().gx_delete, PillLook::kDanger, Icon::kTrash, idle)) remove = info.game;
     } else if (!importing_this) {

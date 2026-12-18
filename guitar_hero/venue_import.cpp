@@ -1346,10 +1346,32 @@ bool IsSmoke(const std::vector<qb::Comp>& fields) {
   return tex && IsWord(tex->type, *tex->v) && textures.count(tex->v->word) && WordIs(blend, k_blend);
 }
 
+// World Tour's burn in WoR's terms (wt_particles.wt_burn_per_vertex; GHWoRRecomp's local_docs/168 section 13, read
+// from both engines' code): both draw a burning particle premultiplied (One, InvSrcAlpha) with the _burn1 shader; World
+// Tour's gives alpha x (1 - burnvalue), WoR's alpha x (1 - burnvalue x z), z per vertex from the particle's
+// `burnpervertex` keys, zero-filled when it names none. World Tour never names them, so each of its burns was a plain
+// alpha blend that covered what was behind it. A particle with burn and no burnpervertex gets WoR's usual
+// [1.0, 1.0, 1.0, 1.0] at the end of its fields. nullopt when unchanged.
+std::optional<std::vector<qb::Comp>> BurnPerVertex(const std::vector<qb::Comp>& fields) {
+  static const uint32_t k_bpv = gh::Key("burnpervertex"), k_burn = gh::Key("burn");
+  if (FirstComp(fields, k_bpv)) return std::nullopt;
+  const qb::Comp* q = FirstComp(fields, kKeyQuickmaterial);
+  if (!q || q->type != 0x0A || !q->v) return std::nullopt;
+  bool burn = false;
+  for (const qb::Comp& c : q->v->comps) burn |= c.type == 0x0D && c.name == 0 && c.v && c.v->word == k_burn;
+  if (!burn) return std::nullopt;
+  auto arr = std::make_shared<qb::Value>();
+  arr->array_type = 0x02;
+  for (int i = 0; i < 4; ++i) arr->elems.push_back(WordValue(0x3F800000));  // 1.0
+  std::vector<qb::Comp> out = fields;
+  out.push_back({0x0C, k_bpv, arr});
+  return out;
+}
+
 // One node of a World Tour-era zone's node array (wt_particles.fix_node): a light housing's flat cone made soft-edged;
 // a particle's material lit by none, GH Metallica's smoke burning half as much, the smoke's alpha halved. nullopt when
 // unchanged (a smoke's burn value and colour count as changed, as the Python's).
-std::optional<std::vector<qb::Comp>> FixNode(const std::vector<qb::Comp>& fields, bool ghm) {
+std::optional<std::vector<qb::Comp>> FixNode(const std::vector<qb::Comp>& fields, bool ghm, bool ghwt) {
   static const uint32_t k_gameobject = gh::Key("gameobject"), k_particleobject = gh::Key("particleobject"),
                         k_type = gh::Key("type"), k_volumetype = gh::Key("lightvolumetype"),
                         k_volume2d = gh::Key("volume2d"), k_softedge = gh::Key("volume2dsoftedge"),
@@ -1407,23 +1429,29 @@ std::optional<std::vector<qb::Comp>> FixNode(const std::vector<qb::Comp>& fields
     }
     out.push_back(std::move(o));
   }
+  if (ghwt) {  // World Tour's burn (BurnPerVertex)
+    if (auto b = BurnPerVertex(out)) {
+      out = std::move(*b);
+      changed = true;
+    }
+  }
   if (!changed) return std::nullopt;
   return out;
 }
 
-ValuePtr FixNqbWalk(uint8_t type, const ValuePtr& v, bool ghm, int& count) {
+ValuePtr FixNqbWalk(uint8_t type, const ValuePtr& v, bool ghm, bool ghwt, int& count) {
   if (type == 0x0A) {
-    auto fixed = FixNode(v->comps, ghm);
+    auto fixed = FixNode(v->comps, ghm, ghwt);
     if (fixed) ++count;
     const std::vector<qb::Comp>& fields = fixed ? *fixed : v->comps;
     auto out = std::make_shared<qb::Value>(*v);
     out->comps.clear();
-    for (const qb::Comp& c : fields) out->comps.push_back({c.type, c.name, FixNqbWalk(c.type, c.v, ghm, count)});
+    for (const qb::Comp& c : fields) out->comps.push_back({c.type, c.name, FixNqbWalk(c.type, c.v, ghm, ghwt, count)});
     return out;
   }
   if (type == 0x0C) {
     auto out = std::make_shared<qb::Value>(*v);
-    for (auto& e : out->elems) e = FixNqbWalk(v->array_type, e, ghm, count);
+    for (auto& e : out->elems) e = FixNqbWalk(v->array_type, e, ghm, ghwt, count);
     return out;
   }
   return v;
@@ -1450,8 +1478,9 @@ ValuePtr MaterialGroup(const qb::Comp& q, bool ghm, int& count) {
   return out;
 }
 
-ValuePtr NoneGroupWalk(uint8_t type, const ValuePtr& v, bool ghm, int& count) {
-  static const uint32_t k_imported_none = gh::Key("imported_none"), k_particleobject = gh::Key("particleobject");
+ValuePtr NoneGroupWalk(uint8_t type, const ValuePtr& v, bool ghm, bool ghwt, int& count) {
+  static const uint32_t k_imported_none = gh::Key("imported_none"), k_particleobject = gh::Key("particleobject"),
+                        k_levellight = gh::Key("LevelLight");
   static const std::set<uint32_t> classes = {gh::Key("levelgeometry"), gh::Key("LevelObject"), gh::Key("LevelLight")};
   static const std::set<uint32_t> fields = {kKeyLightgroup, gh::Key("LightGroup2"), gh::Key("LightGroup3"),
                                             gh::Key("LightGroup4")};
@@ -1466,6 +1495,13 @@ ValuePtr NoneGroupWalk(uint8_t type, const ValuePtr& v, bool ghm, int& count) {
           ++count;
         }
       }
+      // World Tour's objects without a lightgroup are of the group None there; in WoR a missing one gets no light
+      // (Times Square's falling ball black, its 8 light constants at 0; ghm_fixes._none_group, GHWoRRecomp's
+      // local_docs/168 section 13): they join imported_none.
+      if (ghwt && cls->v->word != k_levellight && !FirstComp(out->comps, kKeyLightgroup)) {
+        out->comps.push_back({0x0D, kKeyLightgroup, WordValue(k_imported_none)});
+        ++count;
+      }
       return out;
     }
     if (word_cls && cls->v->word == k_particleobject) {
@@ -1474,12 +1510,12 @@ ValuePtr NoneGroupWalk(uint8_t type, const ValuePtr& v, bool ghm, int& count) {
       }
       return out;
     }
-    for (qb::Comp& c : out->comps) c.v = NoneGroupWalk(c.type, c.v, ghm, count);
+    for (qb::Comp& c : out->comps) c.v = NoneGroupWalk(c.type, c.v, ghm, ghwt, count);
     return out;
   }
   if (type == 0x0C) {
     auto out = std::make_shared<qb::Value>(*v);
-    for (auto& e : out->elems) e = NoneGroupWalk(v->array_type, e, ghm, count);
+    for (auto& e : out->elems) e = NoneGroupWalk(v->array_type, e, ghm, ghwt, count);
     return out;
   }
   return v;
@@ -2261,13 +2297,13 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
       // The particle nodes read as in their game, then the light group None a real group.
       RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
         const int before = count;
-        ValuePtr r = FixNqbWalk(type, v, burn_rule, count);
+        ValuePtr r = FixNqbWalk(type, v, burn_rule, ghwt, count);
         nodes += count - before;
         return r;
       });
       RewriteValues(e.data, e.full, [&](uint8_t type, const ValuePtr& v, int& count) {
         const int before = count;
-        ValuePtr r = NoneGroupWalk(type, v, burn_rule, count);
+        ValuePtr r = NoneGroupWalk(type, v, burn_rule, ghwt, count);
         groups += count - before;
         return r;
       });
@@ -2413,6 +2449,9 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
         wor = sh.wor->Value(x.wor_key);
       }
       if (x.fixes & kFixDefinition) v = FixDefinition(v);
+      if (ghwt && (x.fixes & kFixDefinition) && v->comps.size()) {  // World Tour's burn (BurnPerVertex)
+        if (auto b = BurnPerVertex(v->comps)) v = StructValue(std::move(*b));
+      }
       if (x.fixes & kFixGroup) v = DefinitionGroup(v, burn_rule);
       if (x.fixes & kFixWorLook) v = WorLook(v, wor);
       if (x.fixes & kFixNearFade) v = NearFade(v, x.wor_key != 0, wor);

@@ -9,6 +9,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
   highways (World Tour's own Punk, Glam, Goth, Pop and Clive Winston named "... (2008)") and its 17 venues (its 0x70
   scene records laid out as GH Van Halen's 0x90). GH Aerosmith: its characters (styles 1-4 too) and its four new
   highways.
+  World Tour's venues as in their game (read from both engines' code, GHWoRRecomp's local_docs/168 section 13): a
+  burning particle gets `burnpervertex = [1, 1, 1, 1]` (World Tour has none, and WoR's burn shader multiplies the burn by
+  it, so every burn was a plain alpha blend covering what was behind it: its colored washes turned into haze), and an
+  object without a light group joins `imported_none` (a missing one gets no light in WoR: Times Square's ball was black).
+  DLC > Import: Import again for a game imported from a disc image or a folder chosen by hand (no installed recomp
+  found, as World Tour's ISO) asks for it again; it was missing.
 - Guitar Hero: Custom > Songs' Scan again asks first (GHWoRRecomp's local_docs/168, `feat/rescan-choice`). A window
   counts what changed in the player's folders by reason (new songs, notes or song.ini changed, audio changed, a newer
   chart converter, a newer audio measure, songs not compatible before, songs gone) and by folder (each chosen folder
