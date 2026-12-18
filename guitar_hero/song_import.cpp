@@ -1110,8 +1110,12 @@ Bytes PerfXml(const std::string& dlc, const std::vector<ValuePtr>& events = {}) 
 }
 
 bool InSet(uint32_t n, std::initializer_list<uint32_t> s) { return std::find(s.begin(), s.end(), n) != s.end(); }
-bool AutocutKeep(uint32_t n) { return (n >= 8 && n < 32) || InSet(n, {38, 43, 45, 46, 48, 57, 60, 74, 75}); }
-bool MomentNote(uint32_t n) { return (n >= 3 && n < 7) || (n >= 33 && n < 37) || (n >= 90 && n < 100); }
+// 33-36 are the solo cameras (cameras_solo: solo_guitar, solo_vocal, solo_drum, solo_bass), the same in WoR's map as in
+// GH Metallica's and GH Van Halen's: Solo_Guitar_Body / _Neck locked to the guitarist's Bone_Guitar_Body. Activision's
+// GH Metallica import took them for moments and wrote a stand-in there, so the shots fixed to the guitar never showed
+// and a member's mocap camera stood in their place (the camera under the drum kit; GHWoRRecomp's local_docs/164).
+bool AutocutKeep(uint32_t n) { return (n >= 8 && n < 32) || (n >= 33 && n < 37) || InSet(n, {38, 43, 45, 46, 48, 57, 60, 74, 75}); }
+bool MomentNote(uint32_t n) { return (n >= 3 && n < 7) || (n >= 90 && n < 100); }
 constexpr uint32_t kStandIns[] = {15, 60, 61, 10, 13, 8};
 
 int64_t FrameMs(int64_t t) {
@@ -1869,8 +1873,13 @@ Bytes ScripteventsWithClips(const std::vector<Entry>& song, const std::string& d
       break;
     }
   }
+  // The hands' events too (GHWoRRecomp's local_docs/164): GH Van Halen's and GH Metallica's performance moves a
+  // member's left hand between the capture's target and the guitar's during a clip, with the fret and chord layers,
+  // and hides or shows a mic stand.
   const uint32_t extra_kinds[] = {K("Band_ChangeFacialAnims"), K("SetSongHandCamParams"), K("Band_PlayFacialAnim"),
-                                  K("LightShow_SetTime")};
+                                  K("LightShow_SetTime"), K("Band_SetIKChainTarget"), K("Band_EnableAutoFret"),
+                                  K("Band_DisableAutoFret"), K("Band_EnableAutoChords"), K("Band_DisableAutoChords"),
+                                  K("Band_HideMic"), K("Band_ShowMic")};
   std::vector<ValuePtr> all = performance->elems;
   all.insert(all.end(), lightshow.begin(), lightshow.end());
   for (const ValuePtr& ev : all) {
