@@ -2048,6 +2048,7 @@ struct Shared {
   std::unordered_map<uint32_t, std::string> anim_paks, loop_names;
   bool band_loops = true;  // the band loop sets the songs name (build_mocap_test.band_loops; not GH Smash Hits')
   bool ska_v0 = false;     // World Tour's animations (version 0) made 0x1F4 as they are read (SkaV0ToCurrent)
+  bool song_set_loops = false;  // the songs' own loop sets WoR lacks (SongSetLoopsOf; World Tour's guests)
 
   const std::vector<Entry>& Pak(const std::string& name) {
     auto it = paks.find(name);
@@ -2246,6 +2247,77 @@ std::optional<BandLoops> BandLoopsOf(Shared& sh, const std::vector<Entry>& song,
   return r;
 }
 
+// The loop paks of GH World Tour's guests (GHWoRRecomp's local_docs/168): sets WoR lacks, each in its own pak of
+// DATA/COMPRESSED/PAK named as the set without "_set".
+constexpr const char* kWtLoopPaks[] = {"L_SING_Haley_Bulls_anims",      "L_SING_Haley_Dammit_anims",
+                                       "L_SING_Haley_Joker_anims",      "L_GUIT_Sting_Demolition_anims",
+                                       "L_GUIT_Zakk_Stillborn_anims",   "L_GUIT_Jimi_Joker_anims"};
+constexpr const char* kLoopSetWords[] = {"stance_a", "stance_b", "stance_c", "stance_d", "stance_e", "stance_f",
+                                         "stance_g", "idle",     "bad",      "good",     "normal",   "fast",
+                                         "med",      "slow"};
+
+// The songs' own loop sets (song_sets sources: GH World Tour). The disc song scripts' car_<sex>_anim_struct_<stem>
+// name, for the guitar, bass and vocals (the members the .perf takes, PerfFile), a set and its pak; a set WoR lacks
+// (Hayley's in Misery Business, Sting's, Zakk's, Jimi's) is its game's global, made one of ours by loops.txt, its anims
+// from that pak (made 0x1F4) put into the song pak, as GH Metallica's band loops. Without them the loop picker had
+// nothing (the guest stood in her bind pose, arms to the mic) and a loop test read a null set (ghwor_1784). The drum's
+// sets are not read: the .perf keeps WoR's drummer loops.
+std::optional<BandLoops> SongSetLoopsOf(Shared& sh, const std::vector<Entry>& disc, const std::string& stem) {
+  const Bytes* gsc = FileOf(disc, K("songs\\" + stem + "_song_scripts.qb"));
+  if (!gsc) return std::nullopt;
+  BandLoops r;
+  for (const auto& [sex, members] : SongAnimStructs(*gsc, stem)) {
+    for (const auto& [mem, fields] : members) {
+      if (mem != K("guitar") && mem != K("bass") && mem != K("vocals")) continue;
+      auto set = fields.find(K("anim_set"));
+      auto pk = fields.find(K("pak"));
+      if (set == fields.end() || pk == fields.end() || !set->second || r.sets.count(set->second)) continue;
+      const uint32_t s = set->second;
+      if (sh.wor.FirstData(s)) continue;
+      const ValuePtr val = sh.ghm.FirstData(s);
+      const char* pak = nullptr;
+      for (const char* p : kWtLoopPaks)
+        if (K(p) == pk->second) pak = p;
+      if (!val || !pak) continue;
+      r.sets[s] = val;
+      sh.loop_names[s] = std::string(pak) + "_set";
+      std::set<uint32_t> names;
+      std::function<void(uint8_t, const qb::Value&)> walk = [&](uint8_t type, const qb::Value& x) {
+        if (type == 0x0A && !x.ref) {
+          for (const qb::Comp& c : x.comps)
+            if (c.v) walk(c.type, *c.v);
+        } else if (type == 0x0C) {
+          for (const ValuePtr& e : x.elems) {
+            if (!e) continue;
+            if (IsWord(x.array_type, *e)) {
+              names.insert(e->word);
+            } else {
+              walk(x.array_type, *e);
+            }
+          }
+        }
+      };
+      walk(0x0A, *val);
+      const std::vector<Entry>& entries = sh.Pak(std::string(pak) + ".pak.xen");
+      for (uint32_t a : names) {
+        for (const Entry& e : entries) {
+          if (e.kind != kSka || e.name != a) continue;
+          LoopAnim la;
+          la.data = e.data;
+          la.entry = e;
+          la.entry.data.clear();
+          la.member = mem;
+          r.anims[a] = std::move(la);
+          break;
+        }
+      }
+    }
+  }
+  if (r.sets.empty()) return std::nullopt;
+  for (const char* w : kLoopSetWords) sh.loop_names.try_emplace(K(w), w);
+  return r;
+}
+
 // build_mocap_test.PERF_MEMBERS.
 constexpr std::pair<const char*, int> kPerfMembers[] = {{"guitar", 0}, {"bass", 24}, {"vocals", 48}, {"rhythm", 72},
                                                          {"drum", 96}};
@@ -2341,11 +2413,17 @@ Merged MergedSongPak(Shared& sh, const Bytes& song_pak, const Bytes& anims_pak, 
     if (auto d = DrumToWor(e.data, sh.drum)) shifted[e.name] = std::move(*d);
   }
   std::vector<std::pair<Entry, Bytes>> loop_entries;
-  if (auto got = sh.band_loops ? BandLoopsOf(sh, song, disc, dlc, stem) : std::nullopt) {
-    replace[K("songs\\" + dlc + "_song_scripts.qb")] = got->scripts;
+  std::optional<BandLoops> got;
+  if (sh.band_loops) {
+    got = BandLoopsOf(sh, song, disc, dlc, stem);
+  } else if (sh.song_set_loops) {
+    got = SongSetLoopsOf(sh, disc, stem);  // the .perf names these sets already (PerfFile)
+  }
+  if (got) {
+    if (!got->scripts.empty()) replace[K("songs\\" + dlc + "_song_scripts.qb")] = got->scripts;
     for (const auto& [k, v] : got->sets) sets_out[k] = v;
     for (const Entry& pe : song) {
-      if (pe.kind != kPerf) continue;
+      if (pe.kind != kPerf || got->galt.empty()) continue;
       auto cur = replace.find(pe.full);
       const Bytes& d = cur != replace.end() ? cur->second : pe.data;
       replace[pe.full] = PerfWithLoops(d, dlc, *got);
@@ -2707,6 +2785,8 @@ struct SongSource {
   bool renamed = false;
   // Guitar Hero World Tour's (GHWoRRecomp's local_docs/168): its animations are .ska version 0 (SkaV0ToCurrent).
   bool ska_v0 = false;
+  // The songs' own loop sets WoR lacks, from their game's globals and paks (SongSetLoopsOf; World Tour's guests).
+  bool song_set_loops = false;
 };
 const OfficialTable& NoOfficialTable() {
   static const OfficialTable t;
@@ -2727,7 +2807,7 @@ const SongSource kSongSources[] = {
     // .perf's anim structs from each song's own loop sets, no band loop sets; its drummer's layer complete), its
     // animations made 0x1F4.
     {SourceGame::kGhwt, kGhwtSongs, {}, {}, "imported-songs-ghwt", 2108075, "gh4_songlist", false, true, false,
-     &NoOfficialTable, true, false, false, false, true},
+     &NoOfficialTable, true, false, false, false, true, true},
 };
 const SongSource* SourceOf(SourceGame game) {
   for (const SongSource& s : kSongSources)
@@ -2922,6 +3002,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
   }
   sh.band_loops = src->band_loops;
   sh.ska_v0 = src->ska_v0;
+  sh.song_set_loops = src->song_set_loops;
   for (const KeyName& k : src->loop_anim_paks) sh.anim_paks[k.key] = k.name;
   for (const KeyName& k : src->loop_names) sh.loop_names[k.key] = k.name;
   const SongTexts st = src->renamed ? SongTexts{} : ReadSongTexts(files, src->songs);
