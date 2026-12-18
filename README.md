@@ -95,7 +95,7 @@ first, then each game moves its submodule to it and is checked (recomp-tools' `T
 - A row only some games can use is behind a flag in `game_types.h` (off where a game does not set it); every new
   text comes in the five languages.
 - How the games and their submodules move together (feature branches, merges into `dev`): GHWoRRecomp's
-  [`docs/development.md`](https://github.com/ElGuslml/GHWoRRecomp/blob/dev/docs/development.md#contributing-branches-and-pull-requests).
+  [`docs/development.md`](https://github.com/ElGuslml/GHWoR-Ultimate-Edition/blob/dev/docs/technical/development.md#contributing-branches-and-pull-requests).
 
 ## License
 

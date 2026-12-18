@@ -135,7 +135,7 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
       const std::string value = GetString(c, info.band_cvar);
       const bool known = std::find_if(info.band_looks.begin(), info.band_looks.end(),
                                       [&](const char* v) { return value == v; }) != info.band_looks.end();
-      o.band_looks[info.band_cvar] = known ? value : info.band_looks.front();
+      o.band_looks[info.band_cvar] = known ? value : DefaultBandLook(info);
     }
     // A drummer's kit outside its venues (GH Van Halen's Alex) and a game's guest artists, kept beside the bands: one
     // of their values.
@@ -146,9 +146,22 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
         const std::string value = GetString(c, cvar);
         const bool known =
             std::find_if(values.begin(), values.end(), [&](const char* v) { return value == v; }) != values.end();
-        o.band_looks[cvar] = known ? value : values.front();
+        o.band_looks[cvar] = known ? value : cvar == info.guests_cvar ? DefaultGuests(info) : values.front();
       }
     }
+    // Before GHWoR: Ultimate Edition the bands and guests started off, and the launcher wrote "off" into every
+    // options file: once, an "off" there takes the new default (on), and the file remembers it was done.
+    if (GetInt(c, "launcher_import_defaults", 1) < 2) {
+      for (const SourceGameInfo& info : SourceGames()) {
+        if (info.band_cvar && !info.band_looks.empty() && o.band_looks[info.band_cvar] == "off") {
+          o.band_looks[info.band_cvar] = DefaultBandLook(info);
+        }
+        if (info.guests_cvar && !info.guests_values.empty() && o.band_looks[info.guests_cvar] == "off") {
+          o.band_looks[info.guests_cvar] = DefaultGuests(info);
+        }
+      }
+    }
+    o.import_defaults = 2;
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;
       const int value = GetInt(c, info.venue_brightness_cvar, 100);
@@ -212,16 +225,18 @@ void SaveModuleOptions(std::ostream& f) {
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.band_cvar || info.band_looks.empty()) continue;
       auto it = o.band_looks.find(info.band_cvar);
-      f << info.band_cvar << " = \"" << (it != o.band_looks.end() ? it->second : info.band_looks.front()) << "\"\n";
+      f << info.band_cvar << " = \"" << (it != o.band_looks.end() ? it->second : DefaultBandLook(info)) << "\"\n";
     }
     for (const SourceGameInfo& info : SourceGames()) {
       for (const auto& [cvar, values] : {std::pair{info.kit_cvar, info.kit_values},
                                          std::pair{info.guests_cvar, info.guests_values}}) {
         if (!cvar || values.empty()) continue;
         auto it = o.band_looks.find(cvar);
-        f << cvar << " = \"" << (it != o.band_looks.end() ? it->second : values.front()) << "\"\n";
+        const char* fallback = cvar == info.guests_cvar ? DefaultGuests(info) : values.front();
+        f << cvar << " = \"" << (it != o.band_looks.end() ? it->second : fallback) << "\"\n";
       }
     }
+    f << "launcher_import_defaults = " << o.import_defaults << "\n";
     // Each source game's imported venues' brightness (Mods > Stage), in percent: the game reads it at its start.
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;

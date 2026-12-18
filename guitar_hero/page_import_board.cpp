@@ -1586,7 +1586,7 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
           LabelMid(Type{Font::kUiRegular, 15}, tx, r.GetCenter().y + Px(13.0f), ink::kWarmQuiet,
                    Ellipsize(Type{Font::kUiRegular, 15}, line, r.Max.x - Px(140.0f) - tx));
         }
-        if (i == 0) {
+        if (std::string_view(keys[i]) == (band ? DefaultBandLook(*info) : keys.front())) {
           constexpr Type kDefault{Font::kMono, 11, 0.1f};
           const std::string chip = Upper(t_.default_chip);
           const float cw = MeasureText(kDefault, chip).x + Px(18.0f);

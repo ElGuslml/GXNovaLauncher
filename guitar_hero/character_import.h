@@ -85,6 +85,20 @@ struct SourceGameInfo {
   const char* guests_cvar = nullptr;
   std::span<const char* const> guests_values = {};
 };
+// The values a game's rows start with (GHWoRRecomp's local_docs/171, GHWoR: Ultimate Edition): the band in its songs
+// in its normal looks, and its guest artists on; any other row its first value.
+inline const char* DefaultBandLook(const SourceGameInfo& info) {
+  for (const char* v : info.band_looks) {
+    if (std::string_view(v) == "normal") return v;
+  }
+  return info.band_looks.empty() ? "" : info.band_looks.front();
+}
+inline const char* DefaultGuests(const SourceGameInfo& info) {
+  for (const char* v : info.guests_values) {
+    if (std::string_view(v) == "on") return v;
+  }
+  return info.guests_values.empty() ? "" : info.guests_values.front();
+}
 // The brightness values Mods > Stage offers for a game's imported venues, in percent; 100 = as converted.
 inline constexpr int kVenueBrightness[] = {80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200};
 const std::vector<SourceGameInfo>& SourceGames();

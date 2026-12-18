@@ -2,8 +2,12 @@
 
 The launcher's versions (`launcher_version.h`). Each game shows its own version beside it.
 
-## Unreleased
+## 4.0.0
 
+- Guitar Hero: the imported games' bands in their songs and their guest artists on by default (GHWoRRecomp's
+  local_docs/171, GHWoR: Ultimate Edition): GH Metallica's and GH Van Halen's bands in their normal looks, every game's
+  guests on. An options file written before (`launcher_import_defaults` missing or 1) has its "off" values turned on
+  once, and the file remembers it (`launcher_import_defaults = 2`). The import page marks the new defaults.
 - Guitar Hero: Guitar Hero World Tour and Guitar Hero: Aerosmith as import sources (GHWoRRecomp's local_docs/168).
   World Tour: its 86 songs (the version-0 animations converted to WoR's, `ska_v0`), its nine guest characters, its 16
   highways (World Tour's own Punk, Glam, Goth, Pop and Clive Winston named "... (2008)") and its 17 venues (its 0x70
