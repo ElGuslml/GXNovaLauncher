@@ -847,6 +847,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   SDL_Quit();
   launcher::Log("closed");
   if (restarted) {
+    watchdog.Stop();
     WaitForSingleObject(next.handle(), INFINITE);
     return int(next.ExitCode());
   }

@@ -63,6 +63,9 @@ class Watchdog {
   Watchdog& operator=(const Watchdog&) = delete;
   // The launcher is closing: the window may go now; a closing that takes more than 10 seconds is dumped.
   void Closing();
+  // The launcher has closed but its process stays (it waits for the launcher started again in its place, main.cpp):
+  // the watchdog stops, so that the wait is not taken for a closing that hangs.
+  void Stop();
 };
 
 }  // namespace launcher

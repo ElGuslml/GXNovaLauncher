@@ -303,7 +303,9 @@ Watchdog::Watchdog(void* hwnd) {
   g_watchdog->thread = std::thread(WatchdogRun, g_watchdog);
 }
 
-Watchdog::~Watchdog() {
+Watchdog::~Watchdog() { Stop(); }
+
+void Watchdog::Stop() {
   WatchdogState* state = g_watchdog;
   if (!state) {
     return;

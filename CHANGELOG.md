@@ -20,6 +20,8 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 - Achievements for RecompLauncher (GHWoR-Ultimate-Edition issue #24): an installation's own unlock files are renamed
   `<TITLEID>.toml.migrated` once its data is in a profile (`profiles::SetAsideOldUnlocks`, by `Migrate` and at the
   start for one migrated before), so that RecompLauncher no longer takes the stale copy for the game's.
+- The watchdog stops once the launcher has closed and its process only waits for the launcher started again in its
+  place (after an update, or the data move): that wait wrote a `launcher_NNN_closing.dmp` after 10 s for nothing.
 - The confirmation's Cancel can have its own label and action (`ConfirmDialog::cancel_label`, `decline`).
 
 ## 4.0.0
