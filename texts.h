@@ -1184,6 +1184,12 @@ struct Texts {
   const char* gx_data_button;
   const char* gx_data_done;
   const char* gx_data_failed;  // %s: why
+  const char* gx_data_working_title;
+  const char* gx_data_working_text;
+  const char* gx_data_ready_title;
+  const char* gx_data_ready_text;  // %d: profiles copied, %d: items moved, %d: seconds before the new start
+  const char* gx_restart_now;
+  const char* gx_data_failed_title;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

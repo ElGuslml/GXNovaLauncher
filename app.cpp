@@ -137,16 +137,68 @@ void App::OfferDataImport(bool at_start) {
 }
 
 void App::DoDataImport() {
-  const data_import::Result result = data_import::MoveAndImport(exe_dir_);
-  data_found_ = data_import::Look(exe_dir_);
-  if (!result.ok) {
-    profiles_wait_import_ = false;  // what was moved is in place; the profiles as they are now
-    char text[512];
-    std::snprintf(text, sizeof(text), t_.gx_data_failed, result.error.c_str());
-    profile_notice_ = text;
-    profile_notice_error_ = true;
-    return;
+  if (data_import_stage_ != DataImportStage::kNone) return;
+  // The dialog stays, saying what runs (the move is on a thread: a store with many profiles takes a moment), with no
+  // buttons until it is done.
+  confirm_ = ConfirmDialog{};
+  confirm_.open = true;
+  confirm_.title = t_.gx_data_working_title;
+  confirm_.text = t_.gx_data_working_text;
+  confirm_.icon = Icon::kDrive;
+  confirm_.buttons = 0;
+  confirm_.busy = true;
+  data_import_stage_ = DataImportStage::kWorking;
+  data_import_started_ = std::chrono::steady_clock::now();
+  const std::filesystem::path exe_dir = exe_dir_;
+  data_import_task_ = std::async(std::launch::async, [exe_dir] { return data_import::MoveAndImport(exe_dir); });
+}
+
+void App::PollDataImport() {
+  constexpr auto kWorkingAtLeast = std::chrono::seconds(2);
+  if (data_import_stage_ == DataImportStage::kWorking && data_import_task_.valid() &&
+      std::chrono::steady_clock::now() - data_import_started_ >= kWorkingAtLeast &&
+      data_import_task_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    data_import_result_ = data_import_task_.get();
+    data_found_ = data_import::Look(exe_dir_);
+    if (!data_import_result_.ok) {
+      // What was moved is in place; the profiles as they are now. The dialog says why, and closes.
+      data_import_stage_ = DataImportStage::kNone;
+      profiles_wait_import_ = false;
+      char text[512];
+      std::snprintf(text, sizeof(text), t_.gx_data_failed, data_import_result_.error.c_str());
+      confirm_ = ConfirmDialog{};
+      confirm_.open = true;
+      confirm_.title = t_.gx_data_failed_title;
+      confirm_.text = text;
+      confirm_.action = t_.close;
+      confirm_.buttons = 1;
+      return;
+    }
+    // Done: what came, and the launcher's new start in a few seconds (or at once with A).
+    data_import_stage_ = DataImportStage::kDone;
+    data_restart_at_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    confirm_ = ConfirmDialog{};
+    confirm_.open = true;
+    confirm_.title = t_.gx_data_ready_title;
+    confirm_.icon = Icon::kCheck;
+    confirm_.action = t_.gx_restart_now;
+    confirm_.buttons = 1;
+    confirm_.accept = [this] { RestartForImport(); };
   }
+  if (data_import_stage_ == DataImportStage::kDone) {
+    const auto left = data_restart_at_ - std::chrono::steady_clock::now();
+    const int seconds = std::max(0, int(std::chrono::ceil<std::chrono::seconds>(left).count()));
+    char text[512];
+    std::snprintf(text, sizeof(text), t_.gx_data_ready_text, data_import_result_.profiles, data_import_result_.moved,
+                  seconds);
+    confirm_.text = text;
+    if (left <= std::chrono::steady_clock::duration::zero()) RestartForImport();
+  }
+}
+
+void App::RestartForImport() {
+  if (result_ == Result::kRestart) return;
+  Log("data from before: the launcher starts again to read it");
   // The settings of before, read again (the launcher saves its own when it closes), then a new start: the profiles, the
   // DLC, the packs and the imports as the moved data has them.
   settings_ = LoadSettings(exe_dir_);
@@ -186,7 +238,8 @@ bool App::Busy() const {
          mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning ||
          !module_->BusyWith().empty() ||
          launcher::GameInputStatus() == launcher::GameInputState::kInstalling ||
-         (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning));
+         (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning)) ||
+         data_import_stage_ != DataImportStage::kNone;
 }
 
 bool App::Progressing() const { return module_->Progressing(); }
@@ -223,6 +276,7 @@ std::string App::BusyReasons() const {
   add(preparing_, "compiling shaders");
   add(launcher::GameInputStatus() == launcher::GameInputState::kInstalling, "GameInput's installer");
   add(installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning), "the install");
+  add(data_import_stage_ != DataImportStage::kNone, "the data move");
   return reasons;
 }
 
@@ -245,6 +299,12 @@ void App::LoadAchievements() {
 }
 
 void App::PollAchievements() {
+  if (achievement_list_copy_.valid() &&
+      achievement_list_copy_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    if (achievement_list_copy_.get() && profile_games_.empty() && store_.Current()) {
+      LoadProfileGames();
+    }
+  }
   if (!achievements_loading_.valid() ||
       achievements_loading_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
     return;
@@ -261,10 +321,12 @@ void App::PollAchievements() {
     ReleaseAchievementIcons();
     achievements_ = std::move(list);
     achievement_icons_.assign(achievements_->items.size(), ImTextureID_Invalid);
-    // The list for the other launchers, maybe just written by the game.
-    if (store_.Current() && profiles::CopyAchievementList(store_, game::kTitleId, AchievementsFolder(exe_dir_)) &&
-        profile_games_.empty()) {
-      LoadProfileGames();
+    // The list for the other launchers, maybe just written by the game: copied on a thread (with its icons it took the
+    // window 1.7 s after the data move, the launcher's first frame left on screen at its first size).
+    if (store_.Current() && !achievement_list_copy_.valid()) {
+      achievement_list_copy_ = std::async(std::launch::async, [store = store_, from = AchievementsFolder(exe_dir_)] {
+        return profiles::CopyAchievementList(store, game::kTitleId, from);
+      });
     }
   }
 }
@@ -443,6 +505,8 @@ const char* PageName(Page page) {
 
 void App::WaitForTasks() {
   WaitLogged(achievements_loading_, "the achievements' reading");
+  WaitLogged(data_import_task_, "the data move");
+  WaitLogged(achievement_list_copy_, "the achievements' list for the other launchers");
   WaitLogged(update_check_, "the update check");
   WaitLogged(iso_check_, "the ISO check");
   WaitLogged(dlc_scan_, "the DLC folder's reading");
@@ -597,6 +661,7 @@ void App::FrameContents(ImVec2 size) {
   } else {
     ui::SetGlyphStyle(glyph_style_, view_label_);
   }
+  PollDataImport();
   PollAchievements();
   PollProfileGames();
   PollUpdates();

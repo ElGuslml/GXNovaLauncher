@@ -1147,6 +1147,12 @@ const Texts kEnglish = {
     .gx_data_button = "Bring my data from before",
     .gx_data_done = "Your data from before is in RecompLauncher's folder now.",
     .gx_data_failed = "Some of your data could not be moved: %s",
+    .gx_data_working_title = "Moving your data…",
+    .gx_data_working_text = "Your DLC, mods, imported content and settings move into RecompLauncher's folder, and your profiles are copied. It only takes a moment: don't close the launcher.",
+    .gx_data_ready_title = "Your data is here",
+    .gx_data_ready_text = "%d profiles copied and %d items moved. The launcher starts again in %d s to load them.",
+    .gx_restart_now = "Restart now",
+    .gx_data_failed_title = "Not all of your data could be moved",
 };
 
 const Texts kGerman = {
@@ -2291,6 +2297,12 @@ const Texts kGerman = {
     .gx_data_button = "Meine früheren Daten übernehmen",
     .gx_data_done = "Deine früheren Daten sind jetzt im Ordner von RecompLauncher.",
     .gx_data_failed = "Ein Teil deiner Daten konnte nicht verschoben werden: %s",
+    .gx_data_working_title = "Deine Daten werden verschoben…",
+    .gx_data_working_text = "Deine DLC, Mods, importierten Inhalte und Einstellungen ziehen in den Ordner von RecompLauncher um, und deine Profile werden kopiert. Das dauert nur einen Moment: Schließe den Launcher nicht.",
+    .gx_data_ready_title = "Deine Daten sind da",
+    .gx_data_ready_text = "%d Profile kopiert und %d Elemente verschoben. Der Launcher startet in %d s neu, um sie zu laden.",
+    .gx_restart_now = "Jetzt neu starten",
+    .gx_data_failed_title = "Nicht alle deine Daten konnten verschoben werden",
 };
 
 const Texts kFrench = {
@@ -3434,6 +3446,12 @@ const Texts kFrench = {
     .gx_data_button = "Amener mes données d'avant",
     .gx_data_done = "Tes données d'avant sont maintenant dans le dossier de RecompLauncher.",
     .gx_data_failed = "Une partie de tes données n'a pas pu être déplacée : %s",
+    .gx_data_working_title = "Déplacement de tes données…",
+    .gx_data_working_text = "Tes DLC, mods, contenus importés et réglages vont dans le dossier de RecompLauncher, et tes profils sont copiés. Cela ne prend qu'un instant : ne ferme pas le launcher.",
+    .gx_data_ready_title = "Tes données sont là",
+    .gx_data_ready_text = "%d profils copiés et %d éléments déplacés. Le launcher redémarre dans %d s pour les charger.",
+    .gx_restart_now = "Redémarrer maintenant",
+    .gx_data_failed_title = "Une partie de tes données n'a pas pu être déplacée",
 };
 
 const Texts kSpanish = {
@@ -4577,6 +4595,12 @@ const Texts kSpanish = {
     .gx_data_button = "Traer mis datos de antes",
     .gx_data_done = "Tus datos de antes ya están en la carpeta de RecompLauncher.",
     .gx_data_failed = "Parte de tus datos no se pudo mover: %s",
+    .gx_data_working_title = "Moviendo tus datos…",
+    .gx_data_working_text = "Tus DLC, mods, contenido importado y ajustes se mueven a la carpeta de RecompLauncher, y se copian tus perfiles. Solo toma un momento: no cierres el launcher.",
+    .gx_data_ready_title = "Tus datos ya están aquí",
+    .gx_data_ready_text = "Se copiaron %d perfiles y se movieron %d elementos. El launcher se reiniciará en %d s para cargarlos.",
+    .gx_restart_now = "Reiniciar ahora",
+    .gx_data_failed_title = "No se pudieron mover todos tus datos",
 };
 
 const Texts kItalian = {
@@ -5719,6 +5743,12 @@ const Texts kItalian = {
     .gx_data_button = "Porta i miei dati di prima",
     .gx_data_done = "I tuoi dati di prima ora sono nella cartella di RecompLauncher.",
     .gx_data_failed = "Non è stato possibile spostare parte dei tuoi dati: %s",
+    .gx_data_working_title = "Spostamento dei tuoi dati…",
+    .gx_data_working_text = "I tuoi DLC, mod, contenuti importati e impostazioni passano nella cartella di RecompLauncher, e i tuoi profili vengono copiati. Ci vuole solo un attimo: non chiudere il launcher.",
+    .gx_data_ready_title = "I tuoi dati sono qui",
+    .gx_data_ready_text = "%d profili copiati e %d elementi spostati. Il launcher si riavvia tra %d s per caricarli.",
+    .gx_restart_now = "Riavvia ora",
+    .gx_data_failed_title = "Non è stato possibile spostare tutti i tuoi dati",
 };
 
 }  // namespace

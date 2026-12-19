@@ -51,6 +51,8 @@ struct Slot {
 };
 Slot g_sharp;
 Slot g_blurred;
+// WaitForBackdrop had it ready before the window was shown: no fading in.
+bool g_ready_at_start = false;
 
 template <typename T>
 void Free(T*& object) {
@@ -177,7 +179,7 @@ bool Update(Slot& slot, int width, int height, Pixels (*read)(int, int)) {
     slot.width = slot.asked_width;
     slot.height = slot.asked_height;
     slot.aspect = pixels.aspect;
-    if (slot.shown_at < 0.0) slot.shown_at = ImGui::GetTime();
+    if (slot.shown_at < 0.0) slot.shown_at = g_ready_at_start ? -1e9 : ImGui::GetTime();
   }
   if (!slot.loading.valid() && width > 0 && height > 0 &&
       (slot.texture == ImTextureID_Invalid || slot.width != width || slot.height != height)) {
@@ -186,6 +188,11 @@ bool Update(Slot& slot, int width, int height, Pixels (*read)(int, int)) {
     slot.loading = std::async(std::launch::async, read, width, height);
   }
   return true;
+}
+
+// Its width in steps, so that a window being resized does not ask for one after another.
+int BlurredWidth(float width, float height) {
+  return std::max(64, int(std::round(float(kBlurredHeight) * width / height / 16.0f)) * 16);
 }
 
 float FadeIn(const Slot& slot) {
@@ -216,8 +223,7 @@ bool DrawBackdrop(const ImRect& window, float alpha) {
 
 namespace {
 bool UpdateBlurred(const ImRect& window) {
-  // Its width in steps, so that a window being resized does not ask for one after another.
-  const int width = std::max(64, int(std::round(float(kBlurredHeight) * window.GetWidth() / window.GetHeight() / 16.0f)) * 16);
+  const int width = BlurredWidth(window.GetWidth(), window.GetHeight());
   return Update(g_blurred, width, kBlurredHeight, [](int w, int) { return ReadBlurred(File(), w); });
 }
 }  // namespace
@@ -269,6 +275,30 @@ void FadeScrollEnd(const ImRect& window, const ImRect& area) {
   if (left < 1.0f) return;
   const float height = std::min(Px(90.0f), left);
   FadeIntoBackdrop(window, ImRect(ImVec2(area.Min.x, area.Max.y - height), ImVec2(area.Max.x - Px(10.0f), area.Max.y)));
+}
+
+void PrefetchBackdrop(int width, int height) {
+  if (width <= 0 || height <= 0 || File().empty()) return;
+  if (!g_sharp.loading.valid() && g_sharp.texture == ImTextureID_Invalid) {
+    g_sharp.asked_width = width;
+    g_sharp.asked_height = height;
+    g_sharp.loading = std::async(std::launch::async, [width, height] { return Read(File(), width, height, true); });
+  }
+  if (!g_blurred.loading.valid() && g_blurred.texture == ImTextureID_Invalid) {
+    const int blurred = BlurredWidth(float(width), float(height));
+    g_blurred.asked_width = blurred;
+    g_blurred.asked_height = kBlurredHeight;
+    g_blurred.loading = std::async(std::launch::async, [blurred] { return ReadBlurred(File(), blurred); });
+  }
+}
+
+void WaitForBackdrop(int timeout_ms) {
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+  bool ready = g_sharp.loading.valid();
+  for (Slot* slot : {&g_sharp, &g_blurred}) {
+    if (slot->loading.valid()) ready = slot->loading.wait_until(until) == std::future_status::ready && ready;
+  }
+  g_ready_at_start = ready;
 }
 
 bool BackdropBusy() {

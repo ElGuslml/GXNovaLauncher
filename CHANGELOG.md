@@ -22,6 +22,15 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
   start for one migrated before), so that RecompLauncher no longer takes the stale copy for the game's.
 - The watchdog stops once the launcher has closed and its process only waits for the launcher started again in its
   place (after an update, or the data move): that wait wrote a `launcher_NNN_closing.dmp` after 10 s for nothing.
+- The data move in steps: its dialog stays and says the move runs (on a thread, no buttons), then what came (profiles
+  copied, items moved) and counts the launcher's new start down from 5 s, with Restart now; a failure says why, with
+  Close. Pressing Move and import closed the launcher at once, which looked like a crash.
+- The confirmation's buttons: two, the action alone, or none (a step that runs), and a turning ring for a step.
+- The window opens whole: its background picture is read while it starts (shown with it, half a second at most), and
+  it is shown before its first frame, which is then drawn at its size on screen (in a full screen the first frame had
+  the windowed size, in a corner on black). The achievements' list for the other launchers is copied on a thread (1.7 s
+  after the data move), and the profile's games are never read twice at once (a future replaced waited for the first:
+  0.1 s).
 - The confirmation's Cancel can have its own label and action (`ConfirmDialog::cancel_label`, `decline`).
 
 ## 4.0.0

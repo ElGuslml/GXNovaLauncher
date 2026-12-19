@@ -274,8 +274,9 @@ void App::ConfirmWindow(ImVec2 size) {
     const float title_height = DrawParagraph(kTitle, ImVec2(0, 0), inner, 1.2f, 0, confirm_.title, false);
     const float text_height =
         confirm_.text.empty() ? 0.0f : DrawParagraph(kText, ImVec2(0, 0), inner, 1.5f, 0, confirm_.text, false);
+    const float buttons_height = confirm_.buttons > 0 ? Px(36.0f + 68.0f + 45.0f) : Px(49.0f);
     const float height = Px(49.0f + 72.0f + 26.0f) + title_height + (text_height > 0.0f ? Px(14.0f) + text_height : 0.0f) +
-                         Px(36.0f + 68.0f + 45.0f);
+                         buttons_height;
     const ImVec2 middle = window.GetCenter();
     ImRect card(Snap(ImVec2(middle.x - Px(400.0f), middle.y - height * 0.5f)),
                 Snap(ImVec2(middle.x + Px(400.0f), middle.y + height * 0.5f)));
@@ -287,7 +288,13 @@ void App::ConfirmWindow(ImVec2 size) {
     float y = card.Min.y + Px(49.0f);
     const ImVec2 disc(middle.x, y + Px(36.0f));
     ImGui::GetWindowDrawList()->AddCircleFilled(disc, Px(36.0f), Fade(col::kAccent, 0.16f), 64);
-    DrawIcon(confirm_.icon, ImVec2(disc.x - Px(17.0f), disc.y - Px(17.0f)), 34.0f, col::kAccent, 2.0f);
+    if (confirm_.busy) {
+      const float start = float(ImGui::GetTime()) * 5.0f;
+      ImGui::GetWindowDrawList()->PathArcTo(disc, Px(17.0f), start, start + 4.7f, 32);
+      ImGui::GetWindowDrawList()->PathStroke(col::kAccent, ImDrawFlags_None, Px(3.0f));
+    } else {
+      DrawIcon(confirm_.icon, ImVec2(disc.x - Px(17.0f), disc.y - Px(17.0f)), 34.0f, col::kAccent, 2.0f);
+    }
     y += Px(72.0f + 26.0f);
     y += DrawParagraph(kTitle, ImVec2(card.Min.x + padding, y), inner, 1.2f, col::kText, confirm_.title, true, 0.5f);
     if (text_height > 0.0f) {
@@ -295,6 +302,15 @@ void App::ConfirmWindow(ImVec2 size) {
       y += DrawParagraph(kText, ImVec2(card.Min.x + padding, y), inner, 1.5f, Hex(0xCFC4BE), confirm_.text, true, 0.5f);
     }
     y += Px(36.0f);
+    // No buttons: a step that runs; its owner changes or closes the dialog. The veil and the keys do nothing meanwhile.
+    if (confirm_.buttons <= 0) {
+      confirm_.opened = true;
+      ImGui::EndPopup();
+      ImGui::PopStyleColor();
+      ImGui::PopStyleVar(3);
+      return;
+    }
+    const bool with_cancel = confirm_.buttons >= 2;
     PillSpec cancel_spec;
     cancel_spec.has_key = true;
     cancel_spec.key = PadButton::kB;
@@ -308,23 +324,27 @@ void App::ConfirmWindow(ImVec2 size) {
     // The main one has the ring while nothing shows the focus (Enter presses it).
     accept_spec.halo = !GImGui->NavCursorVisible;
     const std::string cancel_label = confirm_.cancel_label.empty() ? std::string(t_.cancel) : confirm_.cancel_label;
-    const float cancel_width = PillWidth(cancel_spec, cancel_label);
+    const float cancel_width = with_cancel ? PillWidth(cancel_spec, cancel_label) + Px(18.0f) : 0.0f;
     const float accept_width = PillWidth(accept_spec, confirm_.action);
-    const float x = middle.x - (cancel_width + Px(18.0f) + accept_width) * 0.5f;
-    bool cancel = PillButton("##confirm_cancel", ImVec2(x, y), cancel_spec, cancel_label).pressed;
-    if (first) {
+    const float x = middle.x - (cancel_width + accept_width) * 0.5f;
+    bool cancel = with_cancel && PillButton("##confirm_cancel", ImVec2(x, y), cancel_spec, cancel_label).pressed;
+    if (first && with_cancel) {
       ImGui::SetKeyboardFocusHere();
     }
-    bool accept =
-        PillButton("##confirm_action", ImVec2(x + cancel_width + Px(18.0f), y), accept_spec, confirm_.action).pressed;
-    const Hint hints[] = {{HintKey::kA, confirm_.action.c_str()}, {HintKey::kB, cancel_label.c_str()}};
+    bool accept = PillButton("##confirm_action", ImVec2(x + cancel_width, y), accept_spec, confirm_.action).pressed;
+    if (first && !with_cancel) {
+      ImGui::SetItemDefaultFocus();
+    }
+    std::vector<Hint> hints = {{HintKey::kA, confirm_.action.c_str()}};
+    if (with_cancel) hints.push_back({HintKey::kB, cancel_label.c_str()});
     const BarPress press = BottomBar(window, hints, 72.0f, 30.0f, false);
     if (press.pressed && press.key == HintKey::kA) accept = true;
-    if (press.pressed && press.key == HintKey::kB) cancel = true;
-    // B, Escape, or a click on the veil outside the card (not on the hints): Cancel.
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
-        (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !card.Contains(ImGui::GetIO().MousePos) &&
-         ImGui::GetIO().MousePos.y < window.Max.y - Px(80.0f))) {
+    if (press.pressed && press.key == HintKey::kB && with_cancel) cancel = true;
+    // B, Escape, or a click on the veil outside the card (not on the hints): Cancel, where there is one.
+    if (with_cancel &&
+        (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
+         (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !card.Contains(ImGui::GetIO().MousePos) &&
+          ImGui::GetIO().MousePos.y < window.Max.y - Px(80.0f)))) {
       cancel = true;
     }
     if (first) accept = cancel = false;

@@ -197,6 +197,10 @@ class App {
     // Optional: Cancel's own label ("Not now"; empty: "Cancel"), and what Cancel does besides closing.
     std::string cancel_label;
     std::function<void()> decline;
+    // The buttons: 2 (Cancel and the action), 1 (the action only; B and Escape do nothing) or 0 (none: a step that
+    // runs, which its owner closes). `busy`: a turning ring in place of the icon.
+    int buttons = 2;
+    bool busy = false;
   };
   void AskConfirm(std::string title, std::string text, std::string action, std::function<void()> accept,
                   ui::Icon icon = ui::Icon::kAlert);
@@ -568,6 +572,7 @@ class App {
   ImTextureID AchievementIcon(size_t index);
   uint32_t language_;
   std::future<AchievementsRead> achievements_loading_;
+  std::future<bool> achievement_list_copy_;  // the list copied into the profiles' store (PollAchievements)
   std::optional<Achievements> achievements_;
   std::vector<ImTextureID> achievement_icons_;
   bool achievements_requested_ = false;
@@ -639,6 +644,18 @@ class App {
   // the start once, and in Settings > Saves while there is something.
   data_import::Found data_found_;
   bool profiles_wait_import_ = false;  // the offer is open: the profiles are read after its answer
+  // The move itself (data_import.h), on a thread: the dialog says it is running, then what came and counts down to the
+  // launcher's new start (the profiles, the DLC and the imports are read at the start); Restart now skips the wait.
+  enum class DataImportStage { kNone, kWorking, kDone };
+  DataImportStage data_import_stage_ = DataImportStage::kNone;
+  std::future<data_import::Result> data_import_task_;
+  data_import::Result data_import_result_;
+  std::chrono::steady_clock::time_point data_restart_at_;
+  // "Moving your data…" shows for 2 s at least (a move of a moment looked like a flicker); a longer one as long as it
+  // takes.
+  std::chrono::steady_clock::time_point data_import_started_;
+  void PollDataImport();
+  void RestartForImport();
   bool restart_plain_ = false;  // kRestart after the data move: not an update (UpdatedFromArgument)
   void OfferDataImport(bool at_start);
   void DoDataImport();
@@ -839,6 +856,7 @@ class App {
     std::map<std::string, uint32_t> gamerscores;
   };
   std::future<ProfileGamesRead> profile_games_loading_;
+  bool profile_games_again_ = false;  // LoadProfileGames asked while a reading ran: again when it ends
   std::map<std::string, uint32_t> profile_gamerscores_;
   std::string profiles_selected_;       // the profiles page's chosen card (a profile's id)
   std::filesystem::path session_profile_;  // the running session's profile folder; empty: none is counted
