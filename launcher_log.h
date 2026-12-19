@@ -25,6 +25,8 @@ namespace launcher {
 // Opens this run's log in `exe_dir`/logs (made if missing) and installs the crash dump writer. Without a log (a folder
 // that cannot be written), Log does nothing.
 void OpenLog(const std::filesystem::path& exe_dir);
+// Where this run's log is (empty without one): logs\ next to the program, or RecompLauncher's data folder's.
+std::filesystem::path LogFolder();
 // A line in the log, printf's format, with the time and the thread. Any thread.
 #if defined(__clang__) || defined(__GNUC__)
 __attribute__((format(printf, 1, 2)))

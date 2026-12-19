@@ -35,6 +35,7 @@
 #include "picture.h"
 #include "pipelines.h"
 #include "profile_store.h"
+#include "data_import.h"
 #include "save_backups.h"
 #include "updater.h"
 
@@ -52,6 +53,9 @@ extern const char* const kVersion;
 // The common launcher code's version (launcher_version.h), the same in every game: the sidebar, the Updates page.
 extern const char* const kLauncherVersion;
 
+// Whether one of GXNova's modules runs in the mode the launcher started in (gxnova_mode.h, game.h's kModules).
+inline bool ModuleOn(gxnova::Module module) { return gxnova::ModuleOn(game::kModules, module); }
+
 // Opens a web page in the default browser.
 void OpenUrl(const char* url);
 // Opens a folder in Explorer.
@@ -60,6 +64,8 @@ void OpenFolder(const std::filesystem::path& folder);
 
 // A page's name, for the log.
 const char* PageName(Page page);
+// The modules off in this mode, for the log ("updates, save backups"; "none").
+std::string ModulesOffText();
 
 class App {
  public:
@@ -102,6 +108,8 @@ class App {
   bool PreparePipelinesFirst(const std::wstring& arguments);
   // Play, before the game starts (main.cpp): the saves backed up when they changed (Settings > Saves).
   void BackupSavesBeforePlay();
+  // Play without the game's files under RecompLauncher (setup_missing_): refused, Home saying why. True when refused.
+  bool RefusePlayWithoutSetup();
   // Play started the game (main.cpp): until its window shows, the launcher draws "Starting the game…" over its
   // page and takes no input.
   void GameStarted();
@@ -186,6 +194,9 @@ class App {
     std::string action;
     ui::Icon icon = ui::Icon::kAlert;
     std::function<void()> accept;
+    // Optional: Cancel's own label ("Not now"; empty: "Cancel"), and what Cancel does besides closing.
+    std::string cancel_label;
+    std::function<void()> decline;
   };
   void AskConfirm(std::string title, std::string text, std::string action, std::function<void()> accept,
                   ui::Icon icon = ui::Icon::kAlert);
@@ -621,6 +632,16 @@ class App {
   std::string Gigabytes(uint64_t bytes) const;
   std::filesystem::path exe_dir_;
   bool installing_ = false;
+  // Under RecompLauncher (gxnova_mode.h), without the first run: the game's files are not there, so Play waits for the
+  // game to be set up in RecompLauncher (Home says so).
+  bool setup_missing_ = false;
+  // GXNova's data move (data_import.h): what a standalone folder had that RecompLauncher's data folder lacks; offered at
+  // the start once, and in Settings > Saves while there is something.
+  data_import::Found data_found_;
+  bool profiles_wait_import_ = false;  // the offer is open: the profiles are read after its answer
+  bool restart_plain_ = false;  // kRestart after the data move: not an update (UpdatedFromArgument)
+  void OfferDataImport(bool at_start);
+  void DoDataImport();
   InstallStep install_step_ = InstallStep::kWelcome;
   bool step_changed_ = true;
   std::string iso_pending_;  // the file being checked, UTF-8

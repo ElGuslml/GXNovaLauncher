@@ -91,6 +91,10 @@ std::filesystem::path AchievementsFolder(const std::filesystem::path& exe_dir) {
   wchar_t name[16];
   std::swprintf(name, std::size(name), L"%08X.info.toml", game::kTitleId);
   std::error_code ec;
+  // RecompLauncher's data folder (gxnova_mode.h): the game's user data is there, and nothing is looked for elsewhere.
+  if (const std::filesystem::path data = gxnova::DataUserFolder(); !data.empty()) {
+    return data / L"achievements";
+  }
   std::filesystem::path portable = exe_dir / L"userdata" / L"achievements";
   if (std::filesystem::exists(portable / name, ec)) {
     return portable;

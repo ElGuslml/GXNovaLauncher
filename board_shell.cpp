@@ -307,16 +307,17 @@ void App::ConfirmWindow(ImVec2 size) {
     accept_spec.key = PadButton::kA;
     // The main one has the ring while nothing shows the focus (Enter presses it).
     accept_spec.halo = !GImGui->NavCursorVisible;
-    const float cancel_width = PillWidth(cancel_spec, t_.cancel);
+    const std::string cancel_label = confirm_.cancel_label.empty() ? std::string(t_.cancel) : confirm_.cancel_label;
+    const float cancel_width = PillWidth(cancel_spec, cancel_label);
     const float accept_width = PillWidth(accept_spec, confirm_.action);
     const float x = middle.x - (cancel_width + Px(18.0f) + accept_width) * 0.5f;
-    bool cancel = PillButton("##confirm_cancel", ImVec2(x, y), cancel_spec, t_.cancel).pressed;
+    bool cancel = PillButton("##confirm_cancel", ImVec2(x, y), cancel_spec, cancel_label).pressed;
     if (first) {
       ImGui::SetKeyboardFocusHere();
     }
     bool accept =
         PillButton("##confirm_action", ImVec2(x + cancel_width + Px(18.0f), y), accept_spec, confirm_.action).pressed;
-    const Hint hints[] = {{HintKey::kA, confirm_.action.c_str()}, {HintKey::kB, t_.cancel}};
+    const Hint hints[] = {{HintKey::kA, confirm_.action.c_str()}, {HintKey::kB, cancel_label.c_str()}};
     const BarPress press = BottomBar(window, hints, 72.0f, 30.0f, false);
     if (press.pressed && press.key == HintKey::kA) accept = true;
     if (press.pressed && press.key == HintKey::kB) cancel = true;
@@ -329,7 +330,7 @@ void App::ConfirmWindow(ImVec2 size) {
     if (first) accept = cancel = false;
     confirm_.opened = true;
     if (accept || cancel) {
-      std::function<void()> action = accept ? std::move(confirm_.accept) : nullptr;
+      std::function<void()> action = accept ? std::move(confirm_.accept) : std::move(confirm_.decline);
       confirm_ = ConfirmDialog{};
       ImGui::CloseCurrentPopup();
       if (action) action();

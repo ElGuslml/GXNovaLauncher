@@ -2,6 +2,8 @@
 
 #include "profile_store.h"
 
+#include "gxnova_mode.h"
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -12,6 +14,7 @@
 #include <toml.hpp>
 
 #include <algorithm>
+#include <cwctype>
 #include <chrono>
 #include <cstring>
 #include <ctime>
@@ -250,10 +253,7 @@ Profile* Store::Find(std::string_view id) {
   return nullptr;
 }
 
-fs::path StoreFolder() {
-  if (const wchar_t* folder = _wgetenv(L"ELGUSLML_RECOMPS_DIR"); folder && *folder) {
-    return fs::path(folder);
-  }
+fs::path SharedStoreFolder() {
   fs::path result;
   PWSTR path = nullptr;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &path))) {
@@ -261,6 +261,18 @@ fs::path StoreFolder() {
   }
   CoTaskMemFree(path);
   return result;
+}
+
+fs::path StoreFolder() {
+  if (const wchar_t* folder = _wgetenv(L"ELGUSLML_RECOMPS_DIR"); folder && *folder) {
+    return fs::path(folder);
+  }
+  // Started by RecompLauncher with the game's recomplauncher.json: a store of the game's own in its data folder
+  // (gxnova_mode.h; nothing is written outside the game's folder there). Standalone, the store all the launchers share.
+  if (fs::path store = gxnova::DataProfileStore(); !store.empty()) {
+    return store;
+  }
+  return SharedStoreFolder();
 }
 
 Store Load() {
@@ -652,6 +664,28 @@ bool ProfileHasDataOf(const Profile& profile, const LegacyData& legacy) {
   return false;
 }
 
+int SetAsideOldUnlocks(const fs::path& user_data) {
+  int renamed = 0;
+  std::error_code ec;
+  std::vector<fs::path> files;
+  for (fs::directory_iterator it(user_data / L"achievements", ec), end; !ec && it != end; it.increment(ec)) {
+    const std::wstring name = it->path().filename().wstring();
+    // <8 hex digits>.toml: an unlock file (not <title>.info.toml, the achievements' list).
+    const bool unlock_file = name.size() == 13 && _wcsicmp(name.c_str() + 8, L".toml") == 0 &&
+                             std::all_of(name.begin(), name.begin() + 8, [](wchar_t c) { return std::iswxdigit(c); });
+    if (unlock_file) files.push_back(it->path());
+  }
+  for (const fs::path& file : files) {
+    const fs::path aside = fs::path(file.wstring() + L".migrated");
+    std::error_code removed;
+    fs::remove(aside, removed);
+    std::error_code moved;
+    fs::rename(file, aside, moved);
+    if (!moved) ++renamed;
+  }
+  return renamed;
+}
+
 MigrationResult Migrate(const fs::path& user_data, const LegacyData& legacy, const Profile& profile, Keep keep,
                         const Store& store, std::string_view note) {
   MigrationResult result;
@@ -714,6 +748,7 @@ MigrationResult Migrate(const fs::path& user_data, const LegacyData& legacy, con
     result.error = "write " + ToUtf8(user_data / kMarker);
     return result;
   }
+  SetAsideOldUnlocks(user_data);
   if (!note.empty()) {
     // UTF-8 with its byte order mark: every text viewer reads the accents.
     WriteWhole(user_data / kNoteName, "ï»¿" + std::string(note));

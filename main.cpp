@@ -52,6 +52,7 @@
 #include "controllers.h"
 #include "launcher_log.h"
 #include "launcher_version.h"
+#include "prepare.h"
 #include "ui/gfx.h"
 #include "ui/keyboard.h"
 #include "ui/ui.h"
@@ -390,6 +391,13 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   if (std::wstring arguments = ForwardedArguments(); !arguments.empty()) {
     launcher::Log("arguments:%s", launcher::LogText(arguments).c_str());
   }
+  launcher::Log("mode: %s", gxnova::ModeName(gxnova::CurrentMode()));
+  // RecompLauncher's setup step (prepare.h): no window.
+  if (gxnova::HasArgument(launcher::kPrepareArgument)) {
+    const int code = launcher::RunPrepare(exe_dir);
+    launcher::Log("prepare: exit code %d", code);
+    return code;
+  }
   launcher::Settings settings = launcher::LoadSettings(exe_dir);
   uint32_t language = launcher::TextsLanguage(settings.o.launcher_language);
   const launcher::Texts& t = launcher::TextsFor(language);
@@ -528,6 +536,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       LogGamepads("after GameInput's installer");
     }
     // Play: the game starts, and the launcher stays.
+    if (app.result() == App::Result::kPlay && app.RefusePlayWithoutSetup()) {
+      continue;
+    }
     if (app.result() == App::Result::kPlay) {
       if (!save()) {
         ShowError(Formatted(app.texts().save_failed, launcher::game::kOptionsFile).c_str());
@@ -800,7 +811,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
     }
   }
 
-  launcher::Log(app.result() == App::Result::kRestart ? "closing for the new version" : "closing");
+  launcher::Log(app.result() == App::Result::kRestart ? "closing to start again" : "closing");
   watchdog.Closing();
   launcher::Log(save() ? "options saved" : "the options could not be saved");
   // After an update: the new launcher, in place of this one. This process waits for it (and is gone only then), so
@@ -810,7 +821,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   if (app.result() == App::Result::kRestart) {
     std::wstring arguments = ArgumentsWithout({L"--launcher_updated_from", L"--launcher_first_run"});
     std::string from = app.UpdatedFromArgument();
-    arguments += L" " + std::wstring(from.begin(), from.end());
+    if (!from.empty()) arguments += L" " + std::wstring(from.begin(), from.end());
     // The launcher's own program when there is one (every version ships it, gxnova_host.cpp since GXNova): opened from
     // the game's, an older version installed from Settings > Updates would start the game (its program had no
     // launcher before GXNova).

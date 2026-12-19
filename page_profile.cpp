@@ -20,6 +20,7 @@
 #include <cstdio>
 
 #include "game.h"
+#include "launcher_log.h"
 #include "launcher_version.h"
 #include "pages.h"
 #include "profile_art.h"
@@ -236,7 +237,14 @@ void App::LoadProfiles() {
 void App::CheckMigration() {
   const profiles::Profile* profile = store_.Current();
   std::filesystem::path user_data = GameUserDataFolder(exe_dir_);
-  if (!profile || store_.read_only || profiles::IsMigrated(user_data, store_)) {
+  if (profile && profiles::IsMigrated(user_data, store_)) {
+    // Migrated by a launcher from before: its unlock files left behind are set aside (profile_store.h).
+    if (int renamed = profiles::SetAsideOldUnlocks(user_data); renamed > 0) {
+      Log("achievements: %d unlock file(s) of before the profiles set aside (.migrated)", renamed);
+    }
+    return;
+  }
+  if (!profile || store_.read_only) {
     return;
   }
   legacy_ = profiles::FindLegacy(user_data);

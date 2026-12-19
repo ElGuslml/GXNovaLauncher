@@ -2,6 +2,26 @@
 
 The launcher's versions (`launcher_version.h`). Each game shows its own version beside it.
 
+## Unreleased
+
+- GXNova's modes and modules (`gxnova_mode.h`, GHWoRRecomp's local_docs/172): started by RecompLauncher
+  (`RECOMPLAUNCHER=1`) the launcher no longer updates itself (Settings > Updates says RecompLauncher does) nor starts the
+  GameInput installer (its button opens the game's folder). With the game's `recomplauncher.json`
+  (`RECOMPLAUNCHER_DATA`) also: everything in that data folder (`userdata\`, `logs\`, the options, `profile_store\`: a
+  profiles' store of the game's own; `profile_store.h`), no first run from the ISO (Home says to set the game up in
+  RecompLauncher when its files are missing), no save backups (Settings > Saves says RecompLauncher does them). Each
+  game says where each module runs: `game.h`'s `kModules` (`gxnova::kDefaultModules`). Standalone, nothing changes.
+- `--prepare [--game=<ISO or folder>]` (`prepare.h`): the first run and "Compiling shaders" with no window, for
+  RecompLauncher's setup step: RecompLauncher's progress lines, `wrong-input game <why>` for a wrong copy,
+  `progress 1 Already built` when this version is set up (`gxnova_prepared.toml`).
+- The data of before (`data_import.h`): a folder played standalone and then started by RecompLauncher has its
+  `userdata\`, its settings and the shared profiles offered once at the start, and in Settings > Saves while there is
+  something: moved (the profiles copied) at the player's press, the launcher started again.
+- Achievements for RecompLauncher (GHWoR-Ultimate-Edition issue #24): an installation's own unlock files are renamed
+  `<TITLEID>.toml.migrated` once its data is in a profile (`profiles::SetAsideOldUnlocks`, by `Migrate` and at the
+  start for one migrated before), so that RecompLauncher no longer takes the stale copy for the game's.
+- The confirmation's Cancel can have its own label and action (`ConfirmDialog::cancel_label`, `decline`).
+
 ## 4.0.0
 
 - Guitar Hero: the imported games' bands in their songs and their guest artists on by default (GHWoRRecomp's

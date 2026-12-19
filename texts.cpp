@@ -1135,6 +1135,18 @@ const Texts kEnglish = {
     .version_newer_title = "Install %s?",
     .version_older_text = "%s is older than the version you have (%s). Your saves are backed up first, and your settings stay. Content made with the newer version (imported songs, characters or venues, new options) may not work in it. You can update again from its launcher.",
     .version_newer_text = "%s is installed in place of %s. Your saves and settings stay.",
+    .gx_updates_by_recomplauncher = "RecompLauncher installs and updates this game. New versions and betas come from the game's page there.",
+    .gx_saves_by_recomplauncher = "RecompLauncher backs your progress up after each session and can keep it in the cloud: restore it from the game's Saves tab there.",
+    .gx_gameinput_by_hand = "Xbox One guitars and drum kits, such as the PDP Riffmaster, are read through Microsoft GameInput, which this PC does not have. Its installer, GameInputRedist.msi, is in the game's folder: run it, and Windows will ask for your permission.",
+    .gx_open_game_folder = "Open the game's folder",
+    .gx_setup_missing = "The game's files are not set up. In RecompLauncher, open the game's page and press Set Up.",
+    .gx_data_title = "Bring your data into RecompLauncher?",
+    .gx_data_text = "This game was played from its folder before. Your settings, DLC, mods and imported content move into RecompLauncher's folder for the game, and your profiles (saves, achievements, playtime) are copied from the ones the other games share, which stay as they are.",
+    .gx_data_action = "Move and import",
+    .gx_not_now = "Not now",
+    .gx_data_button = "Bring my data from before",
+    .gx_data_done = "Your data from before is in RecompLauncher's folder now.",
+    .gx_data_failed = "Some of your data could not be moved: %s",
 };
 
 const Texts kGerman = {
@@ -2267,6 +2279,18 @@ const Texts kGerman = {
     .version_newer_title = "%s installieren?",
     .version_older_text = "%s ist älter als deine Version (%s). Deine Spielstände werden vorher gesichert, deine Einstellungen bleiben. Inhalte der neueren Version (importierte Songs, Charaktere oder Locations, neue Optionen) funktionieren darin vielleicht nicht. Über ihren Launcher kannst du wieder aktualisieren.",
     .version_newer_text = "%s wird anstelle von %s installiert. Spielstände und Einstellungen bleiben.",
+    .gx_updates_by_recomplauncher = "RecompLauncher installiert und aktualisiert dieses Spiel. Neue Versionen und Betas kommen von der Seite des Spiels dort.",
+    .gx_saves_by_recomplauncher = "RecompLauncher sichert deinen Fortschritt nach jeder Sitzung und kann ihn in der Cloud speichern: Stell ihn im Spielstände-Tab des Spiels dort wieder her.",
+    .gx_gameinput_by_hand = "Xbox-One-Gitarren und -Schlagzeuge wie die PDP Riffmaster werden über Microsoft GameInput gelesen, das auf diesem PC fehlt. Das Installationsprogramm, GameInputRedist.msi, liegt im Ordner des Spiels: Starte es, und Windows fragt dich um Erlaubnis.",
+    .gx_open_game_folder = "Ordner des Spiels öffnen",
+    .gx_setup_missing = "Die Dateien des Spiels sind nicht eingerichtet. Öffne in RecompLauncher die Seite des Spiels und drücke Set Up.",
+    .gx_data_title = "Deine Daten in RecompLauncher übernehmen?",
+    .gx_data_text = "Dieses Spiel wurde vorher aus seinem Ordner gespielt. Deine Einstellungen, DLC, Mods und importierten Inhalte ziehen in den Ordner von RecompLauncher für das Spiel um, und deine Profile (Spielstände, Erfolge, Spielzeit) werden von denen kopiert, die die anderen Spiele teilen; diese bleiben, wie sie sind.",
+    .gx_data_action = "Verschieben und importieren",
+    .gx_not_now = "Jetzt nicht",
+    .gx_data_button = "Meine früheren Daten übernehmen",
+    .gx_data_done = "Deine früheren Daten sind jetzt im Ordner von RecompLauncher.",
+    .gx_data_failed = "Ein Teil deiner Daten konnte nicht verschoben werden: %s",
 };
 
 const Texts kFrench = {
@@ -3398,6 +3422,18 @@ const Texts kFrench = {
     .version_newer_title = "Installer %s ?",
     .version_older_text = "%s est plus ancienne que ta version (%s). Tes sauvegardes sont copiées d'abord et tes réglages restent. Le contenu créé avec la version plus récente (chansons, personnages ou salles importés, nouvelles options) peut ne pas y fonctionner. Tu pourras remettre à jour depuis son launcher.",
     .version_newer_text = "%s sera installée à la place de %s. Tes sauvegardes et tes réglages restent.",
+    .gx_updates_by_recomplauncher = "RecompLauncher installe et met à jour ce jeu. Les nouvelles versions et les bêtas arrivent depuis la page du jeu.",
+    .gx_saves_by_recomplauncher = "RecompLauncher sauvegarde ta progression après chaque session et peut la garder dans le cloud : restaure-la depuis l'onglet Sauvegardes du jeu.",
+    .gx_gameinput_by_hand = "Les guitares et batteries Xbox One, comme la PDP Riffmaster, sont lues via Microsoft GameInput, absent de ce PC. Son programme d'installation, GameInputRedist.msi, est dans le dossier du jeu : lance-le, et Windows te demandera l'autorisation.",
+    .gx_open_game_folder = "Ouvrir le dossier du jeu",
+    .gx_setup_missing = "Les fichiers du jeu ne sont pas installés. Dans RecompLauncher, ouvre la page du jeu et appuie sur Set Up.",
+    .gx_data_title = "Amener tes données dans RecompLauncher ?",
+    .gx_data_text = "Ce jeu a déjà été joué depuis son dossier. Tes réglages, DLC, mods et contenus importés vont dans le dossier de RecompLauncher pour le jeu, et tes profils (sauvegardes, succès, temps de jeu) sont copiés depuis ceux que partagent les autres jeux, qui restent tels quels.",
+    .gx_data_action = "Déplacer et importer",
+    .gx_not_now = "Pas maintenant",
+    .gx_data_button = "Amener mes données d'avant",
+    .gx_data_done = "Tes données d'avant sont maintenant dans le dossier de RecompLauncher.",
+    .gx_data_failed = "Une partie de tes données n'a pas pu être déplacée : %s",
 };
 
 const Texts kSpanish = {
@@ -4529,6 +4565,18 @@ const Texts kSpanish = {
     .version_newer_title = "¿Instalar %s?",
     .version_older_text = "%s es más vieja que la versión que tienes (%s). Tus partidas se respaldan primero y tus ajustes se quedan. El contenido hecho con la versión más nueva (canciones, personajes o escenarios importados, opciones nuevas) puede no funcionar en ella. Puedes volver a actualizar desde su launcher.",
     .version_newer_text = "Se instala %s en lugar de %s. Tus partidas y tus ajustes se quedan.",
+    .gx_updates_by_recomplauncher = "RecompLauncher instala y actualiza este juego. Las versiones nuevas y las betas llegan desde la página del juego allí.",
+    .gx_saves_by_recomplauncher = "RecompLauncher respalda tu progreso después de cada sesión y puede guardarlo en la nube: restáuralo desde la pestaña Partidas del juego allí.",
+    .gx_gameinput_by_hand = "Las guitarras y baterías de Xbox One, como la PDP Riffmaster, se leen con Microsoft GameInput, que este PC no tiene. Su instalador, GameInputRedist.msi, está en la carpeta del juego: ábrelo y Windows te pedirá permiso.",
+    .gx_open_game_folder = "Abrir la carpeta del juego",
+    .gx_setup_missing = "Los archivos del juego no están preparados. En RecompLauncher, abre la página del juego y pulsa Set Up.",
+    .gx_data_title = "¿Traer tus datos a RecompLauncher?",
+    .gx_data_text = "Este juego ya se jugó desde su carpeta. Tus ajustes, DLC, mods y contenido importado se mueven a la carpeta de RecompLauncher para el juego, y tus perfiles (partidas, logros, tiempo de juego) se copian de los que comparten los otros juegos, que se quedan como están.",
+    .gx_data_action = "Mover e importar",
+    .gx_not_now = "Ahora no",
+    .gx_data_button = "Traer mis datos de antes",
+    .gx_data_done = "Tus datos de antes ya están en la carpeta de RecompLauncher.",
+    .gx_data_failed = "Parte de tus datos no se pudo mover: %s",
 };
 
 const Texts kItalian = {
@@ -5659,6 +5707,18 @@ const Texts kItalian = {
     .version_newer_title = "Installare %s?",
     .version_older_text = "%s è più vecchia della tua versione (%s). I salvataggi vengono copiati prima e le impostazioni restano. I contenuti creati con la versione più nuova (canzoni, personaggi o locali importati, nuove opzioni) potrebbero non funzionare. Puoi aggiornare di nuovo dal suo launcher.",
     .version_newer_text = "%s viene installata al posto di %s. Salvataggi e impostazioni restano.",
+    .gx_updates_by_recomplauncher = "RecompLauncher installa e aggiorna questo gioco. Le nuove versioni e le beta arrivano dalla pagina del gioco.",
+    .gx_saves_by_recomplauncher = "RecompLauncher salva i tuoi progressi dopo ogni sessione e può tenerli nel cloud: ripristinali dalla scheda Salvataggi del gioco.",
+    .gx_gameinput_by_hand = "Le chitarre e le batterie Xbox One, come la PDP Riffmaster, vengono lette tramite Microsoft GameInput, che questo PC non ha. Il suo programma di installazione, GameInputRedist.msi, è nella cartella del gioco: avvialo e Windows ti chiederà il permesso.",
+    .gx_open_game_folder = "Apri la cartella del gioco",
+    .gx_setup_missing = "I file del gioco non sono pronti. In RecompLauncher, apri la pagina del gioco e premi Set Up.",
+    .gx_data_title = "Portare i tuoi dati in RecompLauncher?",
+    .gx_data_text = "Questo gioco è già stato giocato dalla sua cartella. Le tue impostazioni, i DLC, le mod e i contenuti importati passano nella cartella di RecompLauncher per il gioco, e i tuoi profili (salvataggi, obiettivi, tempo di gioco) vengono copiati da quelli condivisi dagli altri giochi, che restano come sono.",
+    .gx_data_action = "Sposta e importa",
+    .gx_not_now = "Non ora",
+    .gx_data_button = "Porta i miei dati di prima",
+    .gx_data_done = "I tuoi dati di prima ora sono nella cartella di RecompLauncher.",
+    .gx_data_failed = "Non è stato possibile spostare parte dei tuoi dati: %s",
 };
 
 }  // namespace

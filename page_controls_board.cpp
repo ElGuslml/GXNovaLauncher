@@ -274,10 +274,19 @@ void App::ControlsBoard(const ImRect& window) {
   if (device.kind == ControlDevice::Kind::kGameInput) {
     constexpr Type kText{Font::kUiRegular, 20};
     float y = rows_top;
-    y += DrawParagraph(kText, ImVec2(list_left, y), list_right - list_left, 1.45f, kPanelText, t_.gameinput_text);
-    if (PillButton("##gameinput", ImVec2(list_left, y + Px(28.0f)), MainPill(PadButton::kA, 56.0f, 18.0f), t_.gameinput_action).pressed &&
-        GameInputStatus() != GameInputState::kInstalling) {
-      InstallGameInput();
+    // Under RecompLauncher the launcher does not start an installer that asks for an administrator (its rules,
+    // gxnova_mode.h): the player runs it from the game's folder.
+    const bool install = ModuleOn(gxnova::Module::kGameInputInstall);
+    y += DrawParagraph(kText, ImVec2(list_left, y), list_right - list_left, 1.45f, kPanelText,
+                       install ? t_.gameinput_text : t_.gx_gameinput_by_hand);
+    if (install) {
+      if (PillButton("##gameinput", ImVec2(list_left, y + Px(28.0f)), MainPill(PadButton::kA, 56.0f, 18.0f), t_.gameinput_action).pressed &&
+          GameInputStatus() != GameInputState::kInstalling) {
+        InstallGameInput();
+      }
+    } else if (PillButton("##gameinput_folder", ImVec2(list_left, y + Px(28.0f)), MainPill(PadButton::kA, 56.0f, 18.0f),
+                          t_.gx_open_game_folder).pressed) {
+      OpenFolder(exe_dir_);
     }
     controls_hints_ = 0;
     DrawPanel(panel, 24.0f);

@@ -1197,10 +1197,12 @@ void Settings::FitFrameRate() {
 
 Settings LoadSettings(const std::filesystem::path& exe_dir) {
   Settings s;
-  s.options_path = exe_dir / game::kOptionsFile;
+  s.exe_dir = exe_dir;
+  const std::filesystem::path& data = gxnova::DataFolder();
+  s.options_path = (data.empty() ? exe_dir : data) / game::kOptionsFile;
   // The same the game will see: its base settings, then what the launcher saved on top.
   Config config;
-  ReadToml(exe_dir / game::kConfigFile, config);
+  ReadToml(s.options_path.parent_path() / game::kConfigFile, config);
   ReadToml(s.options_path, config);
   s.monitors = EnumerateMonitors();
   s.gpus = EnumerateGpus();
@@ -1230,7 +1232,7 @@ void ReloadGameRows(Settings& s) {
   s.o.toggles = read.toggles;
   s.o.choices = read.choices;
   // The module's own (Guitar Hero: the highway's picture and its darkening, which GH Warriors of Rock's menu changes).
-  LoadModuleOptions(config, s.options_path.parent_path());
+  LoadModuleOptions(config, s.exe_dir);
 }
 
 bool SaveOptions(const Settings& s) {

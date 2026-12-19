@@ -189,6 +189,10 @@ void App::SettingsBoard(const ImRect& window) {
   if (mods && module_->BoardOverlay(page_, ImRect(ImVec2(list_left, top), ImVec2(window.Max.x - Px(kMargin), bottom)))) {
     return;
   }
+  // A module off in this mode (gxnova_mode.h: under RecompLauncher, which does it): the section stays, its intro says
+  // who does it now, and nothing else is drawn.
+  const bool updates_off = page_ == Page::kUpdates && !ModuleOn(gxnova::Module::kUpdates);
+  const bool saves_off = page_ == Page::kSaves && !ModuleOn(gxnova::Module::kSaveBackups);
   const char* title = page_ == Page::kModsHighway ? t_.group_highway
                       : page_ == Page::kModsGameplay ? t_.group_gameplay
                       : page_ == Page::kModsTiming ? t_.group_timing
@@ -209,8 +213,9 @@ void App::SettingsBoard(const ImRect& window) {
                       : page_ == Page::kGraphics ? t_.settings_intro_graphics
                       : page_ == Page::kEffects  ? t_.board_intro_effects
                       : page_ == Page::kAudio    ? t_.board_intro_audio
-                      : page_ == Page::kSaves    ? t_.board_intro_saves
-                                                 : t_.board_intro_updates;
+                      : page_ == Page::kSaves    ? (saves_off ? t_.gx_saves_by_recomplauncher : t_.board_intro_saves)
+                                                 : (updates_off ? t_.gx_updates_by_recomplauncher
+                                                                : t_.board_intro_updates);
 
   // --- The rows, and the defaults' (a reset's values, the changes' count) ---
   Options& o = settings_.o;
@@ -286,6 +291,18 @@ void App::SettingsBoard(const ImRect& window) {
     }
   }
 
+  if (updates_off || saves_off) {
+    // Saves under RecompLauncher: the data of a folder played standalone before, brought in (data_import.h).
+    if (saves_off && ModuleOn(gxnova::Module::kDataMove) && data_found_.Any()) {
+      const float y = header_bottom + Px(28.0f);
+      if (PillButton("##data_import", ImVec2(list_left, y), MainPill(PadButton::kA, 56.0f, 18.0f), t_.gx_data_button)
+              .pressed) {
+        OfferDataImport(false);
+      }
+    }
+    SideColumnNav();
+    return;
+  }
   // Settings > Updates: its own card and rows (page_updates.cpp).
   if (page_ == Page::kUpdates) {
     UpdatesBoard(window, ImRect(ImVec2(list_left, header_bottom), ImVec2(list_right, bottom)), panel);

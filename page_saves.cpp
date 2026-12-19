@@ -60,7 +60,8 @@ void App::SavesMessage(std::string text, bool error) {
 }
 
 void App::BackupSavesBeforePlay() {
-  if (!settings_.o.save_backups) return;
+  // Under RecompLauncher with the game's file it backs the saves up itself, after each session (gxnova_mode.h).
+  if (!settings_.o.save_backups || !ModuleOn(gxnova::Module::kSaveBackups)) return;
   const saves::Location location = SavesLocation();
   const auto start = std::chrono::steady_clock::now();
   const saves::Made made =
