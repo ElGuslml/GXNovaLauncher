@@ -293,6 +293,7 @@ bool GameInputInstallerFound() {
 
 bool InstallGameInput() {
   if (g_gameinput_installer || !GameInputInstallerFound()) return false;
+  if (!gxnova::ModuleOn(game::kModules, gxnova::Module::kGameInputInstall)) return false;  // gxnova_mode.h
   // msiexec with its progress bar only (/passive): the package installs for the whole PC, so Windows asks for an
   // administrator's consent itself.
   std::wstring parameters = L"/i \"" + (LauncherDir() / L"GameInputRedist.msi").wstring() + L"\" /passive /norestart";

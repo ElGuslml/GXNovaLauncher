@@ -2,6 +2,37 @@
 
 The launcher's versions (`launcher_version.h`). Each game shows its own version beside it.
 
+## Unreleased
+
+- GXNova's modes and modules (`gxnova_mode.h`, GHWoRRecomp's local_docs/172): started by RecompLauncher
+  (`RECOMPLAUNCHER=1`) the launcher no longer updates itself (Settings > Updates says RecompLauncher does) nor starts the
+  GameInput installer (its button opens the game's folder). With the game's `recomplauncher.json`
+  (`RECOMPLAUNCHER_DATA`) also: everything in that data folder (`userdata\`, `logs\`, the options, `profile_store\`: a
+  profiles' store of the game's own; `profile_store.h`), no first run from the ISO (Home says to set the game up in
+  RecompLauncher when its files are missing), no save backups (Settings > Saves says RecompLauncher does them). Each
+  game says where each module runs: `game.h`'s `kModules` (`gxnova::kDefaultModules`). Standalone, nothing changes.
+- `--prepare [--game=<ISO or folder>]` (`prepare.h`): the first run and "Compiling shaders" with no window, for
+  RecompLauncher's setup step: RecompLauncher's progress lines, `wrong-input game <why>` for a wrong copy,
+  `progress 1 Already built` when this version is set up (`gxnova_prepared.toml`).
+- The data of before (`data_import.h`): a folder played standalone and then started by RecompLauncher has its
+  `userdata\`, its settings and the shared profiles offered once at the start, and in Settings > Saves while there is
+  something: moved (the profiles copied) at the player's press, the launcher started again.
+- Achievements for RecompLauncher (GHWoR-Ultimate-Edition issue #24): an installation's own unlock files are renamed
+  `<TITLEID>.toml.migrated` once its data is in a profile (`profiles::SetAsideOldUnlocks`, by `Migrate` and at the
+  start for one migrated before), so that RecompLauncher no longer takes the stale copy for the game's.
+- The watchdog stops once the launcher has closed and its process only waits for the launcher started again in its
+  place (after an update, or the data move): that wait wrote a `launcher_NNN_closing.dmp` after 10 s for nothing.
+- The data move in steps: its dialog stays and says the move runs (on a thread, no buttons), then what came (profiles
+  copied, items moved) and counts the launcher's new start down from 5 s, with Restart now; a failure says why, with
+  Close. Pressing Move and import closed the launcher at once, which looked like a crash.
+- The confirmation's buttons: two, the action alone, or none (a step that runs), and a turning ring for a step.
+- The window opens whole: its background picture is read while it starts (shown with it, half a second at most), and
+  it is shown before its first frame, which is then drawn at its size on screen (in a full screen the first frame had
+  the windowed size, in a corner on black). The achievements' list for the other launchers is copied on a thread (1.7 s
+  after the data move), and the profile's games are never read twice at once (a future replaced waited for the first:
+  0.1 s).
+- The confirmation's Cancel can have its own label and action (`ConfirmDialog::cancel_label`, `decline`).
+
 ## 4.0.0
 
 - Guitar Hero: the imported games' bands in their songs and their guest artists on by default (GHWoRRecomp's

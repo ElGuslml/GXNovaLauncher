@@ -795,6 +795,14 @@ std::filesystem::path GameUserDataFolder(const std::filesystem::path& exe_dir) {
   if (auto it = decided.find(exe_dir); it != decided.end()) {
     return it->second;
   }
+  // Started by RecompLauncher with the game's recomplauncher.json: its data folder's userdata\ (gxnova_mode.h), as the
+  // game's app.user_root (src/startup.cpp).
+  if (const std::filesystem::path data = gxnova::DataUserFolder(); !data.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(data, ec);
+    decided.emplace(exe_dir, data);
+    return data;
+  }
   std::filesystem::path portable = exe_dir / L"userdata";
   std::error_code ec;
   std::filesystem::create_directories(portable, ec);

@@ -71,15 +71,40 @@ App::App(Settings settings, uint32_t language)
     : settings_(std::move(settings)),
       t_(TextsFor(language)),
       language_(language),
-      exe_dir_(settings_.options_path.parent_path()),
+      exe_dir_(settings_.exe_dir),
       module_(MakeModule(*this)) {
   // The first run: the game's files are not there yet, or --launcher_first_run asks for it (to install again, or
   // to see it in a development build, whose game falls back to the repository's files).
   installing_ = !GameInstalled(exe_dir_) || std::wstring(GetCommandLineW()).find(L"--launcher_first_run") != std::wstring::npos;
+  // Without the first run (RecompLauncher set the game up: its Easy Setup and the --prepare step), a game without its
+  // files says so on Home instead (setup_missing_).
+  if (installing_ && !ModuleOn(gxnova::Module::kDiscInstall)) {
+    installing_ = false;
+    setup_missing_ = !GameInstalled(exe_dir_);
+    if (setup_missing_) start_error_ = t_.gx_setup_missing;
+  }
+  Log("mode: %s; modules off: %s", gxnova::ModeName(gxnova::CurrentMode()), ModulesOffText().c_str());
+  // Started by RecompLauncher in a folder played standalone before: its data offered first (data_import.h), before the
+  // profiles are read (RecompLauncher's store starts empty: a first profile would be asked for over the offer).
+  if (ModuleOn(gxnova::Module::kDataMove)) {
+    if (data_import::TakeNotice()) {
+      profile_notice_ = t_.gx_data_done;
+      profile_notice_error_ = false;
+    }
+    data_found_ = data_import::Look(exe_dir_);
+    Log("data from before: userdata %s, settings %s, %d profiles to copy; answer %d", data_found_.userdata ? "yes" : "no",
+        data_found_.settings ? "yes" : "no", data_found_.profiles, int(data_import::Asked()));
+    if (data_found_.Any() && data_import::Asked() == data_import::Answer::kNone && !installing_) {
+      OfferDataImport(true);
+      profiles_wait_import_ = true;
+    }
+  }
   if (!installing_) {
     // The profiles first: the achievements' unlocks may be the profile's (page_profile.cpp).
-    LoadProfiles();
-    profiles_loaded_ = true;
+    if (!profiles_wait_import_) {
+      LoadProfiles();
+      profiles_loaded_ = true;
+    }
     LoadAchievements();
   }
   old_pages_ = std::wstring(GetCommandLineW()).find(L"--launcher_old_pages") != std::wstring::npos;
@@ -88,6 +113,10 @@ App::App(Settings settings, uint32_t language)
   if (update_url_.empty()) {
     update_url_ = game::kReleasesApi;
   }
+  // Under RecompLauncher it installs and updates the game: no check, no Updates page (an empty URL is no updates).
+  if (!ModuleOn(gxnova::Module::kUpdates)) {
+    update_url_.clear();
+  }
   updated_from_ = CommandLineValue(L"--launcher_updated_from=");
   CleanUpAfterUpdate(exe_dir_);
   if (!installing_ && settings_.o.check_updates && !update_url_.empty()) {
@@ -95,6 +124,99 @@ App::App(Settings settings, uint32_t language)
   }
   // PLAY has the focus from the first frame (ImGui::SetItemDefaultFocus in PlayPage does not show it).
   focus_page_ = true;
+}
+
+void App::OfferDataImport(bool at_start) {
+  AskConfirm(t_.gx_data_title, t_.gx_data_text, t_.gx_data_action, [this] { DoDataImport(); }, Icon::kDrive);
+  confirm_.cancel_label = t_.gx_not_now;
+  // Not now: the profiles are read then (a first one asked for if the store has none).
+  confirm_.decline = [this, at_start] {
+    if (at_start) data_import::Decline();
+    profiles_wait_import_ = false;
+  };
+}
+
+void App::DoDataImport() {
+  if (data_import_stage_ != DataImportStage::kNone) return;
+  // The dialog stays, saying what runs (the move is on a thread: a store with many profiles takes a moment), with no
+  // buttons until it is done.
+  confirm_ = ConfirmDialog{};
+  confirm_.open = true;
+  confirm_.title = t_.gx_data_working_title;
+  confirm_.text = t_.gx_data_working_text;
+  confirm_.icon = Icon::kDrive;
+  confirm_.buttons = 0;
+  confirm_.busy = true;
+  data_import_stage_ = DataImportStage::kWorking;
+  data_import_started_ = std::chrono::steady_clock::now();
+  const std::filesystem::path exe_dir = exe_dir_;
+  data_import_task_ = std::async(std::launch::async, [exe_dir] { return data_import::MoveAndImport(exe_dir); });
+}
+
+void App::PollDataImport() {
+  constexpr auto kWorkingAtLeast = std::chrono::seconds(2);
+  if (data_import_stage_ == DataImportStage::kWorking && data_import_task_.valid() &&
+      std::chrono::steady_clock::now() - data_import_started_ >= kWorkingAtLeast &&
+      data_import_task_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    data_import_result_ = data_import_task_.get();
+    data_found_ = data_import::Look(exe_dir_);
+    if (!data_import_result_.ok) {
+      // What was moved is in place; the profiles as they are now. The dialog says why, and closes.
+      data_import_stage_ = DataImportStage::kNone;
+      profiles_wait_import_ = false;
+      char text[512];
+      std::snprintf(text, sizeof(text), t_.gx_data_failed, data_import_result_.error.c_str());
+      confirm_ = ConfirmDialog{};
+      confirm_.open = true;
+      confirm_.title = t_.gx_data_failed_title;
+      confirm_.text = text;
+      confirm_.action = t_.close;
+      confirm_.buttons = 1;
+      return;
+    }
+    // Done: what came, and the launcher's new start in a few seconds (or at once with A).
+    data_import_stage_ = DataImportStage::kDone;
+    data_restart_at_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    confirm_ = ConfirmDialog{};
+    confirm_.open = true;
+    confirm_.title = t_.gx_data_ready_title;
+    confirm_.icon = Icon::kCheck;
+    confirm_.action = t_.gx_restart_now;
+    confirm_.buttons = 1;
+    confirm_.accept = [this] { RestartForImport(); };
+  }
+  if (data_import_stage_ == DataImportStage::kDone) {
+    const auto left = data_restart_at_ - std::chrono::steady_clock::now();
+    const int seconds = std::max(0, int(std::chrono::ceil<std::chrono::seconds>(left).count()));
+    char text[512];
+    std::snprintf(text, sizeof(text), t_.gx_data_ready_text, data_import_result_.profiles, data_import_result_.moved,
+                  seconds);
+    confirm_.text = text;
+    if (left <= std::chrono::steady_clock::duration::zero()) RestartForImport();
+  }
+}
+
+void App::RestartForImport() {
+  if (result_ == Result::kRestart) return;
+  Log("data from before: the launcher starts again to read it");
+  // The settings of before, read again (the launcher saves its own when it closes), then a new start: the profiles, the
+  // DLC, the packs and the imports as the moved data has them.
+  settings_ = LoadSettings(exe_dir_);
+  restart_plain_ = true;
+  result_ = Result::kRestart;
+}
+
+bool App::RefusePlayWithoutSetup() {
+  if (!setup_missing_) return false;
+  if (GameInstalled(exe_dir_)) {
+    setup_missing_ = false;  // set up meanwhile
+    return false;
+  }
+  Log("Play: the game is not set up (RecompLauncher's Set Up)");
+  result_ = Result::kNone;
+  start_error_ = t_.gx_setup_missing;
+  start_error_code_.clear();
+  return true;
 }
 
 bool App::Busy() const {
@@ -116,7 +238,8 @@ bool App::Busy() const {
          mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning ||
          !module_->BusyWith().empty() ||
          launcher::GameInputStatus() == launcher::GameInputState::kInstalling ||
-         (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning));
+         (installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning)) ||
+         data_import_stage_ != DataImportStage::kNone;
 }
 
 bool App::Progressing() const { return module_->Progressing(); }
@@ -153,6 +276,7 @@ std::string App::BusyReasons() const {
   add(preparing_, "compiling shaders");
   add(launcher::GameInputStatus() == launcher::GameInputState::kInstalling, "GameInput's installer");
   add(installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning), "the install");
+  add(data_import_stage_ != DataImportStage::kNone, "the data move");
   return reasons;
 }
 
@@ -175,6 +299,12 @@ void App::LoadAchievements() {
 }
 
 void App::PollAchievements() {
+  if (achievement_list_copy_.valid() &&
+      achievement_list_copy_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    if (achievement_list_copy_.get() && profile_games_.empty() && store_.Current()) {
+      LoadProfileGames();
+    }
+  }
   if (!achievements_loading_.valid() ||
       achievements_loading_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
     return;
@@ -191,10 +321,12 @@ void App::PollAchievements() {
     ReleaseAchievementIcons();
     achievements_ = std::move(list);
     achievement_icons_.assign(achievements_->items.size(), ImTextureID_Invalid);
-    // The list for the other launchers, maybe just written by the game.
-    if (store_.Current() && profiles::CopyAchievementList(store_, game::kTitleId, AchievementsFolder(exe_dir_)) &&
-        profile_games_.empty()) {
-      LoadProfileGames();
+    // The list for the other launchers, maybe just written by the game: copied on a thread (with its icons it took the
+    // window 1.7 s after the data move, the launcher's first frame left on screen at its first size).
+    if (store_.Current() && !achievement_list_copy_.valid()) {
+      achievement_list_copy_ = std::async(std::launch::async, [store = store_, from = AchievementsFolder(exe_dir_)] {
+        return profiles::CopyAchievementList(store, game::kTitleId, from);
+      });
     }
   }
 }
@@ -303,6 +435,7 @@ void App::PollUpdates() {
 }
 
 std::string App::UpdatedFromArgument() const {
+  if (restart_plain_) return {};
   return std::string("--launcher_updated_from=") + kVersion;
 }
 
@@ -343,6 +476,17 @@ void App::GameExited(uint32_t exit_code) {
   LoadProfileGames();
 }
 
+std::string ModulesOffText() {
+  static const char* const kNames[] = {"updates", "disc install", "shader preparation", "save backups",
+                                       "GameInput install", "data move"};
+  static_assert(std::size(kNames) == size_t(gxnova::Module::kCount));
+  std::string text;
+  for (int i = 0; i < int(gxnova::Module::kCount); ++i) {
+    if (!ModuleOn(gxnova::Module(i))) text += std::string(text.empty() ? "" : ", ") + kNames[i];
+  }
+  return text.empty() ? "none" : text;
+}
+
 const char* PageName(Page page) {
   static const char* const kNames[] = {
       "Play",           "DLC",           "Achievements",      "Mods: Import",    "Mods: Highway",
@@ -361,6 +505,8 @@ const char* PageName(Page page) {
 
 void App::WaitForTasks() {
   WaitLogged(achievements_loading_, "the achievements' reading");
+  WaitLogged(data_import_task_, "the data move");
+  WaitLogged(achievement_list_copy_, "the achievements' list for the other launchers");
   WaitLogged(update_check_, "the update check");
   WaitLogged(iso_check_, "the ISO check");
   WaitLogged(dlc_scan_, "the DLC folder's reading");
@@ -515,6 +661,7 @@ void App::FrameContents(ImVec2 size) {
   } else {
     ui::SetGlyphStyle(glyph_style_, view_label_);
   }
+  PollDataImport();
   PollAchievements();
   PollProfileGames();
   PollUpdates();
@@ -558,7 +705,7 @@ void App::FrameContents(ImVec2 size) {
     return;
   }
   // After the first run: the profiles (a first profile to make, this installation's saves).
-  if (!profiles_loaded_) {
+  if (!profiles_loaded_ && !profiles_wait_import_) {
     profiles_loaded_ = true;
     LoadProfiles();
   }

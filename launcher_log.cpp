@@ -228,8 +228,15 @@ FILE* OpenIn(const std::filesystem::path& folder, int& run_out) {
 
 }  // namespace
 
+std::filesystem::path LogFolder() {
+  std::lock_guard lock(g_mutex);
+  return g_folder;
+}
+
 void OpenLog(const std::filesystem::path& exe_dir) {
-  std::filesystem::path folder = exe_dir / "logs";
+  // RecompLauncher's data folder (gxnova_mode.h), as the game's logs (src/startup.cpp).
+  const std::filesystem::path data_logs = gxnova::DataLogFolder();
+  std::filesystem::path folder = data_logs.empty() ? exe_dir / "logs" : data_logs;
   int run = 0;
   FILE* file = OpenIn(folder, run);
   if (!file) {
@@ -296,7 +303,9 @@ Watchdog::Watchdog(void* hwnd) {
   g_watchdog->thread = std::thread(WatchdogRun, g_watchdog);
 }
 
-Watchdog::~Watchdog() {
+Watchdog::~Watchdog() { Stop(); }
+
+void Watchdog::Stop() {
   WatchdogState* state = g_watchdog;
   if (!state) {
     return;

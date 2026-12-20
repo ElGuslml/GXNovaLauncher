@@ -23,6 +23,11 @@ void FadeIntoBackdrop(const ImRect& window, const ImRect& strip);
 // The same over the last 90 dp of a scrolling region (its window, before EndScroll) while there is more below, beside
 // its scroll bar.
 void FadeScrollEnd(const ImRect& window, const ImRect& area);
+// Starts reading it for a window of `width` x `height` pixels, before the window is shown (no ImGui needed).
+void PrefetchBackdrop(int width, int height);
+// Waits up to `timeout_ms` for what PrefetchBackdrop asked for. What is ready then is on the first frame, without fading
+// in: the window opens with its picture instead of a black background.
+void WaitForBackdrop(int timeout_ms);
 // It is being read, or fading in: keep drawing.
 bool BackdropBusy();
 void ReleaseBackdrop();

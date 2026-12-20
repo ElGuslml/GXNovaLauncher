@@ -1171,6 +1171,25 @@ struct Texts {
   const char* version_newer_title;  // %s: the version
   const char* version_older_text;  // %s: the chosen version, %s: the installed one
   const char* version_newer_text;  // %s: the chosen version, %s: the installed one
+  // GXNova's modules under RecompLauncher (gxnova_mode.h): who does what now, the data of before (data_import.h).
+  const char* gx_updates_by_recomplauncher;
+  const char* gx_saves_by_recomplauncher;
+  const char* gx_gameinput_by_hand;
+  const char* gx_open_game_folder;
+  const char* gx_setup_missing;
+  const char* gx_data_title;
+  const char* gx_data_text;
+  const char* gx_data_action;
+  const char* gx_not_now;
+  const char* gx_data_button;
+  const char* gx_data_done;
+  const char* gx_data_failed;  // %s: why
+  const char* gx_data_working_title;
+  const char* gx_data_working_text;
+  const char* gx_data_ready_title;
+  const char* gx_data_ready_text;  // %d: profiles copied, %d: items moved, %d: seconds before the new start
+  const char* gx_restart_now;
+  const char* gx_data_failed_title;
 };
 
 // The Windows display language as an XLanguage id, like the SDK's user_language: 1 English, 3 German,

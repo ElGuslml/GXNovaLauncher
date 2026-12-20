@@ -77,7 +77,11 @@ struct Store {
 
 // %APPDATA%\ElGuslml Recomps (empty if Windows does not say where %APPDATA% is), or the folder the environment
 // variable ELGUSLML_RECOMPS_DIR names (tests: a store apart from the player's; the game inherits it from the launcher).
+// Started by RecompLauncher with the game's recomplauncher.json: a store of the game's own in RecompLauncher's data
+// folder (gxnova_mode.h's DataProfileStore), unless ELGUSLML_RECOMPS_DIR names one.
 std::filesystem::path StoreFolder();
+// The store every launcher shares standalone, %APPDATA%\ElGuslml Recomps, whatever the mode (data_import.h).
+std::filesystem::path SharedStoreFolder();
 
 // The store as it is on disk; an empty one (found false) if it does not exist yet.
 Store Load();
@@ -146,6 +150,12 @@ struct GameProfile {
   std::string name;
 };
 std::optional<GameProfile> ForGame(const std::filesystem::path& user_data);
+
+// After the migration the installation's own unlock files (<user data>\achievements\<TITLEID>.toml) are stale: the
+// game writes the profile's. They are renamed <TITLEID>.toml.migrated, so that a launcher looking for unlock files by
+// name (RecompLauncher, GHWoR-Ultimate-Edition issue #24) no longer takes them for the game's. Migrate does it; a
+// launcher does it again for an installation migrated before. The number renamed.
+int SetAsideOldUnlocks(const std::filesystem::path& user_data);
 
 // The migration. The profile already has saves or settings of a title the installation has data of: the player
 // chooses which to keep.

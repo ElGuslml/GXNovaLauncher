@@ -477,7 +477,11 @@ struct Settings {
   std::vector<Size> window_sizes;  // of the chosen monitor (physical pixels)
   unsigned primary_dpi = 96;
   bool has_vulkan = false;  // vulkan-1.dll present (ships with the video driver)
+  // The options file: next to the program standalone, in RecompLauncher's data folder when it started the launcher
+  // with the game's recomplauncher.json (gxnova_mode.h). The game's base settings (game::kConfigFile) beside it.
   std::filesystem::path options_path;
+  // The program's folder (the game's files, gxnova.dll, the release's files).
+  std::filesystem::path exe_dir;
 
   const Monitor& CurrentMonitor() const;
   Size OutputSize() const;

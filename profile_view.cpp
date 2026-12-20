@@ -172,6 +172,14 @@ void App::LoadProfileGames() {
   if (!store_.Current()) {
     return;
   }
+  // A reading still running is not replaced: its future would wait for it on the window's thread (122 ms at a start).
+  // It is read again when it ends.
+  if (profile_games_loading_.valid() &&
+      profile_games_loading_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    profile_games_again_ = true;
+    return;
+  }
+  profile_games_again_ = false;
   profiles::Store store = store_;
   uint32_t language = language_;
   profile_games_loading_ = std::async(std::launch::async, [store, language] {
@@ -223,6 +231,9 @@ void App::PollProfileGames() {
     gfx::DestroyTexture(game.picture);
   }
   ProfileGamesRead read = profile_games_loading_.get();
+  if (profile_games_again_) {
+    LoadProfileGames();
+  }
   profile_games_ = std::move(read.games);
   profile_gamerscores_ = std::move(read.gamerscores);
   for (ProfileGame& game : profile_games_) {

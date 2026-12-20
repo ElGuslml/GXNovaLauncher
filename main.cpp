@@ -52,6 +52,8 @@
 #include "controllers.h"
 #include "launcher_log.h"
 #include "launcher_version.h"
+#include "prepare.h"
+#include "ui/backdrop.h"
 #include "ui/gfx.h"
 #include "ui/keyboard.h"
 #include "ui/ui.h"
@@ -390,6 +392,13 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   if (std::wstring arguments = ForwardedArguments(); !arguments.empty()) {
     launcher::Log("arguments:%s", launcher::LogText(arguments).c_str());
   }
+  launcher::Log("mode: %s", gxnova::ModeName(gxnova::CurrentMode()));
+  // RecompLauncher's setup step (prepare.h): no window.
+  if (gxnova::HasArgument(launcher::kPrepareArgument)) {
+    const int code = launcher::RunPrepare(exe_dir);
+    launcher::Log("prepare: exit code %d", code);
+    return code;
+  }
   launcher::Settings settings = launcher::LoadSettings(exe_dir);
   uint32_t language = launcher::TextsLanguage(settings.o.launcher_language);
   const launcher::Texts& t = launcher::TextsFor(language);
@@ -443,6 +452,21 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   }
   if (fullscreen) {
     SDL_SetWindowFullscreen(window, true);
+  }
+
+  // The background picture read while Direct3D, the fonts and the App start, at the size the window will have when it
+  // is shown (a full screen's is its monitor's): the first frame has it.
+  {
+    int width = window_width;
+    int height = window_height;
+    if (fullscreen) {
+      width = monitor_info.rcMonitor.right - monitor_info.rcMonitor.left;
+      height = monitor_info.rcMonitor.bottom - monitor_info.rcMonitor.top;
+    } else if (settings.o.ui_maximized) {
+      width = work_width;
+      height = work_height;
+    }
+    ui::PrefetchBackdrop(width, height);
   }
 
   HWND hwnd = HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
@@ -528,6 +552,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       LogGamepads("after GameInput's installer");
     }
     // Play: the game starts, and the launcher stays.
+    if (app.result() == App::Result::kPlay && app.RefusePlayWithoutSetup()) {
+      continue;
+    }
     if (app.result() == App::Result::kPlay) {
       if (!save()) {
         ShowError(Formatted(app.texts().save_failed, launcher::game::kOptionsFile).c_str());
@@ -721,6 +748,19 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
 
     int pixel_width = 0;
     int pixel_height = 0;
+    if (!shown) {
+      // Shown before its first frame, which is then drawn at the size it has on screen: drawn while hidden it was at
+      // the windowed size, and a full screen showed it for a moment in its corner on black. Its background picture
+      // first (PrefetchBackdrop), for half a second at most.
+      ui::WaitForBackdrop(500);
+      SDL_ShowWindow(window);
+      SDL_RaiseWindow(window);
+      shown = true;
+      int shown_width = 0;
+      int shown_height = 0;
+      SDL_GetWindowSizeInPixels(window, &shown_width, &shown_height);
+      if (shown_width > 0 && shown_height > 0) ui::gfx::Resize(shown_width, shown_height);
+    }
     SDL_GetWindowSizeInPixels(window, &pixel_width, &pixel_height);
     if (float s = ScaleFor(pixel_width, pixel_height); s != scale) {
       scale = s;
@@ -793,14 +833,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       window_frames = 0;
       window_events.clear();
     }
-    if (!shown) {
-      SDL_ShowWindow(window);
-      SDL_RaiseWindow(window);
-      shown = true;
-    }
   }
 
-  launcher::Log(app.result() == App::Result::kRestart ? "closing for the new version" : "closing");
+  launcher::Log(app.result() == App::Result::kRestart ? "closing to start again" : "closing");
   watchdog.Closing();
   launcher::Log(save() ? "options saved" : "the options could not be saved");
   // After an update: the new launcher, in place of this one. This process waits for it (and is gone only then), so
@@ -810,7 +845,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   if (app.result() == App::Result::kRestart) {
     std::wstring arguments = ArgumentsWithout({L"--launcher_updated_from", L"--launcher_first_run"});
     std::string from = app.UpdatedFromArgument();
-    arguments += L" " + std::wstring(from.begin(), from.end());
+    if (!from.empty()) arguments += L" " + std::wstring(from.begin(), from.end());
     // The launcher's own program when there is one (every version ships it, gxnova_host.cpp since GXNova): opened from
     // the game's, an older version installed from Settings > Updates would start the game (its program had no
     // launcher before GXNova).
@@ -836,6 +871,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   SDL_Quit();
   launcher::Log("closed");
   if (restarted) {
+    watchdog.Stop();
     WaitForSingleObject(next.handle(), INFINITE);
     return int(next.ExitCode());
   }

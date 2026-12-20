@@ -10,6 +10,7 @@
 
 #include "app.h"
 #include "game.h"
+#include "launcher_log.h"
 #include "pages.h"
 #include "ui/backdrop.h"
 #include "ui/board.h"
@@ -385,7 +386,7 @@ void App::HomeNotice(const ImRect& window) {
     ItemState state = Item("##logs", link);
     DrawLabel(kLink, link.Min, state.hovered ? Hex(0xFFE3E1) : Hex(0xFFB3AE), t_.open_logs, link.GetHeight());
     if (state.focused) FocusHalo(link, 8.0f, 3.0f, 3.0f);
-    if (state.pressed) OpenFolder(exe_dir_ / L"logs");
+    if (state.pressed) OpenFolder(LogFolder().empty() ? exe_dir_ / L"logs" : LogFolder());
   }
   ItemState state = Item("##close_notice", close);
   if (state.hovered) draw->AddCircleFilled(close.GetCenter(), Px(20.0f), Hex(0xFFFFFF, 26), 40);
