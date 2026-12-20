@@ -19,6 +19,13 @@ struct FrameRate {
   int fps;  // 0: "Unlimited" (launcher 3.31), the game's own ceiling
 };
 
+// One of the game's own venues (game.h's kGameVenues, the Guitar Hero module's Customize > Stage): the game's key for
+// it, as the list of those switched off has it (kGameVenuesOffCvar), and its name.
+struct GameVenue {
+  const char* id;
+  const char* name;
+};
+
 // A language of the game (game.h's kLanguages, the Game page's language row): an XLanguage id (user_language:
 // 1 English, 2 Japanese, 3 German, 4 French, 5 Spanish, 6 Italian, 7 Korean, 8 Traditional Chinese, 9 Portuguese,
 // 10 Simplified Chinese, 11 Polish, 12 Russian) with its name in its own words (UTF-8; the launcher draws other scripts
@@ -370,6 +377,12 @@ inline constexpr bool kCharacterImport = false;
 // The Mods tab's Highway section's preview (launcher 3.30), the Guitar Hero module's. False: the section has the game's
 // switches only, where it has any.
 inline constexpr bool kHighwayPreview = false;
+// The Guitar Hero module's Customize > Stage, the game's own venues (GHWoRRecomp's local_docs/179): a group that folds
+// (named kGameVenuesName), a switch per venue, those switched off written to kGameVenuesOffCvar ('|' between their
+// ids). The game leaves them out of its venue lists and of the venues it picks itself. Empty: no group.
+inline constexpr std::span<const GameVenue> kGameVenues{};
+inline constexpr const char* kGameVenuesName = "";
+inline constexpr const char* kGameVenuesOffCvar = nullptr;
 // The Guitar Hero module's content index of every package (dlc_index.h; GHWoRRecomp's local_docs/159): the games of
 // Guitar Hero 5's engine load the song lists of one package only, the one whose content index (cdl<N>.pak) has the
 // highest number, so a community package's songs were missing whenever another package's number was higher. Before

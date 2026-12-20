@@ -34,6 +34,8 @@ struct GuitarHeroOptions {
   // venues left out, by their ids (imported_instruments_off, imported_venues_off, '|' between them).
   std::vector<std::string> instruments_off;
   std::vector<std::string> venues_off;
+  // Customize > Stage, the game's own venues switched off (game::kGameVenuesOffCvar, their ids, '|' between them).
+  std::vector<std::string> game_venues_off;
   // GXNova's DLC > Import, a game's page: its songs switched off (imported_songs_off, their names: dlc451, ...), its
   // venues' encore stages switched off (imported_venue_encores_off, venue ids) and its highway pictures switched off
   // (kHighwayGallery.hidden_cvar, file names).

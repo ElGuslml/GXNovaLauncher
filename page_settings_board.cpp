@@ -401,11 +401,20 @@ void App::SettingsBoard(const ImRect& window) {
     const bool editing = changeable(row) && RowEditing(id);
     if (state.pressed) {
       selected = i;
-      if (row.activate) {
+      if (row.fold) {
+        // A group that folds (Customize > Stage's venues): A or a click opens or closes it.
+        row.fold();
+      } else if (row.activate) {
         row.activate();
       } else if (PressedByNav() && changeable(row)) {
         SetRowEditing(editing ? 0 : id);
       }
+    }
+    // X on a group that folds, chosen: all its rows on, or off when all are (the footer's hint).
+    if (row.fold && on && !popup && Pressed(PadButton::kX)) {
+      row.index = row.index == 0 ? 1 : 0;
+      row.apply(row.index);
+      changed = true;
     }
     if (g.NavId == id && g.NavMoveSubmitted) {
       if (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right) {
@@ -430,6 +439,12 @@ void App::SettingsBoard(const ImRect& window) {
     }
     const float cy = r.GetCenter().y;
     float label_x = r.Min.x + Px(20.0f);
+    if (row.fold) {
+      // A group that folds: its chevron before its title.
+      DrawIcon(row.open ? Icon::kChevronDown : Icon::kChevronRight, ImVec2(label_x, cy - Px(10.0f)), 20.0f,
+               on ? col::kText : ink::kWarmQuiet, 2.0f);
+      label_x += Px(20.0f + 12.0f);
+    }
     if (row.child) {
       constexpr Type kMark{Font::kMono, 18};
       LabelMid(kMark, label_x + Px(18.0f), cy, on ? ink::kWarmNote : kChildMark, "\xE2\x94\x94");
@@ -475,7 +490,9 @@ void App::SettingsBoard(const ImRect& window) {
         LabelMid(kArrow, x - aw, cy - Px(1.0f), arrow_color, "\xE2\x80\xBA");
         x -= aw + gap;
       }
-      std::string value = Ellipsize(value_type, row.Value(), r.GetWidth() * 0.42f);
+      // A group that folds shows how many of its rows are on ("13 of 13 on"), not one value for all of them.
+      std::string value = Ellipsize(value_type, row.fold && !row.count.empty() ? row.count : row.Value(),
+                                    r.GetWidth() * 0.42f);
       if (row.icon != Icon::kNone) {
         x -= Px(18.0f);
         DrawIcon(row.icon, ImVec2(x, cy - Px(9.0f)), 18.0f, row.icon == Icon::kCheck ? col::kAccent : ink::kWarm, 1.9f);

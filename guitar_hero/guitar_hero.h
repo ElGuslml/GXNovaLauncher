@@ -112,6 +112,7 @@ class GuitarHero final : public Module {
   void Foot(const SectionLayout& at, const char* note, bool error = false);
   void HighwayRows(SettingsRows& rows);
   void StageRows(SettingsRows& rows);
+  void GameVenueRows(SettingsRows& rows);
   void InstrumentRows(SettingsRows& rows);
 
   // The Mods tab's Highway section (launcher 3.30, page_highway.cpp; game::kHighwayPreview): the preview at the rows'

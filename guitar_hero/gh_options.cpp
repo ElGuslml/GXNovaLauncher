@@ -112,6 +112,7 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
     }
     if (o.highway_recent.size() > kHighwayRecentCount) o.highway_recent.resize(kHighwayRecentCount);
   }
+  if (game::kGameVenuesOffCvar) o.game_venues_off = SplitList(GetEscapedString(c, game::kGameVenuesOffCvar), '|');
   if (game::kCharacterImport) {
     o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
     o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
@@ -201,6 +202,10 @@ void SaveModuleOptions(std::ostream& f) {
     f << gallery.dim_cvar << " = \"" << o.highway_dim << "\"\n";
     f << gallery.image_dims_cvar << " = \"" << Escaped(JoinList(dims)) << "\"\n";
     if (gallery.hidden_cvar) f << gallery.hidden_cvar << " = \"" << Escaped(JoinList(o.highways_hidden)) << "\"\n";
+  }
+  // Customize > Stage, the game's own venues switched off: the game reads it at its start.
+  if (game::kGameVenuesOffCvar) {
+    f << game::kGameVenuesOffCvar << " = \"" << Escaped(JoinList(o.game_venues_off)) << "\"\n";
   }
   // The imported characters left out (launcher next, game::kCharacterImport): the game reads it at its start.
   if (game::kCharacterImport) {

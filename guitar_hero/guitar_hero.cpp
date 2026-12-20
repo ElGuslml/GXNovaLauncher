@@ -379,6 +379,7 @@ void GuitarHero::StageRows(SettingsRows& rows) {
   if (!app_.old_pages_) {
     rows.Group(gt().gx_group_around_band);
     rows.Toggles(game::ToggleGroup::kModsStage);
+    GameVenueRows(rows);
     return;
   }
   rows.Toggles(game::ToggleGroup::kModsStage);
@@ -427,6 +428,15 @@ void GuitarHero::StageRows(SettingsRows& rows) {
   }
 }
 
+// The game's own venues (game::kGameVenues; GHWoRRecomp's local_docs/179): a group that folds, a switch each.
+void GuitarHero::GameVenueRows(SettingsRows& rows) {
+  if (std::empty(game::kGameVenues)) return;
+  std::vector<FoldItem> items;
+  for (const game::GameVenue& venue : game::kGameVenues) items.push_back({venue.id, venue.name, gt().venues_game_hint});
+  rows.Group(gt().venues_game_title);
+  rows.Fold("venues:game", game::kGameVenuesName, gt().venues_game_help, own_.game_venues_off, items);
+}
+
 void GuitarHero::InstrumentRows(SettingsRows& rows) {
   // The imported guitars and basses (GHWoRRecomp 2026-12-02): a game's row that folds, its instruments under it, a
   // switch each (imported_instruments_off).
@@ -456,6 +466,7 @@ void GuitarHero::ResetPage(Page page) {
       break;
     case Page::kModsStage:
       own_.venues_off.clear();
+      own_.game_venues_off.clear();
       for (auto& [cvar, percent] : own_.venue_brightness) percent = 100;
       break;
     case Page::kModsInstruments:

@@ -147,6 +147,10 @@ struct GuitarHeroTexts {
   const char* instruments_hint_all;
   const char* venues_imported_hint;
   const char* venues_imported_help;
+  // Customize > Stage: the game's own venues (game::kGameVenues), their group's title, a venue's line and the help (Y).
+  const char* venues_game_title;
+  const char* venues_game_hint;
+  const char* venues_game_help;
   // Mods > Stage: a game's imported venues' brightness, the first row under the game (its line and its help, Y).
   const char* venues_brightness;
   const char* venues_brightness_sub;
