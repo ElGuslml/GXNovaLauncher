@@ -21,6 +21,12 @@
 
 set(RECOMP_LAUNCHER_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
+# include/ has what a game includes (game_types.h, gxnova.h, ...); src/ is the launcher's own. The root stays in the list
+# for what is named from it: "fonts/..." in a game's resource script and "thirdparty/..." in the sources.
+set(RECOMP_LAUNCHER_INCLUDE_DIRS "${RECOMP_LAUNCHER_DIR}/include" "${RECOMP_LAUNCHER_DIR}/src/core"
+    "${RECOMP_LAUNCHER_DIR}/src/pages" "${RECOMP_LAUNCHER_DIR}/src/services" "${RECOMP_LAUNCHER_DIR}/src"
+    "${RECOMP_LAUNCHER_DIR}")
+
 # audio_file.h (Ogg Vorbis, Opus, MP3, WAV), for the launcher and for a game that plays the player's own songs: the target
 # recomp_launcher_audio.
 function(recomp_launcher_audio)
@@ -35,18 +41,18 @@ function(recomp_launcher_audio)
   target_include_directories(recomp_launcher_opus PUBLIC "${dir}/thirdparty/opus/include")
   target_include_directories(recomp_launcher_opus PRIVATE "${dir}/thirdparty/opus/celt" "${dir}/thirdparty/opus/silk")
   target_compile_options(recomp_launcher_opus PRIVATE -w)
-  add_library(recomp_launcher_audio STATIC "${dir}/guitar_hero/audio_file.cpp"
-      "${dir}/guitar_hero/vorbis.cpp" "${dir}/guitar_hero/loudness.cpp")
+  add_library(recomp_launcher_audio STATIC "${dir}/modules/guitar_hero/audio_file.cpp"
+      "${dir}/modules/guitar_hero/vorbis.cpp" "${dir}/modules/guitar_hero/loudness.cpp")
   target_compile_definitions(recomp_launcher_audio PRIVATE UNICODE _UNICODE NOMINMAX)
-  target_include_directories(recomp_launcher_audio PUBLIC "${dir}/guitar_hero" PRIVATE "${dir}")
+  target_include_directories(recomp_launcher_audio PUBLIC "${dir}/modules/guitar_hero" PRIVATE "${dir}")
   target_link_libraries(recomp_launcher_audio PRIVATE recomp_launcher_opus)
 endfunction()
 
-# The Guitar Hero module (guitar_hero/): the note highway's preview and pictures, the imports from other Guitar Hero
+# The Guitar Hero module (modules/guitar_hero/): the note highway's preview and pictures, the imports from other Guitar Hero
 # games, the Custom tab.
 function(recomp_launcher_add_guitar_hero target)
   set(dir "${RECOMP_LAUNCHER_DIR}")
-  set(module "${dir}/guitar_hero")
+  set(module "${dir}/modules/guitar_hero")
   target_sources(${target} PRIVATE
       "${module}/guitar_hero.cpp"
       "${module}/gh_options.cpp"
@@ -128,56 +134,56 @@ function(recomp_launcher_add target)
   # The launcher: gxnova.dll (gxnova.h).
   set(dll ${target}_dll)
   add_library(${dll} SHARED
-      "${dir}/main.cpp"
-      "${dir}/launcher_log.cpp"
-      "${dir}/app.cpp"
-      "${dir}/shell.cpp"
-      "${dir}/board_shell.cpp"
-      "${dir}/settings.cpp"
-      "${dir}/texts.cpp"
-      "${dir}/page_home.cpp"
-      "${dir}/page_settings.cpp"
-      "${dir}/page_settings_board.cpp"
-      "${dir}/page_controls.cpp"
-      "${dir}/page_controls_board.cpp"
-      "${dir}/controllers.cpp"
-      "${dir}/page_keyboard.cpp"
-      "${dir}/page_microphone.cpp"
-      "${dir}/page_updates.cpp"
-      "${dir}/page_achievements.cpp"
-      "${dir}/page_install.cpp"
-      "${dir}/page_dlc.cpp"
-      "${dir}/page_dlc_board.cpp"
-      "${dir}/page_dlc_install.cpp"
-      "${dir}/dlc.cpp"
-      "${dir}/page_mod_packs.cpp"
-      "${dir}/page_mod_packs_board.cpp"
-      "${dir}/mod_packs.cpp"
-      "${dir}/page_pipelines.cpp"
-      "${dir}/pipelines.cpp"
-      "${dir}/iso.cpp"
-      "${dir}/install.cpp"
-      "${dir}/achievements.cpp"
-      "${dir}/net.cpp"
-      "${dir}/updater.cpp"
-      "${dir}/zip.cpp"
-      "${dir}/profile_store.cpp"
-      "${dir}/save_backups.cpp"
-      "${dir}/data_import.cpp"
-      "${dir}/prepare.cpp"
-      "${dir}/page_saves.cpp"
-      "${dir}/page_profile.cpp"
-      "${dir}/page_profiles.cpp"
-      "${dir}/page_profile_summary.cpp"
-      "${dir}/page_profile_game.cpp"
-      "${dir}/page_profile_edit.cpp"
-      "${dir}/profile_view.cpp"
-      "${dir}/picture.cpp"
-      "${dir}/ui/gfx.cpp"
-      "${dir}/ui/ui.cpp"
-      "${dir}/ui/board.cpp"
-      "${dir}/ui/backdrop.cpp"
-      "${dir}/ui/keyboard.cpp"
+      "${dir}/src/core/main.cpp"
+      "${dir}/src/core/launcher_log.cpp"
+      "${dir}/src/core/app.cpp"
+      "${dir}/src/core/shell.cpp"
+      "${dir}/src/core/board_shell.cpp"
+      "${dir}/src/core/settings.cpp"
+      "${dir}/src/core/texts.cpp"
+      "${dir}/src/pages/page_home.cpp"
+      "${dir}/src/pages/page_settings.cpp"
+      "${dir}/src/pages/page_settings_board.cpp"
+      "${dir}/src/pages/page_controls.cpp"
+      "${dir}/src/pages/page_controls_board.cpp"
+      "${dir}/src/services/controllers.cpp"
+      "${dir}/src/pages/page_keyboard.cpp"
+      "${dir}/src/pages/page_microphone.cpp"
+      "${dir}/src/pages/page_updates.cpp"
+      "${dir}/src/pages/page_achievements.cpp"
+      "${dir}/src/pages/page_install.cpp"
+      "${dir}/src/pages/page_dlc.cpp"
+      "${dir}/src/pages/page_dlc_board.cpp"
+      "${dir}/src/pages/page_dlc_install.cpp"
+      "${dir}/src/services/dlc.cpp"
+      "${dir}/src/pages/page_mod_packs.cpp"
+      "${dir}/src/pages/page_mod_packs_board.cpp"
+      "${dir}/src/services/mod_packs.cpp"
+      "${dir}/src/pages/page_pipelines.cpp"
+      "${dir}/src/services/pipelines.cpp"
+      "${dir}/src/services/iso.cpp"
+      "${dir}/src/services/install.cpp"
+      "${dir}/src/services/achievements.cpp"
+      "${dir}/src/services/net.cpp"
+      "${dir}/src/services/updater.cpp"
+      "${dir}/src/services/zip.cpp"
+      "${dir}/src/services/profile_store.cpp"
+      "${dir}/src/services/save_backups.cpp"
+      "${dir}/src/services/data_import.cpp"
+      "${dir}/src/services/prepare.cpp"
+      "${dir}/src/pages/page_saves.cpp"
+      "${dir}/src/pages/page_profile.cpp"
+      "${dir}/src/pages/page_profiles.cpp"
+      "${dir}/src/pages/page_profile_summary.cpp"
+      "${dir}/src/pages/page_profile_game.cpp"
+      "${dir}/src/pages/page_profile_edit.cpp"
+      "${dir}/src/pages/profile_view.cpp"
+      "${dir}/src/services/picture.cpp"
+      "${dir}/src/ui/gfx.cpp"
+      "${dir}/src/ui/ui.cpp"
+      "${dir}/src/ui/board.cpp"
+      "${dir}/src/ui/backdrop.cpp"
+      "${dir}/src/ui/keyboard.cpp"
       "${ARG_GAME_DIR}/game.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_sdl3.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp"
@@ -185,7 +191,7 @@ function(recomp_launcher_add target)
   set_target_properties(${dll} PROPERTIES OUTPUT_NAME "gxnova" PREFIX "" DEBUG_POSTFIX "" RELWITHDEBINFO_POSTFIX "")
   # The module (module.h): one at most, its files in a folder of its own.
   if(NOT ARG_MODULES)
-    target_sources(${dll} PRIVATE "${dir}/module_none.cpp")
+    target_sources(${dll} PRIVATE "${dir}/src/core/module_none.cpp")
   elseif(ARG_MODULES STREQUAL "guitar_hero")
     recomp_launcher_add_guitar_hero(${dll})
   else()
@@ -196,8 +202,8 @@ function(recomp_launcher_add target)
     target_compile_definitions(${dll} PRIVATE LAUNCHER_DEFAULT_GAME_ROOT="${ARG_DEFAULT_GAME_ROOT}")
   endif()
   # The game's folder first: its game.h and palette.h are what the common code includes.
-  target_include_directories(${dll} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS} "${dir}/thirdparty/nanosvg"
-      "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
+  target_include_directories(${dll} PRIVATE "${ARG_GAME_DIR}" ${RECOMP_LAUNCHER_INCLUDE_DIRS} ${ARG_INCLUDE_DIRS}
+      "${dir}/thirdparty/nanosvg" "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/imgui/backends" "${ARG_SDK_DIR}/thirdparty/tomlplusplus"
       "${ARG_SDK_DIR}/thirdparty/inja/third_party/include" "${ARG_SDK_DIR}/thirdparty/stb")
   # Dear ImGui: the SDK's imgui target where it has one (before 0.13); SDK 0.13 builds it into its rexbase library for
   # the game, so the launcher compiles its sources itself, with ImGui's default configuration.
@@ -231,24 +237,24 @@ function(recomp_launcher_add target)
 
   # The launcher's own program, which opens it. The game's resource script gives it its icon and file properties, and
   # with GXNOVA_HOST defined leaves the fonts and the art to the DLL.
-  add_executable(${target} WIN32 "${dir}/gxnova_host.cpp" "${ARG_RC}")
+  add_executable(${target} WIN32 "${dir}/src/core/gxnova_host.cpp" "${ARG_RC}")
   set_target_properties(${target} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
   target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX GXNOVA_HOST=1
       "$<$<COMPILE_LANGUAGE:CXX>:GXNOVA_HOST_NAME=L\"${ARG_OUTPUT_NAME}\">")
-  target_include_directories(${target} PRIVATE "${ARG_GAME_DIR}" "${dir}" ${ARG_INCLUDE_DIRS})
+  target_include_directories(${target} PRIVATE "${ARG_GAME_DIR}" "${dir}/include" "${dir}" ${ARG_INCLUDE_DIRS})
   add_dependencies(${target} ${dll})
   # The launcher inside the game's own program: its main calls gxnova::OpenLauncher (gxnova.h) first.
   if(ARG_IN_GAME)
     target_compile_definitions(${dll} PRIVATE GXNOVA_IN_GAME=1)
     target_compile_definitions(${ARG_IN_GAME} PRIVATE GXNOVA_IN_GAME=1)
-    target_include_directories(${ARG_IN_GAME} PRIVATE "${dir}")
+    target_include_directories(${ARG_IN_GAME} PRIVATE "${dir}/include")
     add_dependencies(${ARG_IN_GAME} ${dll})
   endif()
 
   # The resource compiler gets the same include directories, where it also looks for the files a resource names: the
   # script finds "fonts/..." here and "art/..." in the game's folder. A change to any of them rebuilds the resources.
   file(GLOB resources CONFIGURE_DEPENDS "${dir}/fonts/*.ttf" "${ARG_GAME_DIR}/art/*.svg"
-      "${ARG_GAME_DIR}/art/*.jpg" "${dir}/launcher_version.h")
+      "${ARG_GAME_DIR}/art/*.jpg" "${dir}/include/launcher_version.h")
   set_source_files_properties("${ARG_RC}" PROPERTIES OBJECT_DEPENDS "${resources}")
 endfunction()
 
@@ -257,7 +263,7 @@ function(recomp_launcher_add_profiles target)
   if(NOT ARG_SDK_DIR)
     message(FATAL_ERROR "recomp_launcher_add_profiles(${target}): SDK_DIR is missing")
   endif()
-  target_sources(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}/profile_store.cpp")
-  target_include_directories(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}" "${ARG_SDK_DIR}/thirdparty/tomlplusplus")
+  target_sources(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}/src/services/profile_store.cpp")
+  target_include_directories(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}/include" "${ARG_SDK_DIR}/thirdparty/tomlplusplus")
   target_link_libraries(${target} PRIVATE shell32 ole32)
 endfunction()
