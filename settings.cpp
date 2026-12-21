@@ -113,6 +113,8 @@ void ResetGame(Options& o) {
   Options defaults;
   o.launcher_language = defaults.launcher_language;
   o.language = SystemGameLanguage();
+  o.streamer = defaults.streamer;
+  o.streamer_format = game::kStreamer.default_format;
   ResetToggles(o, {game::ToggleGroup::kStart, game::ToggleGroup::kGame});
 }
 
@@ -693,6 +695,11 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   }
   o.audio_volume = std::clamp(GetInt(c, "audio_volume", 100), 0, 200);
   o.audio_mute_unfocused = GetBool(c, "audio_mute_unfocused", false);
+  if (game::kStreamer.on_cvar) {
+    o.streamer = GetBool(c, game::kStreamer.on_cvar, false);
+    o.streamer_format = GetEscapedString(c, game::kStreamer.format_cvar);
+    if (o.streamer_format.empty()) o.streamer_format = game::kStreamer.default_format;
+  }
   if (game::kHasOnline) {
     // Joining when online_host names a friend; hosting otherwise, the friend's address kept in launcher_online_address.
     o.online = GetBool(c, "online_play", false);
@@ -1358,6 +1365,11 @@ bool SaveOptions(const Settings& s) {
     << "\"\n";
   f << "audio_volume = " << std::clamp(o.audio_volume, 0, 200) << "\n";
   f << "audio_mute_unfocused = " << boolean(o.audio_mute_unfocused) << "\n";
+  // Settings > General's streamer mode (game::kStreamer): the game reads both at its start.
+  if (game::kStreamer.on_cvar) {
+    f << game::kStreamer.on_cvar << " = " << boolean(o.streamer) << "\n";
+    f << game::kStreamer.format_cvar << " = \"" << Escaped(o.streamer_format) << "\"\n";
+  }
   if (game::kHasOnline) {
     // Settings > Online (the SDK's online_play, experimental): hosting (online_host "") or joining the friend's game at
     // its address; the UDP port; Steam's friends, invites and relays (rexsteam.exe). The friend's address is kept.

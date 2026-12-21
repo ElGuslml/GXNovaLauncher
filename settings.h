@@ -214,6 +214,9 @@ struct Options {
   // game hosts (online_host "") or joins the friend at `online_address` ("a.b.c.d:port": online_host), through its
   // UDP port (online_port); Steam adds the Steam friends, invites and relays (online_steam: rexsteam.exe, experimental).
   // The friend's address is kept while hosting (launcher_online_address).
+  // Settings > General's streamer mode (game::kStreamer): on, and its text's format ("" = the game's default).
+  bool streamer = false;
+  std::string streamer_format;
   bool online = false;
   bool online_join = false;
   std::string online_address;

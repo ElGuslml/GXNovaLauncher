@@ -1290,6 +1290,68 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
     toggle_rows(game::ToggleGroup::kStart);
     group(t_.group_game_other);
     toggle_rows(game::ToggleGroup::kGame);
+    // The streamer mode (game::kStreamer): the song playing in a text file for OBS.
+    if (game::kStreamer.on_cvar) {
+      group(t_.group_streamer);
+      {
+        OptionRow row;
+        row.id = "streamer";
+        row.title = t_.streamer;
+        row.sub = t_.streamer_hint;
+        row.help = t_.streamer_help;
+        row.values = {t_.on, t_.off};
+        row.is_switch = true;
+        row.index = o.streamer ? 0 : 1;
+        row.apply = [&o](int index) { o.streamer = index == 0; };
+        push(std::move(row));
+      }
+      {
+        // Its text, with placeholders, typed in a sheet (empty = the default).
+        OptionRow row;
+        row.id = "streamer_format";
+        row.title = t_.streamer_format;
+        row.sub = t_.streamer_format_hint;
+        row.help = t_.streamer_format_help;
+        row.values = {o.streamer_format};
+        row.icon = Icon::kPencil;
+        row.child = true;
+        row.activate = [this] {
+          OpenTextSheet(t_.group_streamer, t_.streamer_format, t_.streamer_format_sheet, settings_.o.streamer_format,
+                        game::kStreamer.default_format, 120, [this](const std::string& text) -> std::string {
+                          const bool blank = text.find_first_not_of(' ') == std::string::npos;
+                          settings_.o.streamer_format = blank ? std::string(game::kStreamer.default_format) : text;
+                          Changed();
+                          return {};
+                        });
+        };
+        if (!o.streamer) {
+          row.locked = true;
+          row.locked_value = row.Value();
+          row.activate = nullptr;
+          row.icon = Icon::kNone;
+        }
+        push(std::move(row));
+      }
+      {
+        // The folder of its file, opened (made first).
+        const std::filesystem::path folder = GameUserDataFolder(exe_dir_) / game::kStreamer.folder;
+        OptionRow row;
+        row.id = "streamer_folder";
+        row.title = t_.streamer_folder;
+        row.sub = t_.streamer_folder_hint;
+        row.help = t_.streamer_folder_hint;
+        const std::u8string shown = (folder / "currentsong.txt").u8string();
+        row.values = {std::string(shown.begin(), shown.end())};
+        row.icon = Icon::kFolder;
+        row.child = true;
+        row.activate = [folder] {
+          std::error_code ec;
+          std::filesystem::create_directories(folder, ec);
+          OpenFolder(folder);
+        };
+        push(std::move(row));
+      }
+    }
     // GXNova: the tools (Customize had them in the older pages) under General.
     if (!old_pages_) {
       group(t_.group_tools);

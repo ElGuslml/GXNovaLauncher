@@ -771,6 +771,18 @@ struct Texts {
   const char* group_language;
   const char* group_start;
   const char* group_game_other;  // the Game category's last group (game::ToggleGroup::kGame)
+  // The streamer mode (game::kStreamer): its group, its switch, its format (a row, its help with the placeholders, the
+  // sheet's text) and the row that opens its folder.
+  const char* group_streamer;
+  const char* streamer;
+  const char* streamer_hint;
+  const char* streamer_help;
+  const char* streamer_format;
+  const char* streamer_format_hint;
+  const char* streamer_format_help;
+  const char* streamer_format_sheet;
+  const char* streamer_folder;
+  const char* streamer_folder_hint;
   const char* group_sound;
   const char* group_tools;
   // Launcher 3.29: the Mods category's groups of the note highway and the stage (game::ToggleGroup::kModsHighway,

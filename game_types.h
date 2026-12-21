@@ -19,6 +19,16 @@ struct FrameRate {
   int fps;  // 0: "Unlimited" (launcher 3.31), the game's own ceiling
 };
 
+// Settings > General's streamer mode (game.h's kStreamer): the game writes the song playing to a text file for OBS. Its
+// switch's cvar, its format's (a text with placeholders: %s the song, %a the artist, ...) and that format's
+// default, and the folder in the game's user data where the file is (a row opens it).
+struct StreamerMode {
+  const char* on_cvar = nullptr;
+  const char* format_cvar = nullptr;
+  const char* default_format = "";
+  const char* folder = "";
+};
+
 // One of the game's own venues (game.h's kGameVenues, the Guitar Hero module's Customize > Stage): the game's key for
 // it, as the list of those switched off has it (kGameVenuesOffCvar), and its name.
 struct GameVenue {
@@ -381,6 +391,8 @@ inline constexpr bool kHighwayPreview = false;
 // (named kGameVenuesName), a switch per venue, those switched off written to kGameVenuesOffCvar ('|' between their
 // ids). The game leaves them out of its venue lists and of the venues it picks itself. Empty: no group.
 inline constexpr std::span<const GameVenue> kGameVenues{};
+// Settings > General's streamer mode: no rows without an on_cvar.
+inline constexpr StreamerMode kStreamer{};
 inline constexpr const char* kGameVenuesName = "";
 inline constexpr const char* kGameVenuesOffCvar = nullptr;
 // The Guitar Hero module's content index of every package (dlc_index.h; GHWoRRecomp's local_docs/159): the games of
