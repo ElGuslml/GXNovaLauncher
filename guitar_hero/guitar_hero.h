@@ -51,6 +51,7 @@ class GuitarHero final : public Module {
   void WaitForTasks() override;
   void ReleaseTextures() override;
   bool HasPage(Page page) const override;
+  int PageBadge(Page page) override;
   void Prepare(Page page) override;
   bool DrawPage(Page page, const SectionLayout& at) override;
   bool PageRows(Page page, SettingsRows& rows) override;
@@ -178,6 +179,9 @@ class GuitarHero final : public Module {
     std::vector<std::string> highway_names;       // its highways' pictures' file names (UTF-8), in the gallery's folder
     std::vector<WtdeMod> mods;                    // GHWT:DE: the mods of its folder (Custom > Characters)
     std::map<std::string, ImportResult::LeftOut> left_out;  // GHWT:DE: those its last import left out, by folder
+    // The kinds imported by an older version of their importer (import_versions.h), by name: importing again brings
+    // what changed. DLC > Import, its section and the DLC tab say so.
+    std::vector<std::string> outdated;
   };
   struct CharacterImportJob {
     SourceGame game = SourceGame::kGh3;

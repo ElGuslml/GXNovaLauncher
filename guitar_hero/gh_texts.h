@@ -383,6 +383,11 @@ struct GuitarHeroTexts {
   const char* gx_all_items;
   const char* gx_delete;
   const char* gx_import_waiting;
+  // What an older importer brought (import_versions.h): the card's line and the panel's ("%s" the kinds, joined), and a
+  // kind's tag in the panel.
+  const char* gx_import_update;
+  const char* gx_import_update_text;
+  const char* gx_import_update_tag;
   const char* gx_changes_on_start;
   const char* gx_what_it_brings_short;
   const char* gx_on_songs;

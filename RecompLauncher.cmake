@@ -76,6 +76,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/gh_models.cpp"
       "${module}/hair_cloth.cpp"
       "${module}/highway_import.cpp"
+      "${module}/import_versions.cpp"
       "${module}/gh_qb_files.cpp"
       "${module}/drum_ai.cpp"
       "${module}/drum_classify.cpp"

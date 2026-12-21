@@ -4,6 +4,7 @@
 #include "character_import.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +22,7 @@
 #include "hair_cloth.h"
 #include "iso.h"
 #include "highway_import.h"
+#include "import_versions.h"
 #include "song_import.h"
 #include "venue_import.h"
 #include "wtde_skin.h"
@@ -3788,6 +3790,13 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
                     "description = \"" + what_text + " imported from the player's own copy of " + info->name +
                     ".\"\ntitle_id = \"41560883\"\n";
       WriteFile(work / "mod.toml", toml);
+      // The importers' versions it was made with (import_versions.h): the kinds it brought.
+      std::vector<ImportKind> kinds;
+      if (result.characters > 0) kinds.push_back(ImportKind::kCharacters);
+      if (result.instruments > 0) kinds.push_back(ImportKind::kInstruments);
+      if (result.venues > 0) kinds.push_back(ImportKind::kVenues);
+      if (result.highways > 0) kinds.push_back(ImportKind::kHighways);
+      WriteImportVersions(work, game, kinds);
       // The old pack out of the way first (renamed, as mod_packs.cpp removes one), then the new one in its place.
       if (std::filesystem::exists(pack_dir)) {
         const std::filesystem::path old = parent / (".removing " + Utf8(pack_dir.filename()));
@@ -3807,6 +3816,7 @@ ImportResult ImportCharacters(SourceGame game, const SourceFiles& files, const s
         std::filesystem::rename(songs_dir, old);
         std::filesystem::remove_all(old, ec);
       }
+      if (result.songs > 0) WriteImportVersions(songs_work, game, std::array{ImportKind::kSongs});
       std::filesystem::create_directories(what.songs_folder);
       std::filesystem::rename(songs_work, songs_dir);
     }

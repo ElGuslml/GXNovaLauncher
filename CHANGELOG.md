@@ -4,6 +4,12 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: the importers have versions, one per source game and kind (characters, instruments, venues, highways,
+  songs; `guitar_hero/import_versions.h`, GHWoRRecomp's local_docs/182 section 8). An import records them
+  (`import_versions.txt` in the pack and in the songs' folder; what has none counts as version 1, launcher 4.0.0's), and
+  a game imported by an older importer says "Update: Instruments - import again" in DLC > Import (its card, its panel, a
+  tag by the kind), with a count beside the Import section and a dot on the DLC tab (`Module::PageBadge`). First raised:
+  GH Van Halen's instruments, version 2 (the drill below).
 - Guitar Hero: Eddie Van Halen's drill in Intruder / (Oh) Pretty Woman, for whoever plays guitar (GHWoRRecomp's
   local_docs/182, based on shreddingvegeta's fix). GH Van Halen's instruments import the drill's three meshes out of
   the EddieDrill skin (`gh::WtSkinOnlyRecords`; `TexRecoded`, its two textures decoded and compressed again, since a

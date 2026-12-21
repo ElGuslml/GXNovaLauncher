@@ -127,6 +127,15 @@ void App::DlcSections(const ImRect& window) {
              on ? col::kAccent : state.hovered ? col::kText : ink::kWarmQuiet, 1.8f);
     LabelMid(on ? Type{Font::kUiBold, 19} : Type{Font::kUiSemiBold, 19}, r.Min.x + Px(56.0f), r.GetCenter().y,
              on ? col::kText : state.hovered ? col::kText : ink::kWarmQuiet, section.label);
+    if (const int badge = module_->PageBadge(section.page); badge > 0) {
+      constexpr Type kBadge{Font::kUiBold, 14};
+      const std::string text = std::to_string(badge);
+      const float bw = std::max(Px(22.0f), MeasureText(kBadge, text).x + Px(14.0f));
+      const ImRect b(ImVec2(r.Max.x - Px(16.0f) - bw, r.GetCenter().y - Px(11.0f)),
+                     ImVec2(r.Max.x - Px(16.0f), r.GetCenter().y + Px(11.0f)));
+      FillRect(b, col::kAccent, 11.0f);
+      LabelMid(kBadge, b.GetCenter().x - MeasureText(kBadge, text).x * 0.5f, b.GetCenter().y, ink::kOnWhite, text);
+    }
     if (state.focused) FocusRow(r, 14.0f);
     if (state.pressed && !on) Navigate(section.page, GImGui->NavCursorVisible);
     y += Px(66.0f);

@@ -105,6 +105,9 @@ class Module {
   // Whether it has anything for a section of the Mods or Custom tab (Page::kModsImport .. kCustomSongs): one of its own,
   // or rows in a common one. The tab shows the section then.
   virtual bool HasPage(Page) const { return false; }
+  // A page with something new to see: how much (0: nothing), drawn as a count beside its section in the DLC tab; the
+  // DLC tab itself has a dot when Page::kDlcImport has one. Asked each frame, so it may start its own reading.
+  virtual int PageBadge(Page) { return 0; }
   // A section is about to be drawn: what it shows read, the first time.
   virtual void Prepare(Page) {}
   // A section it draws whole. False: the common rows.

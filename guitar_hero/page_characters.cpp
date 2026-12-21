@@ -29,6 +29,7 @@
 #include "dlc.h"
 #include "game.h"
 #include "highway_import.h"
+#include "import_versions.h"
 #include "install.h"
 #include "launcher_log.h"
 #include "pages.h"
@@ -189,6 +190,19 @@ void GuitarHero::ReadCharacterSources() {
       // Its songs with their titles (GXNova's DLC > Import, the game's page).
       if (source.songs) source.song_list = ReadImportedSongs(DlcFolder(exe_dir) / SongFolderName(info.game), language);
       if (source.own_venues || source.own_highways || source.songs) source.imported = true;
+      // What an importer since changed (import_versions.h): the pack's record, and the songs' folder's.
+      {
+        const auto pack_versions = ReadImportVersions(ModsFolder(exe_dir) / pack);
+        const auto song_versions = ReadImportVersions(DlcFolder(exe_dir) / SongFolderName(info.game));
+        const auto check = [&](ImportKind kind, bool present, const std::map<std::string, int>& recorded) {
+          if (present && ImportOutdated(recorded, info.game, kind)) source.outdated.push_back(ImportKindName(kind));
+        };
+        check(ImportKind::kCharacters, !source.looks.empty(), pack_versions);
+        check(ImportKind::kInstruments, !source.instruments.empty(), pack_versions);
+        check(ImportKind::kVenues, source.own_venues > 0, pack_versions);
+        check(ImportKind::kHighways, source.own_highways > 0, pack_versions);
+        check(ImportKind::kSongs, source.songs > 0, song_versions);
+      }
       out.push_back(std::move(source));
     }
     return out;
@@ -344,9 +358,12 @@ void GuitarHero::PollCharacters() {
   if (character_scan_.valid() && character_scan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     character_sources_ = character_scan_.get();
     for (const CharacterSource& s : *character_sources_) {
-      Log("characters: %s: %s, %s", InfoOf(s.game).name,
+      std::string outdated;
+      for (const std::string& kind : s.outdated) outdated += (outdated.empty() ? "; older importer: " : ", ") + kind;
+      Log("characters: %s: %s, %s%s", InfoOf(s.game).name,
           s.found.empty() ? "no recomp's files found" : ("found in " + Utf8(s.found.wstring())).c_str(),
-          s.imported ? (std::to_string(s.looks.size()) + " looks imported").c_str() : "not imported");
+          s.imported ? (std::to_string(s.looks.size()) + " looks imported").c_str() : "not imported",
+          outdated.c_str());
     }
     if (character_rescan_) {
       character_rescan_ = false;

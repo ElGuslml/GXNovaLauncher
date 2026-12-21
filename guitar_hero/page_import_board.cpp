@@ -294,6 +294,17 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
     if (SongCount(game)) kinds.push_back("songs");
     return kinds;
   };
+  // An older importer's kinds (import_versions.h), named and joined.
+  auto kinds_label = [&](const std::vector<std::string>& kinds) {
+    std::string out;
+    for (const std::string& k : kinds) {
+      const char* name = k == "songs" ? gt().import_kind_songs : k == "characters" ? gt().import_kind_characters
+                         : k == "instruments" ? gt().import_kind_instruments : k == "venues" ? gt().import_kind_venues
+                         : gt().import_kind_highways;
+      out += (out.empty() ? "" : ", ") + std::string(name);
+    }
+    return out;
+  };
   auto anything_ticked = [&](SourceGame game) {
     for (const char* k : kinds_of(game)) {
       if (ImportTicked(game, k)) return true;
@@ -441,6 +452,9 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
       sub_color = characters_notice_error_ ? ink::kRed : ink::kGreen;
     } else if (!source) {
       sub = "\xE2\x80\xA6";
+    } else if (imported && !source->outdated.empty()) {
+      sub = Fmt(gt().gx_import_update, kinds_label(source->outdated));
+      sub_color = col::kAccent;
     } else if (imported) {
       auto count = [&](const char* format, size_t n) {
         if (!n) return;
@@ -533,11 +547,14 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
     }
     const bool importing_this = importing && character_import_->game == info.game;
     if (imported) {
+      if (!source->outdated.empty()) {
+        w.Text(Fmt(gt().gx_import_update_text, kinds_label(source->outdated)), col::kAccent, 18.0f);
+      }
       w.Text(c.On() == c.Total() ? gt().gx_import_all_on : c.On() == 0 ? gt().gx_import_all_off : gt().gx_import_some_off,
              kPanelText, 18.0f);
       w.SmallCaps(gt().gx_what_it_brings);
       // A row a kind: its icon, its name, how much of it is on.
-      auto kind_row = [&](int part, const char* name, std::string value, bool none) {
+      auto kind_row = [&](int part, const char* kind, const char* name, std::string value, bool none) {
         constexpr Type kName{Font::kUiSemiBold, 18};
         constexpr Type kValue{Font::kUiBold, 17};
         const float h = Px(50.0f);
@@ -545,7 +562,19 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
         DrawPartIcon(part, ImVec2(inner.Min.x, cy - Px(10.0f)), 20.0f, none ? ink::kWarmOff : ink::kWarm);
         LabelMid(kName, inner.Min.x + Px(34.0f), cy, none ? ink::kWarmOff : col::kText, name);
         const Type& vt = none ? Type{Font::kUiRegular, 16} : kValue;
-        LabelMid(vt, inner.Max.x - MeasureText(vt, value).x, cy, none ? ink::kWarmOff : col::kText, value);
+        const float value_x = inner.Max.x - MeasureText(vt, value).x;
+        LabelMid(vt, value_x, cy, none ? ink::kWarmOff : col::kText, value);
+        // Imported by an older importer (import_versions.h): a tag, where there is room for it.
+        if (std::find(source->outdated.begin(), source->outdated.end(), kind) != source->outdated.end()) {
+          constexpr Type kTag{Font::kUiBold, 13};
+          const float tx = inner.Min.x + Px(34.0f) + MeasureText(kName, name).x + Px(10.0f);
+          const ImRect tag(ImVec2(tx, cy - Px(11.0f)),
+                           ImVec2(tx + MeasureText(kTag, gt().gx_import_update_tag).x + Px(16.0f), cy + Px(11.0f)));
+          if (tag.Max.x + Px(10.0f) < value_x) {
+            FillRect(tag, Fade(col::kAccent, 0.22f), 11.0f);
+            LabelMid(kTag, tag.Min.x + Px(8.0f), cy, col::kAccent, gt().gx_import_update_tag);
+          }
+        }
         FillRect(ImRect(ImVec2(inner.Min.x, w.y + h - Snap(Px(1.0f))), ImVec2(inner.Max.x, w.y + h)), Hex(0xFFFFFF, 18));
         w.y += h;
       };
@@ -555,22 +584,22 @@ void GuitarHero::ImportListBoard(const ImRect& window) {
             std::any_of(source->song_list.begin(), source->song_list.end(), [](const ImportedSong& s) { return s.mocap; })) {
           v += std::string(" \xC2\xB7 ") + gt().gx_with_mocap;
         }
-        kind_row(kSongs, gt().import_kind_songs, c.songs ? v : gt().gx_brings_none, !c.songs);
+        kind_row(kSongs, "songs", gt().import_kind_songs, c.songs ? v : gt().gx_brings_none, !c.songs);
       }
-      kind_row(kCharacters, gt().import_kind_characters, c.looks ? Fmt(gt().gx_count_looks, c.looks_on) : gt().gx_brings_none,
+      kind_row(kCharacters, "characters", gt().import_kind_characters, c.looks ? Fmt(gt().gx_count_looks, c.looks_on) : gt().gx_brings_none,
                !c.looks);
       if (OffersInstruments(info.game)) {
-        kind_row(kInstruments, gt().import_kind_instruments,
+        kind_row(kInstruments, "instruments", gt().import_kind_instruments,
                  !c.instruments ? std::string(gt().gx_brings_none)
                  : c.guitars && c.basses ? Fmt(gt().gx_count_guitars_basses, c.guitars, c.basses)
                                          : Fmt(gt().import_count_instruments, c.instruments),
                  !c.instruments);
       }
       if (VenueCount(info.game)) {
-        kind_row(kVenues, gt().import_kind_venues, c.venues ? std::to_string(c.venues_on) : gt().gx_brings_none, !c.venues);
+        kind_row(kVenues, "venues", gt().import_kind_venues, c.venues ? std::to_string(c.venues_on) : gt().gx_brings_none, !c.venues);
       }
       if (OffersHighways(info.game)) {
-        kind_row(kHighways, gt().import_kind_highways, c.highways ? std::to_string(c.highways_on) : gt().gx_brings_none,
+        kind_row(kHighways, "highways", gt().import_kind_highways, c.highways ? std::to_string(c.highways_on) : gt().gx_brings_none,
                  !c.highways);
       }
     } else if (!importing_this) {

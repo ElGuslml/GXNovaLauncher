@@ -199,6 +199,19 @@ bool GuitarHero::HasPage(Page page) const {
   }
 }
 
+// DLC > Import: how many games an older importer brought (import_versions.h). The first question starts the sources'
+// reading, so the DLC tab says so from any page.
+int GuitarHero::PageBadge(Page page) {
+  if (!game::kHasModPacks || !game::kCharacterImport || page != Page::kDlcImport) return 0;
+  if (!character_sources_) {
+    if (!character_scan_.valid()) ReadCharacterSources();
+    return 0;
+  }
+  return int(std::count_if(character_sources_->begin(), character_sources_->end(), [](const CharacterSource& s) {
+    return s.game != SourceGame::kGhwtde && s.imported && !s.outdated.empty();
+  }));
+}
+
 void GuitarHero::Prepare(Page page) {
   // The imported instruments and venues (Mods > Instruments, Mods > Stage), from the sources' reading.
   if (game::kCharacterImport && game::kHasModPacks && IsModsPage(page) && !character_sources_ &&

@@ -154,6 +154,11 @@ void App::TopBar(const ImRect& window) {
     }
     LabelMid(active ? kActive : kOther, tab.Min.x + Px(active ? 24.0f : 22.0f), cy,
             active ? ink::kOnWhite : state.hovered ? ink::kWhite : ink::kTab, section.label);
+    // Something new in the DLC tab (an imported game to import again).
+    if (section.page == Page::kDlc && !installing_ && module_->PageBadge(Page::kDlcImport) > 0) {
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(tab.Max.x - Px(12.0f), tab.Min.y + Px(12.0f)), Px(4.5f),
+                                                  col::kAccent);
+    }
     if (state.focused) FocusHalo(tab, kPill, 3.0f, 3.0f);
     x = tab.Max.x;
   }
