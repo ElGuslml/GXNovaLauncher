@@ -4,6 +4,14 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- Guitar Hero: Eddie Van Halen's drill in Intruder / (Oh) Pretty Woman, for whoever plays guitar (GHWoRRecomp's
+  local_docs/182, based on shreddingvegeta's fix). GH Van Halen's instruments import the drill's three meshes out of
+  the EddieDrill skin (`gh::WtSkinOnlyRecords`; `TexRecoded`, its two textures decoded and compressed again, since a
+  look's .tex shares its small textures' memory; `DecodeTexture` reads a size-0 texture to the file's end;
+  Wibble_D_N_S's rule in `WtTemplates()`) as a hidden microphone part (`CAS_Mic`, `MIC_GHVH_Drill`) on its own bone,
+  and a `[song_prop]` block (`WtProp`: the song, the part, the prop's and the hand's bones, the distance). The game
+  builds the song's guitarist with it and shows it while it is in the hand. Import GH Van Halen's instruments again
+  to have it.
 - GXNova's modes and modules (`gxnova_mode.h`, GHWoRRecomp's local_docs/172): started by RecompLauncher
   (`RECOMPLAUNCHER=1`) the launcher no longer updates itself (Settings > Updates says RecompLauncher does) nor starts the
   GameInput installer (its button opens the game's folder). With the game's `recomplauncher.json`

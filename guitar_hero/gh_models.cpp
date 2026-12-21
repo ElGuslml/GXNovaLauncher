@@ -556,6 +556,9 @@ const std::vector<std::pair<uint32_t, std::vector<int>>>& WtTemplates() {
       // D_N_S_4ChkBox (GH Van Halen's drum kits 1 and 4, GHWoRRecomp's local_docs/122): four parameters, no rows and
       // four textures in GH Van Halen, GH Metallica and WoR alike.
       {0x1F7A935A, {0, 1, 2, 3}},
+      // Wibble_D_N_S (Eddie Van Halen's drill, GHWoRRecomp's local_docs/164 section 3): two parameters, eleven rows and
+      // three textures in GH Van Halen and in WoR's own Z_GH6Intro alike.
+      {0xB24EA1E3, {0, 1}},
   };
   return t;
 }
@@ -1062,7 +1065,10 @@ std::vector<uint8_t> TexEntryToImg(Span tex, uint32_t key) {
   return {};
 }
 
-std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bones) {
+namespace {
+// WtSkinWithoutRecords' and WtSkinOnlyRecords' record table: the records whose every skinning group's first bone is in
+// `bones` (or that have none) kept (`keep_in`) or taken out, their streams left where they are.
+Bytes WtSkinRecords(Span src, const std::set<uint32_t>& bones, bool keep_in) {
   Bytes g(src.begin(), src.end());
   const uint32_t nmat = BE16(g, 0x22);
   size_t a = 0x30;
@@ -1099,13 +1105,53 @@ std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bo
         q += 16 + 32 * size_t(count);
       }
     }
-    if (!all_in) keep.emplace_back(g.begin() + r, g.begin() + r + L.size);
+    if (all_in == keep_in) keep.emplace_back(g.begin() + r, g.begin() + r + L.size);
   }
   for (size_t i = 0; i < keep.size(); ++i) std::copy(keep[i].begin(), keep[i].end(), g.begin() + rec0 + L.size * i);
   PutBE32(g, s0 + 0x4C, uint32_t(keep.size()));
   // The table after the records moved up with them: the stride stays what RecordLayout reads (nothing reads that table).
   if (!keep.empty()) PutBE32(g, s0 + 0x8C, W(g, s0 + 0x80) + uint32_t(L.size * keep.size()));
   return g;
+}
+}  // namespace
+
+std::vector<uint8_t> WtSkinWithoutRecords(Span src, const std::set<uint32_t>& bones) {
+  return WtSkinRecords(src, bones, false);
+}
+
+std::vector<uint8_t> WtSkinOnlyRecords(Span src, const std::set<uint32_t>& bones) {
+  Bytes g = WtSkinRecords(src, bones, true);
+  // The materials the records left name, the others out of the block (the scene is found after the materials by its
+  // header word, and its offsets are its own, so it moves up with the rest of the file).
+  const uint32_t nmat = BE16(g, 0x22);
+  size_t a = 0x30;
+  for (uint32_t i = 0; i < nmat; ++i) a += W(g, a + 0x94);
+  static const uint8_t kWord[4] = {0x00, 0x0E, 0x00, 0x90};
+  const auto found = std::search(g.begin() + a, g.end(), kWord, kWord + 4);
+  if (found == g.end() || size_t(found - g.begin()) < 0x30) Fail("no scene header after the materials");
+  const size_t s0 = size_t(found - g.begin()) - 0x30;
+  const uint32_t n = W(g, s0 + 0x4C);
+  if (n == 0) Fail("no mesh on those bones");
+  const size_t rec0 = s0 + W(g, s0 + 0x80);
+  const WtRecord& L = RecordLayout(g, s0);
+  std::set<uint32_t> named;
+  for (uint32_t i = 0; i < n; ++i) named.insert(W(g, rec0 + L.size * size_t(i) + L.mat));
+  Bytes out(g.begin(), g.begin() + 0x30);
+  uint32_t kept = 0;
+  size_t e = 0x30;
+  for (uint32_t i = 0; i < nmat; ++i) {
+    const uint32_t size = W(g, e + 0x94);
+    if (named.count(W(g, e))) {
+      out.insert(out.end(), g.begin() + e, g.begin() + e + size);
+      ++kept;
+    }
+    e += size;
+  }
+  if (kept != named.size()) Fail("a mesh's material not in the skin");
+  out.insert(out.end(), g.begin() + a, g.end());
+  out[0x22] = uint8_t(kept >> 8);
+  out[0x23] = uint8_t(kept);
+  return out;
 }
 
 std::vector<uint8_t> TakeKitBones(Span drummer, Span kit_bytes, int first, int last) {

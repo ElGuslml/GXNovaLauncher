@@ -301,8 +301,12 @@ Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key) {
   for (uint32_t n = 0; n < count; ++n) {
     const size_t at = table + size_t(n) * 40;
     if (at + 40 > tex_size || P32(tex + at + 4) != key) continue;
-    const uint32_t header = P32(tex + at + 28), size = P32(tex + at + 32), data_at = P32(tex + at + 36);
+    const uint32_t header = P32(tex + at + 28), data_at = P32(tex + at + 36);
+    uint32_t size = P32(tex + at + 32);
     if (header + 28 + 24 > tex_size || data_at + uint64_t(size) > tex_size) return image;
+    // A texture of size 0 has no memory of its own: a look's dictionary puts a small one inside another's mips (GH Van
+    // Halen's drill bit, 47ACCD2D in eddiedrill.tex), so its blocks are read up to the file's end.
+    if (size == 0) size = uint32_t(tex_size - data_at);
     const uint8_t* fetch = tex + header + 28;
     const uint32_t d0 = P32(fetch), d1 = P32(fetch + 4), d2 = P32(fetch + 8), d3 = P32(fetch + 12);
     const bool tiled = (d0 >> 31) & 1;

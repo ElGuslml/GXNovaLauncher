@@ -1530,6 +1530,49 @@ constexpr WtKit kGhvhKit{"DATA/PAK/CAS/cas_drumspak.pak.xen", kGhvhKitModels, "D
 constexpr int kKitFirstBone = 114, kKitLastBone = 125;   // the drummer skeleton's kit pieces
 const std::set<uint32_t> kStickBones = {112, 113};
 
+// A prop a song's capture puts in a band member's hand, out of a look's own skin (GH Van Halen's EddieDrill: Eddie's
+// drill in Intruder / (Oh) Pretty Woman, its three meshes rigid on bone_ik_hand_guitar_r, the band skeleton's bone 115,
+// which the song's clips move; GHWoRRecomp's local_docs/164 section 3 and local_docs/182). It becomes a hidden part of
+// the microphone slot (CAS_Mic: WoR builds every guitarist and bassist with a microphone it keeps hidden), and a
+// [song_prop] block names it for the song: the game gives it to whoever plays `part` there and shows it only while the
+// prop's bone is within `distance` metres of `hand` during the song's clips (GHWoRRecomp's src/imported_scripts.cpp,
+// imported_song_prop_*). No animation is changed.
+struct WtProp {
+  const char* skin;      // in cas_full_parts, without its extension
+  uint32_t bone;         // its records: those rigid on this bone of the band skeleton
+  const char* bone_name;
+  const char* id;        // the CAS_Mic part's id
+  const char* name;      // its name (in no menu)
+  const char* song;      // WoR's name of the song
+  const char* part;      // who holds it: the part they play
+  const char* hand;      // the bone that holds it
+  const char* distance;  // metres: held within it (the drill 0.19 from the right hand's target, 0.5-4 m elsewhere)
+};
+constexpr WtProp kGhvhDrill{"models\\talent\\eddiedrill", 115, "bone_ik_hand_guitar_r", "MIC_GHVH_Drill",
+                            "Eddie's drill", "dlc482", "guitar", "bone_ik_hand_slave_r", "0.3"};
+
+// A dictionary of `from`'s textures `keys` (those it holds), each decoded and compressed again (DXT, its mips packed:
+// xenos_tex.h): a look's .tex shares the memory of its small textures between them (a texture of size 0 inside
+// another's mips), so they cannot be copied out as they are. A texture that does not decode is noted under `what`.
+std::vector<uint8_t> TexRecoded(std::span<const uint8_t> from, std::span<const uint32_t> keys, const std::string& what,
+                                ImportResult& result) {
+  const std::vector<uint32_t> held = gh::TexKeys(from);
+  std::vector<gh::TexLevels> textures;
+  for (uint32_t key : keys) {
+    if (std::find(held.begin(), held.end(), key) == held.end()) continue;
+    const gh::Image image = gh::DecodeTexture(from, key);
+    if (image.rgba.empty() || image.width < 4 || image.height < 4) {
+      result.notes.push_back(what + ": texture " + Hex8(key) + " not decoded (drawn without it)");
+      continue;
+    }
+    gh::TexLevels t = gh::PictureToDxt(image.rgba, image.width, image.height);
+    t.key = key;
+    textures.push_back(std::move(t));
+  }
+  if (textures.empty()) throw Failure("none of its textures decoded");
+  return gh::XenosDictionary(textures);
+}
+
 // A World Tour-era game: its id (SourceGames'), its short name in the characters' names, the prefix of its files and
 // ids, its looks, whether its looks get moving hair (hair_cloth.h), its instruments (their parts, presets and paks)
 // and the presets its characters play by default. Both keep their characters in the same two archives.
@@ -1548,6 +1591,7 @@ struct WtGame {
   const WtKit* kit = nullptr;
   std::span<const WtLookInstruments> look_instruments = {};
   std::span<const WtImage> images = {};
+  const WtProp* prop = nullptr;
 };
 // World Tour's guests in its songs, by WoR's name (World Tour's songs are WoR's dlc251-dlc336): a singer who plays
 // guitar (Zakk in Stillborn, Jimi, Billy) or bass (Sting) as the singer with that instrument; the duels' boss the
@@ -1572,7 +1616,8 @@ constexpr WtGame kGhm{"ghm",     "GH Metallica",      "GHM",      kGhmLooks, tru
 constexpr WtGame kGhvh{"ghvh",         "GH Van Halen",       "GHVH",
                        kGhvhLooks,     true,                 kGhvhParts,
                        kGhvhPresets,   kGhvhInstrumentPaks,  "VH_Red_Frankenstrat",
-                       "VH_Blue_Bass", kGhvhSongs,           &kGhvhKit};
+                       "VH_Blue_Bass", kGhvhSongs,           &kGhvhKit,
+                       {},             {},                   &kGhvhDrill};
 constexpr WtGame kGhsh{"ghsh",       "GH Smash Hits",     "GHSH",   kGhshLooks, true,    kGhshParts,
                        kGhshPresets, kGhshInstrumentPaks, nullptr, nullptr,   {},      nullptr,
                        {},           kGhshImages};
@@ -1707,7 +1752,33 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
   const std::string prefix = game.prefix;
   // Its guitars and basses first (Mods > Import's Instruments tick): a look names its game's guitar and bass only when
   // they came out whole.
-  const WtInstruments instruments = what.instruments ? ConvertWtInstruments(game, files, result) : WtInstruments{};
+  WtInstruments instruments = what.instruments ? ConvertWtInstruments(game, files, result) : WtInstruments{};
+  // A song's prop (Eddie's drill) with the instruments: its meshes and the materials they name, the textures they name
+  // out of the look's .tex (and its game's shared ones), a hidden microphone part and the song's [song_prop].
+  bool prop_made = false;
+  if (const WtProp* prop = game.prop; prop && what.instruments) {
+    try {
+      auto skin = parts.find(gh::Key(std::string(prop->skin) + ".skin"));
+      auto tex = parts.find(gh::Key(std::string(prop->skin) + ".tex"));
+      if (skin == parts.end() || tex == parts.end()) throw Failure("its look's skin or texture not found");
+      const std::vector<uint8_t> part =
+          gh::Gh5SkinToWor(gh::WtInstrumentToGh5(gh::WtSkinOnlyRecords(skin->second, {prop->bone})));
+      std::vector<uint8_t> own = TexRecoded(tex->second, gh::SkinTextureKeys(part), prop->id, result);
+      own = shared.Complete(prop->id, part, std::move(own), result);
+      const std::string path = std::string("models\\") + game.prefix + "\\Instruments\\" + prop->id;
+      instruments.files.emplace_back(path + ".skin", part);
+      instruments.files.emplace_back(path + ".tex", std::move(own));
+      instruments.parts.push_back({{"array", "CAS_Mic"},
+                                   {"id", prop->id},
+                                   {"name", std::string(prop->name) + " (" + game.title + ")"},
+                                   {"mesh", path},
+                                   {"game", game.id},
+                                   {"hidden", "1"}});
+      prop_made = true;
+    } catch (const std::runtime_error& e) {
+      result.skipped.push_back(std::string(prop->id) + ": " + e.what() + " (its song plays without it)");
+    }
+  }
   const bool own_guitar = game.guitar && instruments.whole.count(game.guitar);
   const bool own_bass = game.bass && instruments.whole.count(game.bass);
   // A drummer's own kits (with the characters): each skin without the sticks, the game's drummer skeletons with their
@@ -1889,6 +1960,17 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       if (*value && what.instruments) fields.emplace_back(key, value);
     }
     pack.Define(fields, "song");
+  }
+  if (prop_made) {
+    const WtProp& prop = *game.prop;
+    pack.Define({{"song", prop.song},
+                 {"part", prop.part},
+                 {"prop", prop.id},
+                 {"bone", prop.bone_name},
+                 {"hand", prop.hand},
+                 {"distance", prop.distance},
+                 {"game", game.id}},
+                "song_prop");
   }
   if (progress) progress(done, total);
   result.bytes = pack.Finish();

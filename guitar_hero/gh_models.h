@@ -70,6 +70,11 @@ std::vector<uint8_t> WtInstrumentToGh5(std::span<const uint8_t> part);
 // none) taken out of its record table, their streams left where they are, unreferenced: Lars Ulrich's kit without
 // his sticks, which WoR draws as their own part (GHWoRRecomp's local_docs/114, kit_to_wor.without_records).
 std::vector<uint8_t> WtSkinWithoutRecords(std::span<const uint8_t> skin, const std::set<uint32_t>& bones);
+// The opposite: only the mesh records whose every skinning group's first bone is in `bones`, and only the materials
+// they name (the others taken out of the material block, the rest of the file moved up as it is): Eddie Van Halen's
+// drill out of GH Van Halen's EddieDrill skin, its three meshes rigid on bone_ik_hand_guitar_r (GHWoRRecomp's
+// local_docs/164 section 3, local_docs/182). Throws when no record is left.
+std::vector<uint8_t> WtSkinOnlyRecords(std::span<const uint8_t> skin, const std::set<uint32_t>& bones);
 // `drummer` (a WoR drummer .ske) with the local translation and rotation of bones [first, last] (Control_Root's
 // children, the same names in both) as `kit` has them, and their inverse world matrices made again: a drummer at his
 // own kit's layout (kit_to_wor.kit_skeleton).
