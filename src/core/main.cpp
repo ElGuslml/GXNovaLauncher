@@ -405,6 +405,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
 
   SDL_SetMainReady();
   launcher::UseGamepadMappingsFile();
+  launcher::UsePlayStationGuitarDongles();
   launcher::ChooseGameInputReports();
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
     ShowError(SDL_GetError());

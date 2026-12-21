@@ -449,7 +449,7 @@ std::vector<Pad> ConnectedPads() {
     const char* name = SDL_GetGamepadNameForID(ids[i]);
     pad.name = name && *name ? name : "";
     pad.type = SDL_GetGamepadTypeForID(ids[i]);
-    pad.kind = SDL_GetJoystickTypeForID(ids[i]);
+    pad.kind = JoystickTypeFor(ids[i]);  // a PS4 guitar's dongle a guitar (SDL says gamepad)
     pads.push_back(std::move(pad));
   }
   SDL_free(ids);
