@@ -2,7 +2,7 @@
 
 The launcher's versions (`launcher_version.h`). Each game shows its own version beside it.
 
-## Unreleased
+## 4.1.0
 
 - Guitar Hero: the importers have versions, one per source game and kind (characters, instruments, venues, highways,
   songs; `guitar_hero/import_versions.h`, GHWoRRecomp's local_docs/182 section 8). An import records them
