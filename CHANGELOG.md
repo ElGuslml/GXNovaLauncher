@@ -10,6 +10,17 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
   a game imported by an older importer says "Update: Instruments - import again" in DLC > Import (its card, its panel, a
   tag by the kind), with a count beside the Import section and a dot on the DLC tab (`Module::PageBadge`). First raised:
   GH Van Halen's instruments, version 2 (the drill below).
+- Guitar Hero: Ozzy's hair no longer flies off his head in Crazy Train (GHWoRRecomp's local_docs/184). 17 of World Tour's
+  singers' animations move the accessory bones the hair hangs from up to 180 degrees and a metre off the head, and the
+  rigid share of the hair followed them. GH World Tour's, GH Metallica's, GH Smash Hits' and GH Van Halen's characters'
+  skins now hang from the body bone instead (`gh::HoldAccessoryBones`); the cloth moves the hair, as before. Import the
+  characters of GH World Tour (version 4) and GH Metallica (version 3: Tuesday's Gone has two of those animations) again.
+  World Tour's hair also has no walls on the torso (`MakeHairCloth`'s `hair_follows_head`), which kept a few edges
+  stretched, and thicker particles there instead.
+- Guitar Hero: Zakk Wylde's beard is held at his chin (`MakeHairCloth`'s `pin_at_face`; local_docs/184). Its 87
+  particles reached no pin and hung by one edge of 18 cm from the back of his head, so it stretched and bounced about.
+  A group of hair that touches the face is pinned there now: his, Rob Trujillo's dreadlocks, Zach Harmon's. The other
+  characters of World Tour, GH Metallica and GH Van Halen are the same as before, GH5's and Band Hero's too.
 - Guitar Hero: Eddie Van Halen's drill in Intruder / (Oh) Pretty Woman, for whoever plays guitar (GHWoRRecomp's
   local_docs/182, based on shreddingvegeta's fix). GH Van Halen's instruments import the drill's three meshes out of
   the EddieDrill skin (`gh::WtSkinOnlyRecords`; `TexRecoded`, its two textures decoded and compressed again, since a

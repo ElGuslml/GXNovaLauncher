@@ -22,6 +22,11 @@ constexpr Bump kBumps[] = {
     // Eddie's drill in Intruder / (Oh) Pretty Woman as a microphone part for whoever plays guitar, its [song_prop]
     // (GHWoRRecomp's local_docs/182).
     {SourceGame::kGhvh, ImportKind::kInstruments, 2},
+    // The hair no longer hangs from bones that some singers' animations throw off the head (Ozzy's in Crazy Train, a
+    // singer's in Tuesday's Gone), and a beard (Zakk Wylde's) or a dreadlock (Rob Trujillo's) is held where it touches
+    // the face; GHWoRRecomp's local_docs/184. World Tour's 2 and 3 were steps on the way, never released.
+    {SourceGame::kGhwt, ImportKind::kCharacters, 4},
+    {SourceGame::kGhm, ImportKind::kCharacters, 3},
 };
 
 }  // namespace

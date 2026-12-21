@@ -1594,6 +1594,7 @@ struct WtGame {
   std::span<const WtLookInstruments> look_instruments = {};
   std::span<const WtImage> images = {};
   const WtProp* prop = nullptr;
+  bool hair_follows_head = false;  // its hair without walls on the torso (hair_cloth.h)
 };
 // World Tour's guests in its songs, by WoR's name (World Tour's songs are WoR's dlc251-dlc336): a singer who plays
 // guitar (Zakk in Stillborn, Jimi, Billy) or bass (Sting) as the singer with that instrument; the duels' boss the
@@ -1623,7 +1624,9 @@ constexpr WtGame kGhvh{"ghvh",         "GH Van Halen",       "GHVH",
 constexpr WtGame kGhsh{"ghsh",       "GH Smash Hits",     "GHSH",   kGhshLooks, true,    kGhshParts,
                        kGhshPresets, kGhshInstrumentPaks, nullptr, nullptr,   {},      nullptr,
                        {},           kGhshImages};
-constexpr WtGame kGhwt{"ghwt", "GH World Tour", "GHWT", kGhwtLooks, true, {}, {}, {}, nullptr, nullptr, kGhwtSongs};
+// Its singers turn their heads far (Ozzy's in Crazy Train and Mr. Crowley): their hair follows the head.
+constexpr WtGame kGhwt{"ghwt",  "GH World Tour", "GHWT", kGhwtLooks, true, {}, {}, {}, nullptr, nullptr, kGhwtSongs,
+                       nullptr, {},              {},     nullptr,    true};
 constexpr const char* kWtParts = "DATA/PAK/CAS/cas_full_parts.pak.xen";
 // A file only World Tour's disc has (its Ted Nugent duel): GH Metallica's, GH Van Halen's and Smash Hits' have the same
 // character paks.
@@ -1842,7 +1845,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
       // (the nodes change no mesh or vertex).
       gh::HairCloth hair;
       if (game.hair) {
-        hair = gh::MakeHairCloth(wor_skin, gh::ReadSkeleton(built.guitar));
+        hair = gh::MakeHairCloth(wor_skin, gh::ReadSkeleton(built.guitar), true, game.hair_follows_head, true);
         if (!hair.clt.empty()) {
           std::vector<uint8_t> nodes;
           for (uint32_t control : hair.controls) {
@@ -1852,6 +1855,7 @@ ImportResult ImportWt(const WtGame& game, const SourceFiles& files, const std::f
           wor_skin = gh::Gh5SkinToWor(gh5_skin, nodes);
         }
       }
+      gh::HoldAccessoryBones(wor_skin, gh::ReadSkeleton(built.guitar));
       const std::string mesh = "models\\" + prefix + "\\" + look.who + "\\" + base;
       const std::string rocker = "skeletons\\" + prefix + "_Rocker_" + base,
                         drum = "skeletons\\" + prefix + "_Drummer_" + base;
