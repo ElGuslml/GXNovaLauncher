@@ -1,102 +1,167 @@
-# RecompLauncher
+# GXNova Launcher
 
-The launcher of Gustavo's Xbox 360 recompilations (KameoRecomp, PiratesAtWorldsEndRecomp, GRAWRecomp,
-GHMetalRecomp): one program per game, `<Game> Launcher.exe`, next to the recompiled executable. It holds the
-game's options, installs the game from the player's ISO the first time, shows its achievements, installs its
-downloadable content and updates it from the game's GitHub releases. "Play" starts the game, and the launcher
-comes back when it closes.
+<p align="center">
+  <a href="https://github.com/ElGuslml/GXNovaLauncher/tags"><img alt="Version" src="https://img.shields.io/github/v/tag/ElGuslml/GXNovaLauncher?sort=semver&label=version&style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge"></a>
+  <a href="https://discord.gg/XQtM5TmNs8"><img alt="Discord: join the server" src="https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
+  <a href="https://ko-fi.com/elguslml"><img alt="Ko-fi: support me" src="https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white"></a>
+</p>
 
-The players' profiles are shared by every launcher (`profile_store.h`, `%APPDATA%\ElGuslml Recomps\`): each game
-keeps the current profile's saves, settings and achievements in the profile's folder. Each launcher registers its
-game there with its achievement list, so the profile's pages show every recompilation the player has run: level,
-Gamerscore, each game's achievements and a showcase of pinned ones, the time played (counted by the launcher from Play
-to the game's exit) with its streaks and the week's activity, and Play on another game, which opens that game's
-launcher.
+<p align="center">
+  <a href="https://github.com/ElGuslml/ElGusRecomps"><img alt="My other work: ElGus Recomps" src="https://img.shields.io/badge/My%20other%20work-ElGus%20Recomps-2f6b45?style=for-the-badge&logo=github"></a>
+</p>
 
-Each game takes this repository as a submodule, `recomp_launcher/`. The code is the same for every game; what
-belongs to one game stays in its own repository.
+**The launcher for Xbox 360 games statically recompiled with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).**
 
-## What a game provides
+A recompiled game is an executable and a settings file. A player needs more: to install the game from their own disc
+image, to change its options without editing files, to set up a controller, to add DLC and mods, and to get updates.
+GXNova Launcher does that, with a controller, a guitar, a keyboard or a mouse. Each game takes it as a submodule and
+brings its own name, art, colors and options.
 
-| File | What it is |
-|---|---|
-| `launcher/game.h` | The game's profile in `namespace launcher::game`: names, files, disc, look, options, languages, keyboard defaults, which pages it has (the types are `game_types.h`'s). |
-| `launcher/game.cpp` | Its texts in the launcher's five languages (`GameTextsFor`) and its controls in its own words (`GameControlsFor`). |
-| `launcher/palette.h` | Its colors (`namespace col`) and corner scale. |
-| `launcher/art/background.svg` | The art under every page, 1280 x 760 (nanosvg: no `<use>`, no CSS). |
-| `res/launcher.rc` | The icon, the file properties, and the embedded fonts (`fonts/...`, from here) and art (`art/...`). |
-| `res/version.h` | The game's version: the releases', the one the updater compares. |
-| `src/project.h` | The names and options the game executable and the launcher share. |
+![The home page, in Guitar Hero: Warriors of Rock](docs/images/home.jpg)
 
-KameoRecomp's, PiratesAtWorldsEndRecomp's or GHMetalRecomp's files are examples; recomp-tools' `New-RecompProject.ps1`
-writes a new game's.
+> [!NOTE]
+> GXNova Launcher was called **RecompLauncher** up to version 3. The CMake file and its functions
+> (`RecompLauncher.cmake`, `recomp_launcher_add`) keep the old name, so that games do not break. The
+> [RecompLauncher](https://recomplauncher.com) that this repository's code and texts mention is another project, a
+> catalogue of ports, which GXNova supports.
+
+## Features
+
+**For every game**
+
+- **Install from the player's own disc image.** Nothing of the game ships with the launcher.
+- **Play**, and the launcher is back when the game closes. It compiles the shaders first when that is needed.
+- **Settings** for display, graphics, effects, audio and online play, each with its explanation. A game shows only the
+  rows it supports.
+- **Controls:** controllers, guitars, drum kits, keyboard and microphone, with remapping and calibration. The marks on
+  screen follow the device in the player's hands.
+- **Profiles shared by every GXNova game:** saves, achievements, Gamerscore and time played.
+- **Save backups**, restored from the launcher.
+- **DLC and mod packs.**
+- **Updates** from the game's GitHub releases, checked against their SHA-256. An older version can be installed again.
+- **Five languages:** English, German, French, Spanish and Italian.
+
+**With the Guitar Hero module**
+
+- Content imported from the player's own copies of other Guitar Hero games: songs, characters, instruments, venues
+  and highways.
+- The player's own songs, from Clone Hero's and Rock Band's formats.
+- The note highway's preview, pictures and shape.
+
+![The Guitar Hero module's Import page](docs/images/import.jpg)
 
 ## One program or two
 
 The launcher is `gxnova.dll`. A game ships it either way, or both:
 
-- **A program of its own.** `recomp_launcher_add`'s target, `<OUTPUT_NAME>.exe`: a small program that opens the DLL. The
-  game's executable is the game alone.
-- **Inside the game's.** `IN_GAME <game target>` in `recomp_launcher_add`, and the game's main asks first
-  (`gxnova.h`, nothing to link):
+- **A program of its own**, `<Game> Launcher.exe`, beside the game's executable.
+- **Inside the game's executable.** The game's `main` asks first, with one header and nothing to link:
 
   ```cpp
   #include "gxnova.h"
   if (int code = 0; gxnova::OpenLauncher(&code)) return code;  // the launcher was open and closed
   ```
 
-  The executable opens the launcher; Play starts the same executable again with `--gxnova_play`, the game, and the
-  launcher is back when it ends. A shortcut with `--gxnova_play` starts the game at once. The game's own command line
-  reader should leave that argument out.
+## Requirements
 
-## Modules
+**To run:** Windows 10 or 11 (x64).
 
-What only some games have is a module, in a folder of its own: `guitar_hero/` (the note highway's preview and pictures,
-the imports from other Guitar Hero games, the Custom tab). A game takes it with `MODULES guitar_hero` in its
-`recomp_launcher_add`; without it none of its code is built. The common code knows a module through `module.h` alone:
-its pages, its options, what it does each frame. A game's own switches and rows need no module (`kToggles`, `kChoices`).
+**To build:**
+- a game recompiled with the ReXGlue SDK ([ElGuslml/rexglue-sdk](https://github.com/ElGuslml/rexglue-sdk)), whose
+  tree provides SDL 3, Dear ImGui, toml++ and stb;
+- the SDK's toolchain: LLVM/Clang, Ninja, CMake and the Windows SDK.
 
-## Building
+The launcher does not build on its own: it is compiled as part of a game.
 
-From the game's `CMakeLists.txt`:
+## Getting started
+
+```sh
+git submodule add https://github.com/ElGuslml/GXNovaLauncher.git recomp_launcher
+git -C recomp_launcher checkout v4.1.0
+```
 
 ```cmake
-set(RECOMP_LAUNCHER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/recomp_launcher" CACHE PATH "The RecompLauncher tree")
-include("${RECOMP_LAUNCHER_DIR}/RecompLauncher.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/recomp_launcher/RecompLauncher.cmake")
 recomp_launcher_add(mygame_launcher
     OUTPUT_NAME "My Game Launcher"
     GAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/launcher"
     RC "${CMAKE_CURRENT_SOURCE_DIR}/res/launcher.rc"
-    SDK_DIR "${REXSDK_DIR}"
-    INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/res"
-    DEFAULT_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    SDK_DIR "${REXSDK_DIR}")
 ```
 
-The game executable reads which profile it runs with (`profile_store.h`): `recomp_launcher_add_profiles(<game target>
-SDK_DIR "${REXSDK_DIR}")`, and its `src/startup.cpp` sets the SDK's `profile_root` and `profile_name` from
-`launcher::profiles::ForGame` (KameoRecomp's `ConfigureProfile`).
+The files a game provides, the options of `recomp_launcher_add` and what a release needs for the updater are in
+[`docs/integrating-a-game.md`](docs/integrating-a-game.md).
 
-Windows only. It needs the ReXGlue SDK tree (SDL3, Dear ImGui, toml++ and stb, and the SDK's `imgui` and
-`SDL3::SDL3` targets) and builds with the game's toolchain (LLVM/Clang, Ninja, the Windows SDK). To try a working
-copy of this repository in a game, configure the game with `-DRECOMP_LAUNCHER_DIR=<the working copy>`.
+## Layout
+
+| Path | What it is |
+|---|---|
+| `RecompLauncher.cmake` | What a game includes |
+| `include/` | The headers a game includes |
+| `src/core/` | The app, its shell, the options and the texts in five languages |
+| `src/pages/` | One file per page |
+| `src/services/` | What the pages use: install, updates, DLC, mod packs, profiles, save backups, controllers |
+| `src/ui/` | Drawing and widgets, over Dear ImGui and Direct3D 11 |
+| `modules/guitar_hero/` | What only Guitar Hero games have |
+| `fonts/`, `thirdparty/` | The embedded fonts and the third-party code |
 
 ## Versions
 
-`launcher_version.h` holds the launcher's version, the same in every game, shown in the footer and on the Updates
-page beside the game's own. `CHANGELOG.md` lists what each version brought. A change here is committed and pushed
-first, then each game moves its submodule to it and is checked (recomp-tools' `Test-Games.ps1`).
+GXNova Launcher is released as tagged versions `vMAJOR.MINOR.PATCH`, the same in every game. The footer and the
+Updates page show it beside the game's own version. [`CHANGELOG.md`](CHANGELOG.md) lists what each version brought and
+what a game changes for it. Pin a tag.
+
+## Games using GXNova Launcher
+
+| Project | Game |
+|---|---|
+| [GHWoR: Ultimate Edition](https://github.com/ElGuslml/GHWoR-Ultimate-Edition) | Guitar Hero: Warriors of Rock |
+| [GH5Recomp](https://github.com/ElGuslml/GH5Recomp) | Guitar Hero 5 |
+| [BandHRecomp](https://github.com/ElGuslml/BandHRecomp) | Band Hero |
+| [GHMetalRecomp](https://github.com/ElGuslml/GHMetalRecomp) | Guitar Hero: Metallica |
+| [GHVanHRecomp](https://github.com/ElGuslml/GHVanHRecomp) | Guitar Hero: Van Halen |
+| [GHSmashHRecomp](https://github.com/ElGuslml/GHSmashHRecomp) | Guitar Hero: Smash Hits |
+| [GHAeroRecomp](https://github.com/ElGuslml/GHAeroRecomp) | Guitar Hero: Aerosmith |
+| [TBRBRecomp](https://github.com/ElGuslml/TBRBRecomp) | The Beatles: Rock Band |
+| [RB2Recomp](https://github.com/ElGuslml/RB2Recomp) | Rock Band 2 |
+| [KameoRecomp](https://github.com/ElGuslml/KameoRecomp) | Kameo: Elements of Power |
+| [PiratesAtWorldsEndRecomp](https://github.com/ElGuslml/PiratesAtWorldsEndRecomp) | Pirates of the Caribbean: At World's End |
+
+Games move to new versions one at a time: not all of them have version 4's screens yet.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/integrating-a-game.md`](docs/integrating-a-game.md) | How a game takes the launcher |
+| [`CHANGELOG.md`](CHANGELOG.md) | The versions |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to report a problem, send a change and make a release |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | The third-party code and fonts |
 
 ## Contributing
 
-- Pull requests target `main`. Since 3.45.0 one launcher builds with either ReXGlue SDK (the old `recomp` line and 0.13),
-  so every game follows `main`; `ghmetal` (3.44.0) is kept until every game has moved past it.
-- A pull request adds its `CHANGELOG.md` entry under `## Unreleased` and leaves `launcher_version.h` as it is: the
-  version is given at merge, in the order merged.
-- A row only some games can use is behind a flag in `game_types.h` (off where a game does not set it); every new
-  text comes in the five languages.
-- How the games and their submodules move together (feature branches, merges into `dev`): GHWoRRecomp's
-  [`docs/development.md`](https://github.com/ElGuslml/GHWoR-Ultimate-Edition/blob/dev/docs/technical/development.md#contributing-branches-and-pull-requests).
+Bug reports and pull requests are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md). A problem that shows in only one
+game is best reported in that game's repository.
+
+## Support
+
+If GXNova Launcher helps your project, you can support the work on [Ko-fi](https://ko-fi.com/elguslml) ☕.
+
+## Credits
+
+GXNova Launcher is written by Gustavo Garcia ([@ElGuslml](https://github.com/ElGuslml)). With thanks to:
+
+- [Panchovix](https://github.com/Panchovix): the graphics card and DLSS model rows, the volume up to 200 % and mod
+  packs.
+- [AletheiaXeno](https://github.com/AletheiaXeno): guitars on adapters through `gamecontrollerdb.txt`.
+- shreddingvegeta: the fix that Eddie Van Halen's drill is based on.
+- [KleitonMustaine](https://github.com/KleitonMustaine): the research that the character conversion is based on.
 
 ## License
 
-MIT (`LICENSE`). The fonts and nanosvg have their own licenses: `THIRD_PARTY_NOTICES.md`.
+GXNova Launcher's own code is under the MIT license ([`LICENSE`](LICENSE)). The fonts and the third-party code keep
+their own licenses: see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+GXNova Launcher is not affiliated with Microsoft, Activision or any other owner of the games named here. It contains
+no game code or assets; the screenshots show games running from their owner's own copy.

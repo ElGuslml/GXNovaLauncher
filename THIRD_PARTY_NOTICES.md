@@ -32,9 +32,9 @@ Files in this repository from other projects:
 - **meshoptimizer** (`thirdparty/meshoptimizer/`, version 1.3's simplifier): https://github.com/zeux/meshoptimizer,
   Copyright (c) 2016-2026 Arseny Kapoulkine, MIT license (`thirdparty/meshoptimizer/LICENSE.md`). It simplifies
   imported custom characters (`wtde_skin.cpp`). A game that ships the launcher includes its notice.
-- **The CMU Pronouncing Dictionary** (`guitar_hero/lip_words.bin`, packed by GHWoRRecomp's tools):
+- **The CMU Pronouncing Dictionary** (`modules/guitar_hero/lip_words.bin`, packed by GHWoRRecomp's tools):
   https://github.com/cmusphinx/cmudict, Copyright (C) 1993-2015 Carnegie Mellon University, BSD 2-Clause
-  (`guitar_hero/lip_words.LICENSE.txt`). The sounds of the player's own songs' lyrics (`lip_sync.cpp`). A game that ships
+  (`modules/guitar_hero/lip_words.LICENSE.txt`). The sounds of the player's own songs' lyrics (`lip_sync.cpp`). A game that ships
   the launcher includes its notice.
 - **ONNX Runtime 1.24.4 C API and float16 headers** (`thirdparty/onnxruntime/`), Copyright (c) Microsoft Corporation,
   MIT. The launcher uses them to run the optional drum AI. [License](thirdparty/onnxruntime/LICENSE)
