@@ -284,6 +284,19 @@ uint32_t TiledOffset2D(uint32_t x, uint32_t y, uint32_t pitch, uint32_t bpb_log2
          (((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (offset & 0x3F);
 }
 
+// The same of a volume of one byte a value, `x`, `y` and `z` under 32 (Xenia's texture_util::GetTiledOffset3D).
+uint32_t TiledOffset3D(uint32_t x, uint32_t y, uint32_t z, uint32_t pitch, uint32_t height) {
+  const uint32_t macro = ((x >> 5) + ((y >> 4) + (z >> 2) * (height >> 4)) * (pitch >> 5)) << 7;
+  const uint32_t micro = (x & 7) + ((y & 6) << 2);
+  const uint32_t outer = ((y >> 3) + (z >> 2)) & 1;
+  const uint32_t bank = outer + ((((x >> 3) + (outer << 1)) & 3) << 1);
+  const uint32_t offset = ((macro + (micro & ~15u)) << 1) + (micro & 15) + ((z & 3) << 6) + ((y & 1) << 4);
+  uint32_t address = ((bank & 1) << 3) + ((offset >> 6) & 7);
+  address = (address << 3) + (bank & ~1u);
+  address = (address << 2) + (offset & ~511u);
+  return (address << 3) + (offset & 63);
+}
+
 void Color565(uint16_t v, uint8_t* rgb) {
   rgb[0] = uint8_t(((v >> 11) & 31) * 255 / 31);
   rgb[1] = uint8_t(((v >> 5) & 63) * 255 / 63);
@@ -328,13 +341,18 @@ Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key) {
     const int bw = (w + block - 1) / block, bh = (h + block - 1) / block;
     const uint32_t pitch = std::max<uint32_t>(1, pitch_texels / uint32_t(block));
     const uint8_t* data = tex + data_at;
+    // A picture of 16 texels or less on a side lies in its tile where the smaller copies would (the fetch constant's
+    // packed_mips; Xenia's texture_util::GetPackedMipOffset): 16 texels in, across its short side.
+    int in_x = 0, in_y = 0;
+    if (tiled && (P32(fetch + 20) >> 11 & 1) && std::min(w, h) <= 16) (w > h ? in_y : in_x) = 16 / block;
     image.width = w;
     image.height = h;
+    image.mips = (P32(fetch + 16) >> 6 & 15) != 0;
     image.rgba.assign(size_t(w) * h * 4, 0);
     uint8_t b[16];
     for (int by = 0; by < bh; ++by) {
       for (int bx = 0; bx < bw; ++bx) {
-        const uint32_t off = tiled ? TiledOffset2D(uint32_t(bx), uint32_t(by), pitch, log2)
+        const uint32_t off = tiled ? TiledOffset2D(uint32_t(bx + in_x), uint32_t(by + in_y), pitch, log2)
                                    : (uint32_t(by) * pitch + uint32_t(bx)) * uint32_t(bpb);
         if (off + uint32_t(bpb) > size) continue;
         std::memcpy(b, data + off, size_t(bpb));
@@ -406,6 +424,37 @@ Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key) {
     return image;
   }
   return image;
+}
+
+Volume DecodeVolume(std::span<const uint8_t> texture, uint32_t key) {
+  const uint8_t* tex = texture.data();
+  Volume volume;
+  if (texture.size() < 16 || P32(tex) != 0xFACECAA7) return volume;
+  const uint32_t count = P16(tex + 6), table = P32(tex + 8);
+  for (uint32_t n = 0; n < count; ++n) {
+    const size_t at = table + size_t(n) * 40;
+    if (at + 40 > texture.size() || P32(tex + at + 4) != key) continue;
+    const uint32_t header = P32(tex + at + 28), size = P32(tex + at + 32), data_at = P32(tex + at + 36);
+    if (header + 28 + 24 > texture.size() || data_at + uint64_t(size) > texture.size()) return volume;
+    const uint32_t d0 = P32(tex + header + 28), d1 = P32(tex + header + 32), d2 = P32(tex + header + 36);
+    // The format 8, tiled, a volume of at most 32 a side.
+    const uint32_t w = (d2 & 0x7FF) + 1, h = ((d2 >> 11) & 0x7FF) + 1, d = (d2 >> 22) + 1;
+    if ((d1 & 0x3F) != 2 || !(d0 >> 31) || w > 32 || h > 32 || d > 32) return volume;
+    volume.width = int(w);
+    volume.height = int(h);
+    volume.depth = int(d);
+    volume.values.reserve(size_t(w) * h * d);
+    for (uint32_t z = 0; z < d; ++z) {
+      for (uint32_t y = 0; y < h; ++y) {
+        for (uint32_t x = 0; x < w; ++x) {
+          const uint32_t from = TiledOffset3D(x, y, z, 32, 32);
+          volume.values.push_back(from < size ? tex[data_at + from] : 0);
+        }
+      }
+    }
+    return volume;
+  }
+  return volume;
 }
 
 

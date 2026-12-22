@@ -31,6 +31,7 @@
 #include "gh_options.h"
 #include "gh_texts.h"
 #include "highway.h"
+#include "highway_render.h"
 #include "module.h"
 #include "settings_rows.h"
 #include "song_import.h"
@@ -138,10 +139,14 @@ class GuitarHero final : public Module {
   void ChooseHighwayFolder();
   void PollHighwayFolder();
   highway::Look HighwayLook(std::string_view picture) const;
+  // The highway with `texture` (null: the game's own) in a rounded place: as the game draws it (game::kHighwayScene), or
+  // the approximation. One place a frame.
+  void DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look, float rounding_dp);
   // The Image row's value: Original, Random or the picture's name.
   std::string HighwayImageLabel() const;
   std::unique_ptr<highway::GameTextures> highway_game_;
   std::unique_ptr<highway::Pictures> highway_pictures_;
+  std::unique_ptr<highway::Renderer> highway_scene_;  // with game::kHighwayScene
   struct HighwayGalleryState {
     bool open = false;
     bool opened = false;

@@ -11,6 +11,13 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - A new README, `docs/integrating-a-game.md`, `CONTRIBUTING.md` and GitHub templates. `LICENSE` is the MIT text alone:
   it carried another project's note.
 - Comments, documents and the files the launcher writes no longer point at private notes of the games' projects.
+- Guitar Hero: Customize > Highway's preview draws the highway as the game's engine does (`highway_render.h`,
+  `highway_scene.cpp`), for a game whose profile sets `kHighwayScene` (`game_types.h`; Warriors of Rock's). Every
+  sprite of the game's in its place, order and blending, checked against captures of its frames, and a loop of notes
+  that are hit: plain, hammer-ons, taps, open notes, a star phrase and Star Power. The Note effects rows hide their
+  flames, sparks and waves there too. A game without it keeps the approximation, which still says so.
+- Guitar Hero: `gh::DecodeTexture` reads a texture of 16 texels or fewer on a side from its place in the packed mips,
+  and `gh::DecodeVolume` a volume texture.
 
 ## 4.1.0
 

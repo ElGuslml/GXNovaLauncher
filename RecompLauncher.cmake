@@ -59,6 +59,8 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/gh_texts.cpp"
       "${module}/page_highway.cpp"
       "${module}/highway.cpp"
+      "${module}/highway_scene.cpp"
+      "${module}/highway_render.cpp"
       "${module}/page_characters.cpp"
       "${module}/page_custom.cpp"
       "${module}/page_custom_songs.cpp"

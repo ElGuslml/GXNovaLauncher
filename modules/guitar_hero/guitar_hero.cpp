@@ -171,6 +171,7 @@ void GuitarHero::ReleaseTextures() {
   if (songs_art_ != ImTextureID_Invalid) ui::gfx::DestroyTexture(songs_art_);
   songs_art_ = ImTextureID_Invalid;
   songs_art_shown_ = "-";
+  if (highway_scene_) highway_scene_->Release();
 }
 
 bool GuitarHero::HasPage(Page page) const {
