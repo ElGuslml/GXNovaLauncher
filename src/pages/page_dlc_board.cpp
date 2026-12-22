@@ -280,6 +280,40 @@ void App::OfficialDlcBoard(const ImRect& window) {
     LabelMid(kSub, tx + Px(16.0f), sub_cy, ink::kWarmQuiet, Ellipsize(kSub, sub, tw - Px(16.0f)));
   }
 
+  // --- The module's notice (downloaded songs that lack something) ---
+  const std::optional<DlcNotice> notice = module_->DlcPageNotice();
+  float list_top = card.Max.y;
+  if (notice) {
+    const ImRect nc(ImVec2(left, card.Max.y + Px(14.0f)), ImVec2(right, card.Max.y + Px(14.0f + 78.0f)));
+    const ImU32 tint = notice->warning ? ink::kYellow : ink::kGreen;
+    FillRect(nc, Fade(tint, 0.06f), 16.0f);
+    StrokeRect(nc, Fade(tint, 0.4f), 16.0f);
+    const float cy = nc.GetCenter().y;
+    DrawIcon(notice->warning ? Icon::kAlert : Icon::kCheckCircle, ImVec2(nc.Min.x + Px(24.0f), cy - Px(12.0f)), 24.0f, tint, 1.9f);
+    float text_right = nc.Max.x - Px(22.0f);
+    if (!notice->action.empty()) {
+      PillSpec spec = SoftPill(PadButton::kA);
+      spec.has_key = false;
+      spec.height = 46.0f;
+      spec.font = 17.0f;
+      spec.pad = 22.0f;
+      const float w = PillWidth(spec, notice->action);
+      const ItemState state =
+          PillButton("##dlc_notice", ImVec2(nc.Max.x - Px(22.0f) - w, cy - Px(23.0f)), spec, notice->action);
+      const ImGuiID id = ImGui::GetItemID();
+      nav.push_back({id, id});
+      choose("n", state, id);
+      if (state.pressed) module_->DlcPageNoticePressed();
+      text_right -= w + Px(20.0f);
+    }
+    constexpr Type kNoticeTitle{Font::kUiBold, 18};
+    constexpr Type kNoticeText{Font::kUiRegular, 15};
+    const float tx = nc.Min.x + Px(64.0f);
+    LabelMid(kNoticeTitle, tx, cy - Px(12.0f), col::kText, Ellipsize(kNoticeTitle, notice->title, text_right - tx));
+    LabelMid(kNoticeText, tx, cy + Px(13.0f), ink::kWarmQuiet, Ellipsize(kNoticeText, notice->text, text_right - tx));
+    list_top = nc.Max.y;
+  }
+
   // --- The packages, by game ---
   std::set<std::string> copies;
   if (dlc_library_) {
@@ -345,7 +379,7 @@ void App::OfficialDlcBoard(const ImRect& window) {
   });
 
   // "YOUR DLC", and how they are grouped.
-  y = card.Max.y + Px(30.0f);
+  y = list_top + Px(30.0f);
   {
     constexpr Type kLabel{Font::kMonoBold, 13, 0.16f};
     constexpr Type kNote{Font::kUiRegular, 16};
@@ -616,6 +650,8 @@ void App::OfficialDlcBoard(const ImRect& window) {
       const float h = PanelNote(inner, py, Icon::kInfo, col::kAccent, Fade(col::kAccent, 0.1f), kRowText, buffer, false);
       if (note_fits(h)) PanelNote(inner, py, Icon::kInfo, col::kAccent, Fade(col::kAccent, 0.1f), kRowText, buffer);
     }
+  } else if (chosen == "n" && notice) {
+    heading(t_.gx_dlc_official, notice->title, notice->more.empty() ? notice->text : notice->more);
   } else if (chosen == "c") {
     heading(t_.dlc_group_installed, t_.dlc_remove_copies, t_.dlc_copy_note);
   } else {
@@ -672,6 +708,7 @@ void App::OfficialDlcBoard(const ImRect& window) {
   for (const auto& [row, value] : changes) {
     if (row->library) {
       SetLibraryDlcOn(exe_dir_, *dlc_library_, row->index, value);
+      dlc_changed_ = true;
     } else {
       InstalledDlc& d = (*dlc_installed_)[row->index];
       if (SetDlcOn(exe_dir_, d.folder, value)) d.on = value;

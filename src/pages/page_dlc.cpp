@@ -161,6 +161,7 @@ void App::PollDlcFolder() {
   }
   if (dlc_scan_.valid() && dlc_scan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     dlc_library_ = dlc_scan_.get();
+    dlc_changed_ = true;
     Log("DLC folder: %s, %d packages, %d for this game", Utf8(dlc_library_->folder.wstring()).c_str(),
         int(dlc_library_->packages.size()), int(dlc_library_->Fitting()));
     if (dlc_rescan_) {
@@ -170,10 +171,15 @@ void App::PollDlcFolder() {
   }
   if (dlc_listing_.valid() && dlc_listing_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     dlc_installed_ = dlc_listing_.get();
+    dlc_changed_ = true;
     if (dlc_relist_) {
       dlc_relist_ = false;
       ListDlc();
     }
+  }
+  if (dlc_changed_ && !dlc_scan_.valid() && !dlc_listing_.valid()) {
+    dlc_changed_ = false;
+    module_->DlcRead();
   }
   // The copies deleted: what was freed, and both lists read again (the folder's packages take the copies' place).
   if (dlc_freeing_.valid() && dlc_freeing_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -642,6 +648,7 @@ void App::DlcFolderPage(const ImRect& rect) {
         if (row->library) {
           // The choice kept and the game's list written at once: a few lines.
           SetLibraryDlcOn(exe_dir_, *dlc_library_, row->index, value);
+          dlc_changed_ = true;
         } else {
           // A rename, at once; the list read again shows where it is (a failed move, the game running, leaves it).
           InstalledDlc& d = (*dlc_installed_)[row->index];

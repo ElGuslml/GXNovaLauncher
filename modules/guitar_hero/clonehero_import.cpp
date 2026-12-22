@@ -42,6 +42,7 @@
 #include "sng_file.h"
 #include "song_import.h"
 #include "vocal_chart.h"
+#include "wtde_song.h"
 
 #pragma clang fp contract(off)
 
@@ -56,6 +57,10 @@ using Bytes = std::vector<uint8_t>;
 constexpr int kConverterVersion = 13;  // 13: Rock Band's own show
 // The same for Rock Band's songs only.
 constexpr int kRockBandVersion = 2;  // 2: Rock Band's own face animation
+// World Tour: Definitive Edition's songs have their own converter (wtde_song.h) and measure of their loudness, and their
+// own numbers for them: a change in the ones above converts none of them again, nor the other way round.
+constexpr int kWtdeVersion = 1;
+constexpr int kWtdeMeasureVersion = 1;
 // A change in how a song's audio is measured (its length, loudness and limiter): the next scan offers to read every
 // song's audio again. 1: BS.1770 over the whole song and a limiter (converter 8).
 constexpr int kAudioMeasureVersion = 1;
@@ -576,35 +581,6 @@ struct Converted {
   bool own_face = false;                                  // the singer's face is Rock Band's own
   size_t notes_cut = 0;                                   // notes past kMaxTrackNotes left out (CapNotes)
 };
-
-// The game keeps the notes of the part a player plays in arrays of 8,192 floats inside its note track (the object
-// sub_8218BF88 works on: arrays at +0x80C4 and +0x100C4, then the track's own fields, +0x180FC an array pointer). A song
-// with more crashed the game as it loaded (a 15-minute solo medley's 9,252 notes). So a
-// section keeps the first kMaxTrackNotes (one under, in case the game adds an entry of its own), and the star power
-// phrases and tap spans that start after the last note kept are left out with them. Every section's entries start with
-// their time in ms (big-endian).
-constexpr size_t kMaxTrackNotes = 8191;
-
-size_t CapNotes(std::map<std::string, CustomSection>& sections, const std::string& key) {
-  const auto notes = sections.find(key + "instrument");
-  if (notes == sections.end() || !notes->second.size) return 0;
-  CustomSection& n = notes->second;
-  const size_t count = n.data.size() / n.size;
-  if (count <= kMaxTrackNotes) return 0;
-  const uint32_t last = gh::BE32(n.data, (kMaxTrackNotes - 1) * n.size);
-  n.data.resize(kMaxTrackNotes * n.size);
-  for (const char* other : {"starpower", "tapping"}) {
-    const auto it = sections.find(key + other);
-    if (it == sections.end() || !it->second.size) continue;
-    CustomSection& s = it->second;
-    std::vector<uint8_t> kept;
-    for (size_t at = 0; at + s.size <= s.data.size(); at += s.size) {
-      if (gh::BE32(s.data, at) <= last) kept.insert(kept.end(), s.data.begin() + at, s.data.begin() + at + s.size);
-    }
-    s.data = std::move(kept);
-  }
-  return count - kMaxTrackNotes;
-}
 
 // E "section <name>" (or "[section <name>]"), its name, or nothing.
 std::optional<std::string> SectionEvent(std::string_view value) {
@@ -1873,7 +1849,7 @@ void Stamp(uint64_t& h, const FileStat& s) {
 
 struct Cancelled {};
 
-// A folder of one song, a .sng file, or a song of a Rock Band package or songs.dta (its folder: that file, and the song's name in it).
+// A folder of one song (Clone Hero's or World Tour: Definitive Edition's), a .sng file, or a song of a Rock Band package or songs.dta (its folder: that file, and the song's name in it).
 struct Work {
   fs::path folder;
   std::unordered_map<std::string, FileSpan> files;  // by name in lower case
@@ -1892,6 +1868,10 @@ struct Work {
   std::string drum_note;
   std::optional<RockBandSong> rock_band;
   RockBandAudio audio;  // Rock Band's
+  std::optional<WtdeSong> wtde;
+  // The converter's version its songs are at now, and its audio's measure's.
+  int Converter() const { return wtde ? kWtdeVersion : kConverterVersion; }
+  int Measure() const { return wtde ? kWtdeMeasureVersion : kAudioMeasureVersion; }
   std::optional<Block> made;
   std::optional<CloneHeroLeftOut> out;
   // What changed since the last scan, from its files' sizes and times alone (Classify).
@@ -2020,6 +2000,12 @@ void SetLine(Block& b, const char* key, std::string value) {
   b.Add(key, std::move(value));
 }
 
+// Whether the block has its audio's numbers: its length and its loudness's gain (a WT:DE song's volume).
+bool AudioMeasured(const Block& b) {
+  return Number(b.Get("rate"), 0) > 0 && Number(b.Get("frames"), 0) > 0 &&
+         (!b.Get("gain_db").empty() || !b.Get("volume_db").empty());
+}
+
 // The parts' lines of a song whose files are as its block says.
 void SetVersions(Block& b, const Work& w, int converter, int rock_band, int measured) {
   SetLine(b, "chart_files", w.chart_stamp);
@@ -2096,6 +2082,7 @@ std::vector<SongFile> DrumFiles(const Work& w, bool& isolated) {
 
 // Rebuild if the record and the pak disagree, or a requested attempt is due.
 bool NeedsDrums(Work& w, const DrumScan& drums) {
+  if (w.wtde) return false;  // its drummer plays the song's own notes, when it has them
   if (uint32_t(Number(w.old->Get("parts"), 0)) & kChartDrums) return false;
   w.audio_key = w.old->Get("audio_key");
   if (w.audio_key.empty()) w.audio_key = AudioKeyOf(w);
@@ -2176,6 +2163,23 @@ void LookHead(Work& w, bool ini) {
     }
     return;
   }
+  if (w.wtde) {
+    if (w.wtde->pak.empty()) {
+      w.LeaveOut("chart", "no Content\\a" + w.wtde->checksum + "_song.pak.xen");
+      return;
+    }
+    if (!w.wtde->HasMusic()) {
+      w.LeaveOut("audio");
+      return;
+    }
+    w.chart_file = FileSpan{w.wtde->pak, {}, {}};
+    AddStat(w, w.wtde->pak, true, false);
+    if (const FileSpan* p = FileOf(w, "song.ini")) AddStat(w, p->path, true, false);
+    for (const WtdeSong::Bank& bank : w.wtde->banks) AddStat(w, bank.file, false, true);
+    // Only some seconds of its music are read (MeasureWtdeLoudness): about 6 MB of a song's.
+    w.audio_bytes = std::min<uint64_t>(w.audio_bytes, 6 << 20);
+    return;
+  }
   const FileSpan* chart = FileOf(w, "notes.chart");
   if (!chart) chart = FileOf(w, "notes.mid"), w.midi = true;
   if (ini) {
@@ -2208,7 +2212,7 @@ void LookHead(Work& w, bool ini) {
 void Classify(Work& w, const fs::path& charts, const DrumScan& drums, const LeftOuts& left) {
   w.chart_stamp = PartStamp(w, w.of_chart);
   w.audio_stamp = PartStamp(w, w.of_audio);
-  w.stamp = LegacyStamp(w, kConverterVersion, kRockBandVersion);
+  w.stamp = LegacyStamp(w, w.Converter(), kRockBandVersion);
   w.changed = true;
   if (!w.old) {
     const auto it = left.find(PathKey(w.folder));
@@ -2250,9 +2254,9 @@ void Classify(Work& w, const fs::path& charts, const DrumScan& drums, const Left
     w.reason = same_audio ? CloneHeroReason::kChart : CloneHeroReason::kAudio;
   } else if (!pak) {
     w.reason = CloneHeroReason::kChart;
-  } else if (converter < kConverterVersion || (w.rock_band && rock_band < kRockBandVersion)) {
+  } else if (converter < w.Converter() || (w.rock_band && rock_band < kRockBandVersion)) {
     w.reason = CloneHeroReason::kConverter;
-  } else if (measured < kAudioMeasureVersion) {
+  } else if (measured < w.Measure()) {
     w.reason = CloneHeroReason::kMeasure;
   } else {
     w.reuse = true;
@@ -2265,7 +2269,7 @@ void Classify(Work& w, const fs::path& charts, const DrumScan& drums, const Left
   }
   // The audio's numbers of before serve a rebuild of the notes: the same audio (measured as the block says).
   w.reuse_audio = (w.reason == CloneHeroReason::kChart || w.reason == CloneHeroReason::kConverter) && same_audio &&
-                  Number(o.Get("rate"), 0) > 0 && Number(o.Get("frames"), 0) > 0 && !o.Get("gain_db").empty();
+                  AudioMeasured(o);
 }
 
 // A song left as it is this time (not chosen, or the scan cancelled before it): its block of before, the parts' lines
@@ -2299,7 +2303,7 @@ void ReadHash(Work& w) {
     }
   } else {
     try {
-      w.chart = ReadSpan(*w.chart_file, size_t(256) << 20);
+      w.chart = ReadSpan(*w.chart_file, size_t(256) << 20);  // a WT:DE song's: its pak
     } catch (const std::exception& e) {
       w.LeaveOut("chart", e.what());
       return;
@@ -2337,12 +2341,182 @@ void AddRockBand(Block& b, const Work& w, int channels) {
   }
 }
 
+// A song's pak written beside the library, compressed (the game inflates it when it opens it); the other kind of before
+// taken away. Its line file=: its place there, and, compressed, the pak's own size (the game lists it without opening it).
+std::string WritePakFile(const fs::path& charts, const std::string& id, const Bytes& pak) {
+  const std::string file = id + "_song.pak.xen";
+  const Bytes packed = PackPak(pak);
+  const std::string host = packed.empty() ? file : id + "_song.pak.z";
+  if (packed.empty()) WriteWhole(charts / PathOf(host), pak.data(), pak.size());
+  else WriteWhole(charts / PathOf(host), packed.data(), packed.size());
+  std::error_code ec;
+  fs::remove(charts / PathOf(packed.empty() ? id + "_song.pak.z" : file), ec);
+  return "data\\songs\\" + file + "|charts\\" + host + (packed.empty() ? "" : "|" + std::to_string(pak.size()));
+}
+
+// The four digits of a year in `s`, or nothing.
+std::string YearOf(const std::string& s) {
+  for (size_t i = 0; i + 4 <= s.size(); ++i) {
+    if (std::all_of(s.begin() + i, s.begin() + i + 4, [](char ch) { return ch >= '0' && ch <= '9'; })) return s.substr(i, 4);
+  }
+  return {};
+}
+
+// The game's own files the songs of World Tour: Definitive Edition are converted with, read by the first of a scan.
+std::mutex g_game_data_mutex;
+fs::path g_game_data;  // ReserveCloneHeroIds
+struct WtdeTools {
+  const WtSongConverter& Converter() {
+    std::lock_guard lock(mutex);
+    if (!converter && error.empty()) {
+      fs::path data;
+      {
+        std::lock_guard data_lock(g_game_data_mutex);
+        data = g_game_data;
+      }
+      try {
+        if (data.empty()) throw std::runtime_error("the game's files are not chosen yet");
+        converter = std::make_unique<WtSongConverter>(data);
+      } catch (const std::exception& e) {
+        error = e.what();
+      }
+    }
+    if (!converter) throw std::runtime_error(error);
+    return *converter;
+  }
+
+ private:
+  std::mutex mutex;
+  std::unique_ptr<WtSongConverter> converter;
+  std::string error;
+};
+
+// Make, for a song of World Tour: Definitive Edition: the game reads its banks where they are.
+void MakeWtde(Work& w, const fs::path& charts, WtdeTools& tools, bool analyze) {
+  const WtdeSong& song = *w.wtde;
+  Block b;
+  b.Add("id", w.id);
+  std::string title = Plain(song.Info("title"));
+  if (title.empty()) title = Utf8Of(w.folder.filename());
+  std::vector<std::pair<const WtdeSong::Bank*, WtdeBank>> banks;
+  try {
+    for (const WtdeSong::Bank& bank : song.banks) banks.emplace_back(&bank, ReadWtdeBank(bank.file));
+  } catch (const std::exception& e) {
+    w.LeaveOut("format", e.what());
+    return;
+  }
+  uint64_t frames = 0;
+  uint32_t rate = 1;
+  for (const auto& [bank, is] : banks) {
+    if (bank->suffix == "1") frames = is.frames, rate = is.rate;
+  }
+  const int seconds = int(frames / rate);
+  if (analyze) {
+    b.Add("stamp", w.stamp);
+    b.Add("parts", std::to_string(kChartGuitar | kChartBass | kChartDrums));
+    b.Add("duration", std::to_string(seconds));
+    b.Add("source", "wtde");
+    b.Add("folder", Utf8Of(w.folder));
+    w.made = std::move(b);
+    return;
+  }
+  WtdeChart c;
+  try {
+    // Read again (ReadHash let it go), and checked: a chart changed between the two reads is the scan's next.
+    const Bytes pak = ReadSpan(*w.chart_file, size_t(256) << 20);
+    if (Hex16(Fnv(kFnvStart, pak.data(), pak.size())) != w.hash) throw std::runtime_error("it changed while it was read");
+    c = MakeWtdeChart(tools.Converter(), song, pak, w.id);
+  } catch (const std::exception& e) {
+    w.LeaveOut("chart", e.what());
+    return;
+  }
+  if (!(c.parts & (kChartGuitar | kChartBass | kChartDrums))) {
+    w.LeaveOut("part");
+    return;
+  }
+  Log("clone hero: %s: World Tour: Definitive Edition's: %s, %d animations (%d unreadable), %d clips (%d without their "
+      "animations), %d loops (%d of another game's, replaced)%s", Utf8Of(w.folder).c_str(),
+      c.own_show ? "its own show" : "no show, one made", c.anims, c.lost_anims, c.clips, c.lost_clips, c.loops + c.other_loops, c.other_loops,
+      c.notes_cut ? (", " + std::to_string(c.notes_cut) + " notes past the game's most left out").c_str() : "");
+  std::string volume, loudness;
+  if (w.reuse_audio) {
+    volume = w.old->Get("volume_db"), loudness = w.old->Get("loudness");
+  } else {
+    char text[32];
+    try {
+      const double lufs = MeasureWtdeLoudness(song);
+      // The game plays the banks as they are: a quiet song is not raised far, there is no limiter to hold its peaks.
+      constexpr double kMostRaised = 6.0;
+      std::snprintf(text, sizeof text, "%.1f", std::min(loudness::GainFor(lufs), kMostRaised));
+      volume = text;
+      std::snprintf(text, sizeof text, "%.2f", lufs);
+      loudness = text;
+    } catch (const std::exception& e) {
+      Log("clone hero: %s: its loudness not measured: %s", Utf8Of(w.folder).c_str(), e.what());
+      std::snprintf(text, sizeof text, "%.1f", std::clamp(std::atof(song.Info("volume").c_str()), -30.0, 6.0));
+      volume = text;
+    }
+  }
+  const std::string file = WritePakFile(charts, w.id, c.pak);
+  const int guitar = c.parts & kChartGuitar ? Rating(-1, c.guitar_rate) : 0;
+  const int bass = c.parts & kChartBass ? Rating(-1, c.bass_rate) : 0;
+  const int drums = c.parts & kChartDrums ? Rating(-1, c.drums_rate / 2) : 0;
+  b.Add("source", "wtde");
+  b.Add("title", OneLine(title));
+  b.Add("artist", OneLine(Plain(Get(w.ini, "artist"))));
+  b.Add("album", OneLine(Plain(Get(w.ini, "album"))));
+  b.Add("charter", OneLine(Plain(Get(w.ini, "charter"))));
+  b.Add("playlist", OneLine(w.playlist));
+  b.Add("year", YearOf(song.Info("year")));
+  b.Add("genre", OneLine(Plain(Get(w.ini, "genre"))));
+  b.Add("duration", std::to_string(std::max(seconds, int(c.last_ms / 1000))));
+  b.Add("level", "-1");
+  b.Add("parts", std::to_string(c.parts));
+  b.Add("guitar", std::to_string(guitar));
+  b.Add("bass", std::to_string(bass));
+  b.Add("vocals", std::to_string(c.parts & kChartVocals ? Rating(-1, c.vocals_rate) : 0));
+  b.Add("band", std::to_string(std::max({guitar, bass, drums})));
+  if (drums) {
+    b.Add("drums", std::to_string(drums));
+    b.Add("drum_lanes", "5");
+    if (c.double_kick) b.Add("double_kick", "1");
+  }
+  if (LowerAscii(song.Info("singer")) == "female") b.Add("singer", "female");
+  b.Add("rate", std::to_string(rate));
+  b.Add("frames", std::to_string(frames));
+  b.Add("volume_db", volume);
+  if (!loudness.empty()) b.Add("loudness", loudness);
+  // Its entry in its own game's list.
+  if (const std::string s = OneLine(song.Info("countoff")); !s.empty()) b.Add("countoff", s);
+  if (const double speed = std::atof(song.Info("vocalsscrollspeed").c_str()); speed >= 0.5 && speed <= 3.0) {
+    b.Add("vocals_scroll_speed", OneLine(song.Info("vocalsscrollspeed")));
+  }
+  for (const auto& [line, low, high] : {std::tuple{"thin_8", "low8bars", "high8bars"}, std::tuple{"thin_16", "low16bars", "high16bars"}}) {
+    const int from = Number(song.Info(low), -1), to = Number(song.Info(high), -1);
+    if (from >= 0 && to > 0) b.Add(line, std::to_string(from) + " " + std::to_string(to));
+  }
+  b.Add("folder", Utf8Of(w.folder));
+  b.Add("chart", w.hash);
+  b.Add("stamp", w.stamp);
+  SetVersions(b, w, w.Converter(), 0, w.reuse_audio ? w.measured_was : w.Measure());
+  b.Add("file", file);
+  for (const auto& [bank, is] : banks) {
+    b.Add("bank", bank->suffix + "|" + Utf8Of(bank->file) + "|" + std::to_string(is.size) +
+                      (is.encrypted.empty() ? "" : "|" + is.encrypted));
+  }
+  w.made = std::move(b);
+}
+
 // Then: its chart converted and its audio measured.
-void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = false) {
+void Make(Work& w, const fs::path& charts, const DrumScan& scan, WtdeTools& tools, bool analyze = false) {
   if (w.reuse) {
     if (!w.made) w.made = *w.old;
     if (!w.audio_key.empty() && w.old->Get("audio_key").empty()) w.made->Add("audio_key", w.audio_key);
     if (w.same_files) SetVersions(*w.made, w, w.converter_was, w.rock_band_was, w.measured_was);
+    return;
+  }
+  if (w.wtde) {
+    MakeWtde(w, charts, tools, analyze);
     return;
   }
   Source source;
@@ -2451,23 +2625,10 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
     w.LeaveOut("part");
     return;
   }
-  const std::string file = w.id + "_song.pak.xen";
-  // Compressed beside the library (the game inflates it when it opens it); the other kind of before taken away.
-  const Bytes packed = PackPak(pak);
-  const std::string host = packed.empty() ? file : w.id + "_song.pak.z";
-  if (packed.empty()) WriteWhole(charts / PathOf(host), pak.data(), pak.size());
-  else WriteWhole(charts / PathOf(host), packed.data(), packed.size());
-  {
-    std::error_code ec;
-    fs::remove(charts / PathOf(packed.empty() ? w.id + "_song.pak.z" : file), ec);
-  }
+  const std::string file = WritePakFile(charts, w.id, pak);
 
-  std::string year;
-  for (const std::string& s : {Get(w.ini, "year"), Get(source.song, "year")}) {
-    for (size_t i = 0; year.empty() && i + 4 <= s.size(); ++i) {
-      if (std::all_of(s.begin() + i, s.begin() + i + 4, [](char ch) { return ch >= '0' && ch <= '9'; })) year = s.substr(i, 4);
-    }
-  }
+  std::string year = YearOf(Get(w.ini, "year"));
+  if (year.empty()) year = YearOf(Get(source.song, "year"));
   const int seconds = int(audio.frames / audio.rate);
   int preview = Number(Get(w.ini, "preview_start_time"), -1);
   if (preview < 0 || preview >= seconds * 1000) preview = seconds * 300;  // none: at three tenths of the song
@@ -2529,8 +2690,7 @@ void Make(Work& w, const fs::path& charts, const DrumScan& scan, bool analyze = 
   b.Add("chart", w.hash);
   b.Add("stamp", w.stamp);
   SetVersions(b, w, kConverterVersion, kRockBandVersion, w.reuse_audio ? w.measured_was : kAudioMeasureVersion);
-  // Its place beside library.txt; compressed, the pak's own size after it (the game lists it without opening it).
-  b.Add("file", "data\\songs\\" + file + "|charts\\" + host + (packed.empty() ? "" : "|" + std::to_string(pak.size())));
+  b.Add("file", file);
   for (const auto& [name, span] : w.stems) {
     const std::string playback = w.stems.size() == 1 ? "song" : name;
     if (playback != name) b.Add("drum_stem", "1");
@@ -2603,9 +2763,28 @@ bool MayBePackage(const std::string& name, const fs::directory_entry& file) {
   return !ec && size > 0x10000;
 }
 
+// A WT:DE song of `w`'s folder, whose song.ini names its files; its texts by Clone Hero's keys.
+bool FindWtde(Work& w) {
+  const FileSpan* ini = FileOf(w, "song.ini");
+  if (!ini) return false;
+  try {
+    w.wtde = ReadWtdeSong(w.folder, TextOf(ReadSpan(*ini, size_t(1) << 20)));
+  } catch (const std::exception&) {
+    return false;
+  }
+  if (!w.wtde) return false;
+  w.ini["name"] = w.wtde->Info("title");
+  for (const char* key : {"artist", "year", "genre", "album"}) {
+    if (const std::string text = w.wtde->Info(key); !text.empty()) w.ini[key] = text;
+  }
+  if (LowerAscii(w.wtde->author) != "ghsdk") w.ini["charter"] = w.wtde->author;  // the program's own name
+  return true;
+}
+
 // Every folder under `root` with a chart, every song of a Rock Band package or songs.dta and every .sng file.
+// `categories`: World Tour: Definitive Edition's categories found, their names by their checksum.
 void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>& seen, const std::atomic<bool>* cancel,
-          const fs::path& only = {}) {
+          const fs::path& only = {}, std::map<std::string, std::string>* categories = nullptr) {
   std::vector<fs::path> pending{root};
   while (!pending.empty()) {
     if (cancel && *cancel) throw Cancelled{};
@@ -2615,6 +2794,7 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
     std::error_code ec;
     Work w;
     w.folder = dir;
+    std::optional<fs::path> content;  // a WT:DE song's files, not looked into for more songs
     for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
          it.increment(ec)) {
       std::error_code e;
@@ -2622,7 +2802,9 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
       const DWORD attributes = GetFileAttributesW(it->path().c_str());
       if (attributes == INVALID_FILE_ATTRIBUTES) continue;
       if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
-        if (only.empty() && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) pending.push_back(it->path());
+        if (!only.empty() || attributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+        if (LowerAscii(Utf8Of(it->path().filename())) == "content") content = it->path();
+        else pending.push_back(it->path());
         continue;
       }
       const std::string name = LowerAscii(Utf8Of(it->path().filename()));
@@ -2652,9 +2834,19 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
           works.push_back(std::move(r));
         }
       }
+      if (categories && name == "category.ini") {
+        try {
+          if (auto c = ReadWtdeCategory(TextOf(ReadSpan({it->path(), {}, {}}, size_t(1) << 20)))) categories->insert(std::move(*c));
+        } catch (const std::exception&) {
+        }
+      }
       w.files.emplace(name, FileSpan{it->path(), {}, {}});
     }
-    if ((only.empty() || PathKey(only) == PathKey(dir)) && (w.files.count("notes.chart") || w.files.count("notes.mid"))) {
+    const bool chart = w.files.count("notes.chart") || w.files.count("notes.mid");
+    const bool here = only.empty() || PathKey(only) == PathKey(dir);
+    const bool wtde = here && !chart && FindWtde(w);
+    if (content && !wtde) pending.push_back(*content);
+    if (here && (chart || wtde)) {
       // The pack it is in: the folder of the root above it.
       const fs::path relative = dir.lexically_relative(root);
       if (std::distance(relative.begin(), relative.end()) > 1) w.playlist = Utf8Of(*relative.begin());
@@ -2836,6 +3028,7 @@ CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
       s.drummer = DrummerOf(b, s.parts);
       s.folder = PathOf(FolderOf(b));
       s.package = PathOf(b.Get("package"));
+      s.wtde = b.Get("source") == "wtde";
       s.search = SearchText(s.title + "\n" + s.artist + "\n" + s.album + "\n" + s.charter);
       out.songs.push_back(std::move(s));
     }
@@ -2913,7 +3106,8 @@ void SummarizeSongs(const std::vector<Work>& works, const std::vector<const Bloc
     if (cancel && *cancel) throw Cancelled{};
     const fs::path path = PathOf(FolderOf(b));
     ++result.songs;
-    const bool charted = (Number(b.Get("parts"), 0) & kChartDrums) != 0;
+    // A WT:DE song has its own drummer, or none: nothing is heard in its audio.
+    const bool charted = (Number(b.Get("parts"), 0) & kChartDrums) != 0 || b.Get("source") == "wtde";
     const bool stem = HasDrumStem(b);
     analysis.stems += stem;
     if (charted) {
@@ -3214,6 +3408,7 @@ struct Found {
   std::vector<Drive> drives;            // each work's (Work::drive)
   std::vector<int> drive_of;            // by work
   LeftOuts left;
+  std::map<std::string, std::string> categories;  // WT:DE's, their names by their checksum
 };
 
 void FindSongs(Found& f, const std::vector<fs::path>& roots, const fs::path& folder, const fs::path& only,
@@ -3237,7 +3432,7 @@ void FindSongs(Found& f, const std::vector<fs::path>& roots, const fs::path& fol
       f.missing.push_back(PathKey(root));
       continue;
     }
-    Find(root, f.works, seen, cancel);
+    Find(root, f.works, seen, cancel, {}, &f.categories);
     f.read.push_back(PathKey(root));
     f.drives.push_back(DriveOf(root));
     f.drive_of.resize(f.works.size(), int(f.drives.size()) - 1);
@@ -3258,6 +3453,10 @@ void FindSongs(Found& f, const std::vector<fs::path>& roots, const fs::path& fol
   f.works = std::move(sorted);
   f.drive_of = std::move(drive_of);
   for (Work& w : f.works) {
+    if (w.wtde) {  // the playlist: its category's name
+      const auto category = f.categories.find(LowerAscii(w.wtde->Info("gamecategory")));
+      if (category != f.categories.end()) w.ini["playlist"] = category->second;
+    }
     if (auto it = f.by_folder.find(PathKey(w.folder)); it != f.by_folder.end()) w.old = it->second;
   }
 }
@@ -3310,6 +3509,7 @@ CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::path& fo
     std::optional<DrumAi> ai;
     if (how.drums == CloneHeroDrums::kAi) ai.emplace();
     const DrumScan drums{folder, how.drums, how.drum_again, cancel, ai ? &*ai : nullptr};
+    WtdeTools tools;
     std::atomic<int> looked{0};
     Parallel(works.size(), cancel, [&](size_t i) {
       Work& w = works[i];
@@ -3341,7 +3541,7 @@ CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::path& fo
           w.reuse = false;
           if (!w.same_files && w.reason == CloneHeroReason::kAudio) continue;
           w.reason = it->second ? CloneHeroReason::kAudio : CloneHeroReason::kChart;
-          w.reuse_audio = !it->second && Number(w.old->Get("rate"), 0) > 0 && !w.old->Get("gain_db").empty() &&
+          w.reuse_audio = !it->second && AudioMeasured(*w.old) &&
                           (w.same_files || w.old->Get("audio_files") == w.audio_stamp);
           continue;
         }
@@ -3448,7 +3648,7 @@ CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::path& fo
       if (!works[i].out && !works[i].skip && (!works[i].changed || works[i].made)) rest.push_back(i);
     }
     for (const size_t i : rest) {
-      Make(works[i], charts, drums, analysis != nullptr);
+      Make(works[i], charts, drums, tools, analysis != nullptr);
       if (works[i].made) SetPlaylistLines(*works[i].made, works[i].ini);
     }
     std::atomic<int> done{0};
@@ -3457,7 +3657,7 @@ CloneHeroResult ScanSongs(const std::vector<fs::path>& roots, const fs::path& fo
         const size_t i = todo[k];
         if (!works[i].out) {
           const Clock::time_point t = Clock::now();
-          Make(works[i], charts, drums, analysis != nullptr);
+          Make(works[i], charts, drums, tools, analysis != nullptr);
           took[i] += std::chrono::duration<double>(Clock::now() - t).count();
         }
         if (works[i].made) SetPlaylistLines(*works[i].made, works[i].ini);
@@ -3867,6 +4067,7 @@ void GenerateDrumQueue(const fs::path& folder, DrumQueue& queue, const std::atom
   };
 
   try {
+    WtdeTools tools;
     Parallel(jobs.size(), &cancel, [&](size_t i) {
       const DrumCandidate& job = jobs[i];
       const CloneHeroDrums choice = job.choice == CloneHeroDrums::kNone ? queue.choice : job.choice;
@@ -3896,11 +4097,11 @@ void GenerateDrumQueue(const fs::path& folder, DrumQueue& queue, const std::atom
             // Its drummer's hits put in its notes: those made again, its audio's numbers as they were.
             work->changed = true;
             work->reuse = false;
-            work->reuse_audio = Number(old->Get("rate"), 0) > 0 && !old->Get("gain_db").empty();
+            work->reuse_audio = AudioMeasured(*old);
             ReadHash(*work);
           }
           if (!work->out && work->same_files) {
-            Make(*work, charts, scan);
+            Make(*work, charts, scan, tools);
             updated = std::move(work->made);
             if (updated) SetPlaylistLines(*updated, work->ini);
           }
@@ -4082,6 +4283,10 @@ std::vector<std::string> CloneHeroRootNames(const std::vector<fs::path>& roots) 
 }
 
 void ReserveCloneHeroIds(const fs::path& game_files) {
+  if (!game_files.empty()) {
+    std::lock_guard lock(g_game_data_mutex);
+    g_game_data = game_files / L"data";
+  }
   std::lock_guard lock(g_disc_mutex);
   if (g_disc_read || game_files.empty()) return;
   g_disc_read = true;
