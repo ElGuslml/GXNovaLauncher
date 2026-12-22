@@ -58,6 +58,8 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/gh_options.cpp"
       "${module}/gh_texts.cpp"
       "${module}/page_highway.cpp"
+      "${module}/page_gem_colors.cpp"
+      "${module}/gem_profiles.cpp"
       "${module}/highway.cpp"
       "${module}/highway_scene.cpp"
       "${module}/highway_render.cpp"

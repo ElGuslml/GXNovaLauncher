@@ -28,6 +28,7 @@
 #include "character_preview.h"
 #include "clonehero_import.h"
 #include "dlc_index.h"
+#include "gem_profiles.h"
 #include "gh_options.h"
 #include "gh_texts.h"
 #include "highway.h"
@@ -142,6 +143,11 @@ class GuitarHero final : public Module {
   // The highway with `texture` (null: the game's own) in a rounded place: as the game draws it (game::kHighwayScene), or
   // the approximation. One place a frame.
   void DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look, float rounding_dp);
+  // The same in some colours and at a moment of its loop.
+  void DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look,
+                   const gem_colors::Colors& colors, double time, float rounding_dp);
+  // The picture the preview shows: the one chosen, each of Random's for 3 seconds, or "" for the game's own.
+  std::string ShownHighwayPicture() const;
   // The Image row's value: Original, Random or the picture's name.
   std::string HighwayImageLabel() const;
   std::unique_ptr<highway::GameTextures> highway_game_;
@@ -161,6 +167,41 @@ class GuitarHero final : public Module {
     bool refocus = false;  // the focus given again (the filter changed)
   };
   HighwayGalleryState gallery_;
+  // Customize > Highway > Note colors (page_gem_colors.cpp; where game::kHighwayScene has a colors_cvar): the profiles'
+  // list and their editor, over the rows and the panel as the gallery.
+  struct GemColorsState {
+    bool open = false;
+    bool opened = false;
+    bool refocus = false;       // the focus given to the chosen row again
+    bool editing = false;       // the editor, else the list
+    std::string focus;          // the profile in focus, or the one the draft was made from, by its option's value
+    std::string error;          // at the foot: what could not be written
+    gem_colors::Profile draft;  // the editor's: nothing is written until it is saved
+    bool is_new = false;        // the draft is no profile of the player's yet
+    bool changed = false;       // and has changes that are not saved
+    int entry = 0, part = 0;    // the editor's: what has a colour, and which of its parts
+    bool in_sliders = false;    // the focus is on a slider
+    int hue_of = -1;            // the part the next two are of
+    float hue = 0, saturation = 0;  // kept while the colour passes through grey and black, which have none
+  };
+  GemProfiles& Gems();
+  std::string GemColorsName(std::string_view value);
+  void OpenGemColors();
+  void UseGemColors(const std::string& value);
+  void EditGemColors(const std::string& value);
+  void GemColorsBoard(const ImRect& area);
+  bool GemColorsWindow(const ImRect& area, bool input);  // true: closed
+  void CloseGemColors();
+  // Out of the editor, to the profiles or to the page's rows; changes that are not saved are asked about first.
+  void LeaveGemColorsEditor(bool to_rows);
+  void SaveGemColors();  // asks its name
+  bool GemColorsList(const ImRect& list, const ImRect& inner, bool input);
+  bool GemColorsEditor(const ImRect& list, const ImRect& inner, bool input);
+  // The highway in some colours, over the stretch of its loop that shows an editor's entry (-1: all of it).
+  void GemColorsPreview(const ImRect& rect, const gem_colors::Colors& colors, int entry);
+  std::unique_ptr<GemProfiles> gem_profiles_;
+  int gems_frame_ = -1;
+  GemColorsState gems_;
   std::shared_ptr<DialogResult> highway_dialog_ = std::make_shared<DialogResult>();  // the Highway section's folder
 
   // The Mods tab's Characters section (launcher next, character_import.h, page_characters.cpp; game::kCharacterImport):

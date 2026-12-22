@@ -27,6 +27,9 @@ struct GuitarHeroOptions {
   std::string highway_dim = "off";
   std::vector<std::pair<std::string, std::string>> highway_image_dims;
   std::vector<std::string> highway_recent;
+  // Customize > Highway > Note colors (game::kHighwayScene.colors_cvar): "" the game's, a profile's file name in the user
+  // data's GemColors folder, or one of the disc's sets ("<pink>"; gem_color_profile.h).
+  std::string gem_colors;
   // The Mods tab's Characters section (launcher next, game::kCharacterImport): the imported characters left out of the
   // game, by their id in the definitions (imported_characters_off, '|' between them).
   std::vector<std::string> imported_off;

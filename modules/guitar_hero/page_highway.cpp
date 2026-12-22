@@ -285,6 +285,11 @@ void GuitarHero::HighwayPrepare() {
 
 void GuitarHero::DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look,
                              float rounding_dp) {
+  DrawHighway(area, texture, look, Gems().ColorsOf(own_.gem_colors), ImGui::GetTime(), rounding_dp);
+}
+
+void GuitarHero::DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look,
+                             const gem_colors::Colors& colors, double time, float rounding_dp) {
   if (!highway_scene_ || highway_scene_->Failed()) {
     highway::Draw(area, *highway_game_, texture, look, ImGui::GetTime());
     return;
@@ -300,8 +305,8 @@ void GuitarHero::DrawHighway(const ImRect& area, const highway::Texture* texture
   constexpr std::array<float, 3> kBack{0.071f, 0.071f, 0.078f};  // a neutral dark
   const ImVec2 min = Snap(area.Min), max = Snap(area.Max);
   ID3D11ShaderResourceView* picture = highway_scene_->Draw(
-      gfx::Device(), gfx::Context(), int(max.x - min.x), int(max.y - min.y), look, highway::NoteColors{}, effects,
-      texture ? reinterpret_cast<ID3D11ShaderResourceView*>(texture->id) : nullptr, kBack, ImGui::GetTime());
+      gfx::Device(), gfx::Context(), int(max.x - min.x), int(max.y - min.y), look, colors, effects,
+      texture ? reinterpret_cast<ID3D11ShaderResourceView*>(texture->id) : nullptr, kBack, time);
   if (picture) {
     ImGui::GetWindowDrawList()->AddImageRounded(ImTextureID(picture), min, max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE,
                                                 Px(rounding_dp));
@@ -755,11 +760,7 @@ float PictureChip(float x, float cy, std::string_view text, ImU32 fill, ImU32 co
 
 }  // namespace
 
-void GuitarHero::HighwayPreviewBoard(const ImRect& rect) {
-  // The card: the highway, "PREVIEW" (the approximation says so) and the picture's name above, the note under it.
-  FillRect(rect, Hex(0x0B0807, 200), 22.0f);
-  StrokeRect(rect, Hex(0xFFFFFF, 22), 22.0f);
-  const ImRect area(ImVec2(rect.Min.x + Px(20.0f), rect.Min.y + Px(56.0f)), ImVec2(rect.Max.x - Px(20.0f), rect.Max.y - Px(game::kHighwayScene.drawn ? 42.0f : 8.0f)));
+std::string GuitarHero::ShownHighwayPicture() const {
   std::string picture = kHighwayPictures ? own_.highway_image : std::string();
   if (picture == kHighwayRandom) {
     std::vector<std::string> pool;
@@ -773,6 +774,15 @@ void GuitarHero::HighwayPreviewBoard(const ImRect& rect) {
   } else if (!picture.empty() && (highway_pictures_->Find(picture) < 0 || IsHighwayHidden(own_, picture))) {
     picture.clear();
   }
+  return picture;
+}
+
+void GuitarHero::HighwayPreviewBoard(const ImRect& rect) {
+  // The card: the highway, "PREVIEW" (the approximation says so) and the picture's name above, the note under it.
+  FillRect(rect, Hex(0x0B0807, 200), 22.0f);
+  StrokeRect(rect, Hex(0xFFFFFF, 22), 22.0f);
+  const ImRect area(ImVec2(rect.Min.x + Px(20.0f), rect.Min.y + Px(56.0f)), ImVec2(rect.Max.x - Px(20.0f), rect.Max.y - Px(game::kHighwayScene.drawn ? 42.0f : 8.0f)));
+  const std::string picture = ShownHighwayPicture();
   const highway::Texture* texture = picture.empty() ? nullptr : highway_pictures_->Large(picture);
   ImDrawList* draw = ImGui::GetWindowDrawList();
   if (highway_game_->Failed() || GameFilesFolder(exe_dir_).empty()) {
@@ -802,9 +812,13 @@ void GuitarHero::HighwayPreviewBoard(const ImRect& rect) {
 }
 
 bool GuitarHero::BoardOverlay(Page page, const ImRect& area) {
-  if (page != Page::kModsHighway || !gallery_.open) return false;
+  if (page != Page::kModsHighway || (!gallery_.open && !gems_.open)) return false;
   HighwayPrepare();
-  HighwayGalleryBoard(area);
+  if (gems_.open) {
+    GemColorsBoard(area);
+  } else {
+    HighwayGalleryBoard(area);
+  }
   return true;
 }
 

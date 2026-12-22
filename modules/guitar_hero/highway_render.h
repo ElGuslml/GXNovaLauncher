@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "gem_color_profile.h"
 #include "highway.h"
 
 struct ID3D11Device;
@@ -25,22 +26,10 @@ struct ID3D11ShaderResourceView;
 
 namespace launcher::highway {
 
-using Color = std::array<float, 3>;  // above 1: the game's own colours do, and glow
-
-// The colours of the notes, the buttons and the effects: the game's by default (guitar_material.qb's standard sets).
-struct NoteColors {
-  static constexpr int kOpen = 5;  // after green, red, yellow, blue, orange
-  std::array<Color, 6> gem{{{0, 1, 0}, {1.2f, 0, 0}, {1.15f, 1, 0}, {0, 0.6f, 1.5f}, {1.3f, 0.7f, 0}, {0.5f, 0, 0.75f}}};
-  std::array<Color, 6> rim{{{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}}};
-  // The strike line's buttons: at rest and lit.
-  std::array<Color, 6> button{{{0, 1, 0}, {1, 0, 0}, {1.1f, 1, 0}, {0, 0.5f, 1}, {1, 0.5f, 0}, {0.5f, 0, 1}}};
-  std::array<Color, 6> lit{{{0, 2, 0}, {2, 0, 0}, {2.2f, 2, 0}, {0, 1, 3}, {2, 1, 0}, {2, 1.5f, 1}}};
-  Color star_rim{0, 1, 1};
-  Color star_sustain{0, 1.2f, 1.4f};
-  Color star_power{0, 1, 1};
-  Color flash{1, 0.75f, 0.4f};
-  Color flash_star_power{0, 1, 1};
-};
+// The colours of the notes, the buttons and the effects, resolved from a profile (gem_color_profile.h): the game's for
+// one that changes nothing.
+using gem_colors::Color;
+using gem_colors::Colors;
 
 // The effects the player can switch off.
 struct Effects {
@@ -82,7 +71,7 @@ struct View {
 constexpr double kSceneLoop = 16.0;
 // The scene at `time` (seconds, any), with the texture's place along the highway `scroll` (in textures; the loop's own
 // when negative).
-void BuildScene(Scene& out, const View& view, const Look& look, const NoteColors& colors, const Effects& effects,
+void BuildScene(Scene& out, const View& view, const Look& look, const Colors& colors, const Effects& effects,
                 double time, double scroll = -1.0);
 
 class Renderer {
@@ -101,7 +90,7 @@ class Renderer {
   // game's surface when given; its view, or null when nothing is ready. The view lasts until the next call, so one place
   // a frame. On the UI thread.
   ID3D11ShaderResourceView* Draw(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height,
-                                 const Look& look, const NoteColors& colors, const Effects& effects,
+                                 const Look& look, const Colors& colors, const Effects& effects,
                                  ID3D11ShaderResourceView* picture, const std::array<float, 3>& back, double time);
   // The same for a scene already made, over what `under` holds when given (the check against the game's frames).
   ID3D11ShaderResourceView* DrawScene(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height,

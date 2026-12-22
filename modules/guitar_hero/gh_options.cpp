@@ -80,6 +80,7 @@ void ResetHighwayOptions(GuitarHeroOptions& o) {
   o.highway_image = defaults.highway_image;
   o.highway_random_favorites = defaults.highway_random_favorites;
   o.highway_dim = defaults.highway_dim;
+  o.gem_colors = defaults.gem_colors;
 }
 
 void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
@@ -112,6 +113,7 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
     }
     if (o.highway_recent.size() > kHighwayRecentCount) o.highway_recent.resize(kHighwayRecentCount);
   }
+  if (game::kHighwayScene.colors_cvar) o.gem_colors = GetEscapedString(c, game::kHighwayScene.colors_cvar);
   if (game::kGameVenuesOffCvar) o.game_venues_off = SplitList(GetEscapedString(c, game::kGameVenuesOffCvar), '|');
   if (game::kCharacterImport) {
     o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
@@ -203,6 +205,7 @@ void SaveModuleOptions(std::ostream& f) {
     f << gallery.image_dims_cvar << " = \"" << Escaped(JoinList(dims)) << "\"\n";
     if (gallery.hidden_cvar) f << gallery.hidden_cvar << " = \"" << Escaped(JoinList(o.highways_hidden)) << "\"\n";
   }
+  if (game::kHighwayScene.colors_cvar) f << game::kHighwayScene.colors_cvar << " = \"" << Escaped(o.gem_colors) << "\"\n";
   // Customize > Stage, the game's own venues switched off: the game reads it at its start.
   if (game::kGameVenuesOffCvar) {
     f << game::kGameVenuesOffCvar << " = \"" << Escaped(JoinList(o.game_venues_off)) << "\"\n";

@@ -159,7 +159,9 @@ double Chance(uint32_t seed) {
   return double(seed & 0xFFFFFF) / double(0x1000000);
 }
 
-std::array<float, 4> Rgba(const Color& c, float a = 1.0f) { return {c[0], c[1], c[2], a}; }
+constexpr size_t kOpenNote = gem_colors::kOpen;
+std::array<float, 4> Rgba(const Color& c) { return {c.r, c.g, c.b, c.a}; }
+std::array<float, 4> Rgba(const Color& c, float a) { return {c.r, c.g, c.b, a}; }
 constexpr std::array<float, 4> kWhite{1, 1, 1, 1};
 constexpr std::array<float, 4> kNone{0, 0, 0, 0};
 
@@ -170,7 +172,7 @@ struct Cell {
 
 class Builder {
  public:
-  Builder(Scene& out, const View& view, const Look& look, const NoteColors& colors, const Effects& effects)
+  Builder(Scene& out, const View& view, const Look& look, const Colors& colors, const Effects& effects)
       : out_(out), view_(view), colors_(colors), effects_(effects), look_(look), shape_(ShapeFor(look)) {
     const game::HighwayAssets& a = game::kHighwayAssets;
     s_ = look.scale;
@@ -273,7 +275,7 @@ class Builder {
 
   Scene& out_;
   const View& view_;
-  const NoteColors& colors_;
+  const Colors& colors_;
   const Effects& effects_;
   const Look& look_;
   const Shape& shape_;
@@ -290,7 +292,11 @@ void Builder::Surface(double scroll) {
   const game::HighwayAssets& a = game::kHighwayAssets;
   const float tint = look_.dark ? 0.0f : look_.brightness;
   std::array<float, 4> color{tint, tint, tint, look_.opacity};
-  if (star_power_) color[0] = 64.0f / 255.0f, color[1] = color[2] = look_.dark ? 0.0f : 1.0f;
+  if (star_power_) {
+    // The dark style keeps the red of the game's tint, as the game's own does.
+    const Color& s = colors_.surface;
+    color = look_.dark ? std::array<float, 4>{0.251f, 0, 0, color[3]} : std::array<float, 4>{s.r, s.g, s.b, color[3]};
+  }
   Begin(Shade::kSurface, false, {kSurface, -1, -1});
   constexpr int kRows = 50, kColumns = 8;
   const double bottom = 720.0, tiles = double(a.tiling) * shape_.length;
@@ -360,16 +366,17 @@ void Builder::StarPowerGlow(double time, bool rails) {
     return half % 2 ? mix(low, high, t - half) : mix(high, low, t - half);
   };
   if (!rails) {
-    constexpr Rgb kStart{0, 0.784f, 1, 0.502f};
-    const Rgb c = since < kPulseFrom ? mix({0, 1, 1, 0}, kStart, (since - 0.25) * 2.0)
-                                     : pulse(kStart, {0, 0.784f, 1, 0.125f}, {0, 1, 1, 0.251f});
-    const double half = 128.0 * lanes_, top = 0.9 * height_;
+    const Rgb start = Rgba(colors_.light_low, 0.502f);
+    const Rgb c = since < kPulseFrom ? mix(Rgba(colors_.light, 0.0f), start, (since - 0.25) * 2.0)
+                                     : pulse(start, Rgba(colors_.light_low, 0.125f), Rgba(colors_.light, 0.251f));
+    // 0.9 of the height from the screen's top on the console: as far from the strike line, at the scale.
+    const double half = 128.0 * lanes_, top = 0.9 * height_ + line_ - game::kHighwayAssets.playline * s_;
     Begin(Shade::kSprite, true, {kSideGlow, -1, -1});
     Upright(-half, top, half, top + 307.2 * s_, {}, c);
     return;
   }
   if (since < kPulseFrom) return;
-  const Rgb c = pulse({0, 0, 1, 0}, {0, 1, 1, 0.251f}, {0, 1, 1, 1});
+  const Rgb c = pulse(Rgba(colors_.light_far, 0.0f), Rgba(colors_.light, 0.251f), Rgba(colors_.light, 1.0f));
   // Along the rail, from 1.4 of the highway's height above its foot.
   const double angle = std::atan2((near_width_ - far_width_) / 2.0, height_), cx = std::cos(angle), sx = std::sin(angle);
   const double foot = far_ + 1.25 * height_, up = 1.4 * height_, half = 16.0 * s_, tall = 512.0 * s_;
@@ -434,9 +441,9 @@ void Builder::Button(int lane, bool raised) {
     Begin(Shade::kThreePass, false, {int16_t(kDownBase1 + k), int16_t(kCupRing1 + k), int16_t(kDownGlow1 + k)}, kWhite,
           dark, lit);
   } else {
-    const auto glow = !raised ? kNone : b.open ? Rgba(colors_.lit[NoteColors::kOpen]) : lit;
+    const auto glow = !raised ? kNone : b.open ? Rgba(colors_.lit[kOpenNote]) : lit;
     Begin(Shade::kThreePass, false, {int16_t(kCapBase1 + k), int16_t(kCapCollar1 + k), int16_t(kCapGlow1 + k)}, kWhite,
-          raised && b.open ? Rgba(colors_.button[NoteColors::kOpen]) : dark, glow);
+          raised && b.open ? Rgba(colors_.button[kOpenNote]) : dark, glow);
   }
   Upright(x - half, line_ - tall - rise, x + half, line_ - rise, cell);
   Begin(Shade::kSprite, false, {int16_t(kRing1 + k), -1, -1}, dark);
@@ -473,9 +480,7 @@ void Builder::Sustains(double time, bool open) {
     const double ratio = open ? 0.625 : 0.0625;  // of the highway's width
     for (int lane = 0; lane < (open ? 1 : 5); ++lane) {
       if (!open && !(n.lanes >> lane & 1)) continue;
-      const size_t c = open ? size_t(NoteColors::kOpen) : size_t(lane);
-      Color color = star ? colors_.star_sustain : colors_.gem[c];
-      if (open && !star) color = {color[0] * 1.6f, color[1] * 1.6f, color[2] * 1.6f};
+      const Color& color = star ? colors_.star_sustain : open ? colors_.open_sustain : colors_.gem[size_t(lane)];
       auto strip = [&](double wide, auto&& u, auto&& vertex) {
         for (size_t i = 0; i + 1 < steps.size(); ++i) {
           const double y0 = steps[i].y, y1 = steps[i + 1].y;
@@ -492,10 +497,10 @@ void Builder::Sustains(double time, bool open) {
       if (!held) continue;
       // Held, a glow around it.
       Begin(Shade::kGlow, true, {-1, -1, -1});
-      const Color light = open ? (star ? Color{0.5f, 1, 1} : Color{1, 0.7f, 1}) : color;
+      const Color& light = !open ? color : star ? colors_.open_glow_star_power : colors_.open_glow;
       const float most = open ? 0.9f : 1.0f;
       strip(open ? 1.0 : 3.0, [](int side) { return double(side); }, [&](size_t i) {
-        return std::array<float, 4>{light[0], light[1], light[2],
+        return std::array<float, 4>{light.r, light.g, light.b,
                                     float(std::min(1.0, double(i) * 0.2)) * most * FadeAt(steps[i].y)};
       });
     }
@@ -518,8 +523,8 @@ void Builder::Gems(double time) {
     const double y = YOf(g.row);
     if (g.note->kind == Kind::kOpen) {
       const double half = 0.52 * WidthAt(y), tall = half / 4.0;
-      Begin(Shade::kThreePass, false, {kOpenBase, kOpenCollar, -1}, Rgba(colors_.rim[NoteColors::kOpen]),
-            Rgba(star_power_ ? colors_.star_power : colors_.gem[NoteColors::kOpen]), kNone);
+      Begin(Shade::kThreePass, false, {kOpenBase, kOpenCollar, -1}, Rgba(colors_.rim[kOpenNote]),
+            Rgba(star_power_ ? colors_.star_power : colors_.gem[kOpenNote]), kNone);
       Upright(-half, y - tall, half, y, {}, kWhite, true);
       Begin(Shade::kSprite, true, {kOpenShine, -1, -1});
       Upright(-half, y - tall, half, y, SheetCell(shine, 2, 8), kWhite, true);
@@ -602,24 +607,24 @@ void Builder::HitEffects(double time) {
     if (n.kind == Kind::kOpen) {
       // Two pictures as wide as the highway and wider, short and then taller (guitarevent_kick_drum_hit_note).
       const double y = line_ - 25.0 * s_, wide = 512.0 * lanes_, tall = s_;
-      const std::array<float, 4> a0 = star ? std::array<float, 4>{0.784f, 1, 1, 1} : std::array<float, 4>{1, 0.502f, 0, 1};
-      const std::array<float, 4> a1 = star ? std::array<float, 4>{0, 0.502f, 0.502f, 0} : kNone;
-      const std::array<float, 4> b0 = star ? a0 : std::array<float, 4>{1, 0.784f, 0.502f, 1};
-      const std::array<float, 4> b1 = star ? a1 : std::array<float, 4>{1, 0.392f, 0, 0};
+      const gem_colors::Fade& ring = star ? colors_.wave_star_power : colors_.wave_ring;
+      const gem_colors::Fade& bar = star ? colors_.wave_star_power : colors_.wave;
+      // Seen for the first half of its 0.2 s.
+      const auto half_way = [](const gem_colors::Fade& f) { return Rgba(gem_colors::Mix(f.from, f.to, 0.5f)); };
       // From 0.075 s after the hit, gone 11 frames after it.
       constexpr double kFrom = 0.075, kShown = 0.19;
       if (effects_.open_note && since < kShown) {
-        sparks({1.0, 0.1, 0.0, 0, 0, 0, 0.25, 0, wide, 64 * tall, wide * 1.4375, 96 * tall, a0,
-                {(a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2, (a0[2] + a1[2]) / 2, (a0[3] + a1[3]) / 2}},
+        sparks({1.0, 0.1, 0.0, 0, 0, 0, 0.25, 0, wide, 64 * tall, wide * 1.4375, 96 * tall,
+                Rgba(ring.from), half_way(ring)},
                kWaveRing, 0, y, since - kFrom, seed, 1.0);
-        sparks({1.0, 0.1, 0.0, 0, 0, 0, 0.25, 0, wide, 76.8 * tall, wide, 166.4 * tall, b0,
-                {(b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2, (b0[2] + b1[2]) / 2, (b0[3] + b1[3]) / 2}},
+        sparks({1.0, 0.1, 0.0, 0, 0, 0, 0.25, 0, wide, 76.8 * tall, wide, 166.4 * tall,
+                Rgba(bar.from), half_way(bar)},
                kWave, 0, y, since - kFrom, seed, 1.0);
       }
       if (n.sustain > 0.0 && effects_.sustain) {
-        const std::array<float, 4> c0 = star ? std::array<float, 4>{0.502f, 1, 1, 1} : std::array<float, 4>{1, 0.502f, 1, 1};
-        const std::array<float, 4> c1 = star ? std::array<float, 4>{0, 0.502f, 0.502f, 0} : std::array<float, 4>{1, 0, 1, 0};
-        sparks({0.1, 0.2, n.sustain, 0, 0, 0, 0.25, 0, wide, 76.8 * tall, wide, 256 * tall, c0, c1}, kWave, 0, y, since,
+        const gem_colors::Fade& held = star ? colors_.wave_held_star_power : colors_.wave_held;
+        sparks({0.1, 0.2, n.sustain, 0, 0, 0, 0.25, 0, wide, 76.8 * tall, wide, 256 * tall, Rgba(held.from),
+                Rgba(held.to)}, kWave, 0, y, since,
                seed + 1, 1.0);
       }
       return;
@@ -628,10 +633,8 @@ void Builder::HitEffects(double time) {
       if (!(n.lanes >> lane & 1)) continue;
       const double x = LaneX(lane, line_);
       if (star ? effects_.star_power : effects_.hit) {
-        constexpr std::array<float, 4> kOrange{1, 0.502f, 0.251f, 0.784f}, kOrangeEnd{1, 0.502f, 0, 0};
-        constexpr std::array<float, 4> kBlue{0.502f, 1, 1, 0.784f}, kBlueEnd{0.502f, 1, 1, 0};
-        sparks({2.0 / 60.0, 0.5, 0.05, 30, 12, 40, 12, 100, 128, 192, 1.92, 3.84, star ? kBlue : kOrange,
-                star ? kBlueEnd : kOrangeEnd},
+        const gem_colors::Fade& of = star ? colors_.sparks_star_power : colors_.sparks;
+        sparks({2.0 / 60.0, 0.5, 0.05, 30, 12, 40, 12, 100, 128, 192, 1.92, 3.84, Rgba(of.from), Rgba(of.to)},
                kSpark, x, line_ + 35.0 * lanes_, since, seed + uint32_t(lane), lanes_);
         // The flame, a sheet of 16 pictures at 60 a second, the first 14 seen.
         const auto frame = int64_t(std::floor(since * 60.0));
@@ -642,10 +645,11 @@ void Builder::HitEffects(double time) {
         }
       }
       if (n.sustain > 0.0 && effects_.sustain) {
-        sparks({0.02, 0.5, n.sustain, 0, 1, 160, 10, 50, 128, 128, 64, 64, {1, 0.502f, 0, 1}, {1, 0, 0, 0}}, kSpark, x,
+        sparks({0.02, 0.5, n.sustain, 0, 1, 160, 10, 50, 128, 128, 64, 64, Rgba(colors_.sparks_sustain.from),
+                Rgba(colors_.sparks_sustain.to)}, kSpark, x,
                line_ - 30.0 * lanes_, since, seed + 40 + uint32_t(lane), lanes_);
         if (since < n.sustain) {
-          Begin(Shade::kSprite, true, {kHold, -1, -1});
+          Begin(Shade::kSprite, true, {kHold, -1, -1}, Rgba(colors_.hold));
           const double half = 64.0 * lanes_;
           Upright(x - half, line_ - 2 * half, x + half, line_, SheetCell(int64_t(std::floor(since * 30.0)), 4, 4));
         }
@@ -675,7 +679,7 @@ void Builder::Build(double time, double scroll) {
 
 }  // namespace
 
-void BuildScene(Scene& out, const View& view, const Look& look, const NoteColors& colors, const Effects& effects,
+void BuildScene(Scene& out, const View& view, const Look& look, const Colors& colors, const Effects& effects,
                 double time, double scroll) {
   out.vertices.clear();
   out.batches.clear();

@@ -346,20 +346,24 @@ bool Renderer::Prepare(ID3D11Device* device, ID3D11DeviceContext* context) {
 }
 
 ID3D11ShaderResourceView* Renderer::Draw(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height,
-                                         const Look& look, const NoteColors& colors, const Effects& effects,
+                                         const Look& look, const Colors& colors, const Effects& effects,
                                          ID3D11ShaderResourceView* picture, const std::array<float, 3>& back,
                                          double time) {
   if (width <= 0 || height <= 0) return nullptr;
-  // The game's screen down to its bottom, from a little above the highway's far end, or from higher when the highway's
-  // near end is wider than the place: all of it in a wide place; a tall one cuts its sides.
+  // The bottom of the game's screen, as much of it for one look as for another, so that a smaller or longer highway is
+  // seen smaller or longer: `kShown` of its lines hold the largest scale. More of them only for a length that ends
+  // higher, and in a narrow place for the near end's width at the largest scale and width; a tall one cuts its sides.
+  // `close`: only as many as hold the highway.
+  const double kShown = look.close ? 0.0 : 560.0, kLargest = look.close ? 1.0 : 1.2;
   const game::HighwayAssets& a = game::kHighwayAssets;
   const Shape& shape = ShapeFor(look);
   const double anchor = a.scale_anchor > 0.0f ? a.scale_anchor : a.playline;
-  const double line = anchor + (a.playline - anchor) * look.scale, far_end = line - shape.height * look.scale;
-  const double grows = (a.bottom_width - shape.top_width) * look.width / shape.height;
-  const double near_end = a.bottom_width * look.scale * look.width + grows * (720.0 - line) + 84.0 * look.scale;
-  const double most = width > height ? 720.0 : 560.0;
-  const double shown = std::clamp(std::max(720.0 - (far_end - 60.0), near_end * height / width), 0.0, most);
+  const double scale = std::max(1.0, look.scale);
+  const double far_end = anchor + (a.playline - anchor) * scale - shape.height * scale;
+  const double grows = (a.bottom_width - shape.top_width) * kLargest / shape.height;
+  const double near_end = a.bottom_width * kLargest * kLargest + grows * (720.0 - a.playline) + 84.0 * kLargest;
+  const double needed = std::max(720.0 - (far_end - 60.0), near_end * height / width);
+  const double shown = width > height ? std::clamp(needed, kShown, 720.0) : 560.0;
   // A small one at twice its size, for the textures without smaller copies.
   const int times = double(height) < shown * 0.9 ? 2 : 1;
   width *= times;

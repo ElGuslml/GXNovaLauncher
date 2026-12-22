@@ -209,6 +209,11 @@ struct HighwayScene {
   const char* star_power_cvar = nullptr;  // the same in Star Power
   const char* sustain_cvar = nullptr;     // a held note's sparks
   const char* open_note_cvar = nullptr;   // an open note's wave
+  // The notes' colours (gem_color_profile.h), Customize > Highway > Note colors; null: no such row. The game reads the
+  // option (a profile's file name, or one of its disc's sets) and the profile's file (gem_color_file.h).
+  const char* colors_cvar = nullptr;
+  // Its scripts, <scripts>.pak.xen and .pab.xen relative to its files, where the disc's own sets are; null: none shown.
+  const wchar_t* scripts = nullptr;
 };
 
 // A control's keys by default where they are not the SDK's (game.h's kKeyboardDefaults: the Keyboard page's "Reset to
