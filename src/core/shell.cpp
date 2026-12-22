@@ -76,6 +76,7 @@ Page App::TabOf(Page page) {
     case Page::kDlcCustom:
     case Page::kDlcCustomCharacters:
     case Page::kDlcCustomSongs:
+    case Page::kDlcSetlistManager:
       return Page::kDlc;
     case Page::kProfiles:
     case Page::kProfile:

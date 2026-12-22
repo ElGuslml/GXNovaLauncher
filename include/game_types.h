@@ -425,6 +425,10 @@ inline constexpr const char* kAutoAssignCharactersCvar = nullptr;
 // each Play the launcher merges every package's index into one of its own (DLC folder\gxnova-dlc-index), numbered
 // above all of them. False: nothing is written.
 inline constexpr bool kDlcIndex = false;
+// The Guitar Hero module's Setlist Manager (setlists.h, DLC > Setlist Manager; by Jazzverso): the player's downloaded
+// songs told apart in the song list by the game they come from. It is written into the content index above (kDlcIndex),
+// and the game has to add the sources that songlist_sources.txt names. False: no page, and the files are not read.
+inline constexpr bool kSetlistManager = false;
 // The Guitar Hero module's charts of Guitar Hero World Tour's downloaded songs (dlc_charts.h): Warriors of Rock plays
 // them only with a package of charts the player may lack. The launcher looks for those charts each time the DLC folder
 // is read, says which package is missing, and converts the songs the player accepts into the DLC folder

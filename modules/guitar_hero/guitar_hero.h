@@ -35,6 +35,7 @@
 #include "highway.h"
 #include "highway_render.h"
 #include "module.h"
+#include "setlists.h"
 #include "settings_rows.h"
 #include "song_import.h"
 
@@ -272,6 +273,23 @@ class GuitarHero final : public Module {
   bool charts_offered_ = false;  // the window opened by itself this session
   std::unique_ptr<ChartsJob> charts_job_;
   ChartsWindow charts_window_;
+
+  // DLC > Setlist Manager (setlists.h, page_setlists_board.cpp; game::kSetlistManager).
+  void SetlistsBoard(const ImRect& window);
+  void ReadSetlists();
+  void PollSetlists();
+  void SaveSetlistsNow(Setlists lists, const std::string& done);
+  std::future<SetlistSurvey> setlists_looking_;
+  std::optional<SetlistSurvey> setlist_survey_;
+  bool setlists_stale_ = false;  // the packages changed since the survey
+  Setlists setlists_;
+  std::string setlists_chosen_;            // the row: "f:<path>", "i:<path>", "s:<crc>", "reload"
+  std::set<std::string> setlists_folded_;  // the folders folded by the player
+  uint32_t setlists_preset_ = SetlistPresets().front().crc;  // the game chosen in the panel
+  std::string setlists_notice_;            // what the last change did, or why it could not
+  bool setlists_failed_ = false;
+  int setlists_frame_ = -2;  // the last frame the page was drawn in
+  int setlists_hint_ = 0;    // the focused row: 1 a folder, 2 a source
 
   void CharactersCategory(const ImRect& rect);
   void PollCharacters();
