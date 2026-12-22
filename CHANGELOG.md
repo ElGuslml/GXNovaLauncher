@@ -11,6 +11,8 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - A new README, `docs/integrating-a-game.md`, `CONTRIBUTING.md` and GitHub templates. `LICENSE` is the MIT text alone:
   it carried another project's note.
 - Comments, documents and the files the launcher writes no longer point at private notes of the games' projects.
+- The log says how a failed "Compiling shaders" ended: the process's exit code, how many shaders and pipelines were
+  done, and which of the game's logs has the details.
 
 ## 4.1.0
 
