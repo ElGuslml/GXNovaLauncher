@@ -1210,6 +1210,12 @@ uint32_t TextsLanguage(uint32_t chosen);
 // A launcher language's name (kLauncherLanguages), English's for another id.
 const char* LauncherLanguageName(uint32_t id);
 
+#ifndef _WIN32
+// A text as it reads on macOS: its names for what the texts call by Windows' (Windows, the Explorer, the Recycle Bin).
+// Kept for the program's life.
+const char* TextForSystem(const char* text);
+#endif
+
 // A language's texts with the English ones where it lacks any. Every member of a struct of texts is a string, or an array
 // of them.
 template <typename T>
@@ -1220,6 +1226,9 @@ T CompleteTexts(const T& texts, const T& english) {
   auto* fallback = reinterpret_cast<const char* const*>(&english);
   for (size_t i = 0; i < sizeof(T) / sizeof(const char*); ++i) {
     if (!entries[i]) entries[i] = fallback[i];
+#ifndef _WIN32
+    entries[i] = TextForSystem(entries[i]);
+#endif
   }
   return complete;
 }

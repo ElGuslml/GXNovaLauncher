@@ -2,11 +2,10 @@
 
 #include "mod_packs.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <bcrypt.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -123,6 +122,7 @@ bool IsPartFile(const std::wstring& name) {
   return std::all_of(name.begin() + ptrdiff_t(at + 5), name.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
 }
 
+#ifdef _WIN32
 // SHA-256 with Windows' CNG, fed in pieces.
 class Sha256 {
  public:
@@ -147,6 +147,9 @@ class Sha256 {
   BCRYPT_HASH_HANDLE hash_ = nullptr;
   bool ok_ = false;
 };
+#else
+using platform::Sha256;
+#endif
 
 // mod.toml's flat `key = value` lines (a string in double quotes, with \" and \\; or a bare value up to a space or a
 // #). Tables, arrays and the keys after them are not read.
@@ -268,7 +271,7 @@ std::vector<std::string> ListFiles(const fs::path& folder, bool* complete = null
   for (; !ec && it != end; it.increment(ec)) {
     const bool regular = it->is_regular_file(ec);
     if (ec) break;
-    if (!regular || IsPartFile(it->path().filename().native())) continue;
+    if (!regular || IsPartFile(it->path().filename().wstring())) continue;
     if (bytes) {
       std::error_code size_ec;
       const uint64_t size = it->file_size(size_ec);
@@ -400,13 +403,50 @@ bool WriteRecord(const fs::path& pack, const Record& record) {
 }
 
 // Whether a file or folder is a link (a symbolic link, a junction: any reparse point), not followed.
+#ifndef _WIN32
+bool IsLink(const fs::path& path) {
+  std::error_code ec;
+  return fs::is_symlink(fs::symlink_status(path, ec));
+}
+#else
 bool IsLink(const fs::path& path) {
   const DWORD attributes = GetFileAttributesW(path.c_str());
   return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
 }
 
+#endif
+
 // Deletes a file or a folder with all it holds, never following a link: a link (any reparse point) is removed itself.
 // Read-only files and folders are deleted too. False at the first thing that could not be deleted (`failed`: its path).
+#ifndef _WIN32
+bool DeleteTree(const fs::path& path, fs::path* failed) {
+  std::error_code ec;
+  const fs::file_status status = fs::symlink_status(path, ec);
+  if (!fs::exists(status)) {
+    if (status.type() == fs::file_type::not_found) return true;
+    *failed = path;
+    return false;
+  }
+  if (fs::is_directory(status)) {
+    std::vector<fs::path> children;
+    // A folder that cannot be written keeps its files.
+    fs::permissions(path, fs::perms::owner_all, fs::perm_options::add | fs::perm_options::nofollow, ec);
+    for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) children.push_back(it->path());
+    if (ec) {
+      *failed = path;
+      return false;
+    }
+    for (const fs::path& child : children) {
+      if (!DeleteTree(child, failed)) return false;
+    }
+  }
+  if (!fs::remove(path, ec) || ec) {
+    *failed = path;
+    return false;
+  }
+  return true;
+}
+#else
 bool DeleteTree(const fs::path& path, fs::path* failed) {
   const DWORD attributes = GetFileAttributesW(path.c_str());
   if (attributes == INVALID_FILE_ATTRIBUTES) {
@@ -441,6 +481,8 @@ bool DeleteTree(const fs::path& path, fs::path* failed) {
   }
   return true;
 }
+
+#endif
 
 // Whether writing `out` stays in the pack's folder: neither it nor a folder between it and the pack's is a link, and
 // its canonical path is under the pack's.
@@ -816,7 +858,7 @@ ModPacks ScanModPacks(const fs::path& exe_dir) {
   std::error_code ec;
   for (fs::directory_iterator it(result.folder, ec), end; !ec && it != end; it.increment(ec)) {
     // The launcher's own folders (a pack being added or replaced) start with a '.'.
-    if (!it->is_directory(ec) || it->path().filename().native().starts_with(L".")) continue;
+    if (!it->is_directory(ec) || it->path().filename().wstring().starts_with(L".")) continue;
     try {
       result.packs.push_back(ReadPack(it->path(), root));
     } catch (...) {
@@ -880,13 +922,13 @@ ModPackRemove RemoveModPack(const fs::path& exe_dir, ModPacks& packs, size_t ind
   std::error_code ec;
   // What an earlier removal left (the launcher's own folders): deleted first, so that this one's name is free.
   for (fs::directory_iterator it(packs.folder, ec), end; !ec && it != end; it.increment(ec)) {
-    if (it->path().filename().native().starts_with(L".removing ")) {
+    if (it->path().filename().wstring().starts_with(L".removing ")) {
       fs::path ignored;
       DeleteTree(it->path(), &ignored);
     }
   }
   const fs::path folder = packs.folder / name;
-  const fs::path removing = packs.folder / (L".removing " + name.native());
+  const fs::path removing = packs.folder / (L".removing " + name.wstring());
   if (!MoveFileExW(folder.c_str(), removing.c_str(), 0)) {
     const DWORD code = GetLastError();
     remove.error = "cannot move " + Utf8(folder) + " (" + std::to_string(code) + ")";
@@ -1113,7 +1155,7 @@ void ModPackPreparation::Run(fs::path exe_dir, std::string folder) {
     std::error_code ec;
     for (fs::recursive_directory_iterator it(files, fs::directory_options::none, ec), end; !ec && it != end;
          it.increment(ec)) {
-      if (it->is_regular_file(ec) && IsPartFile(it->path().filename().native())) fs::remove(it->path(), ec);
+      if (it->is_regular_file(ec) && IsPartFile(it->path().filename().wstring())) fs::remove(it->path(), ec);
     }
     ec.clear();
     // What is left to prepare: each base and each result counted in the progress.

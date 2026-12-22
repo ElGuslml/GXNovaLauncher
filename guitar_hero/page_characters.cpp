@@ -8,7 +8,7 @@
 // have a band (SourceGameInfo::band_cvar: GH Van Halen's) has a row of values under its own, folded or not: Off (the
 // players' own characters) or the band's look in its songs. The note at the foot is page_settings.cpp's.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cstdio>

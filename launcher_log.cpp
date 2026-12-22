@@ -2,13 +2,12 @@
 
 #include "launcher_log.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <dbghelp.h>
 #include <share.h>
 #include <shlobj.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -40,12 +39,19 @@ FILE* g_file = nullptr;
 std::filesystem::path g_folder;
 int g_run = 0;
 
+#ifdef _WIN32
 using MiniDumpWriteDumpFunction = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
                                                 PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
 MiniDumpWriteDumpFunction g_write_dump = nullptr;  // loaded with the log: not in a crashed process
 LPTOP_LEVEL_EXCEPTION_FILTER g_previous_filter = nullptr;
+constexpr const char* kDumpExtension = "dmp";
+#else
+// macOS: every thread's stack as text, by the system's `sample` (a crash's report is macOS' own, in
+// ~/Library/Logs/DiagnosticReports).
+constexpr const char* kDumpExtension = "txt";
+#endif
 
-// "launcher_NNN.log" and "launcher_NNN_<kind>.dmp": NNN, else -1.
+// "launcher_NNN.log" and "launcher_NNN_<kind>.dmp" (.txt on macOS): NNN, else -1.
 int RunOf(const std::wstring& name) {
   const std::wstring prefix = L"launcher_";
   if (name.rfind(prefix, 0) != 0) {
@@ -66,11 +72,12 @@ int RunOf(const std::wstring& name) {
 }
 
 std::filesystem::path DumpPath(const char* kind) {
-  wchar_t name[64];
-  std::swprintf(name, std::size(name), L"launcher_%03d_%hs.dmp", g_run, kind);
+  char name[64];
+  std::snprintf(name, sizeof(name), "launcher_%03d_%s.%s", g_run, kind, kDumpExtension);
   return g_folder / name;
 }
 
+#ifdef _WIN32
 // A minidump of the launcher: every thread's stack and the memory they point at, enough to see where each one waits.
 // `exception` from a crash, else null.
 bool WriteDump(const char* kind, EXCEPTION_POINTERS* exception) {
@@ -113,6 +120,17 @@ LONG WINAPI OnCrash(EXCEPTION_POINTERS* exception) {
   }
   return g_previous_filter ? g_previous_filter(exception) : EXCEPTION_CONTINUE_SEARCH;
 }
+#else
+bool WriteDump(const char* kind, std::nullptr_t) {
+  if (g_folder.empty()) return false;
+  platform::Process sample;
+  const std::filesystem::path file = DumpPath(kind);
+  return sample.Start("/usr/bin/sample",
+                      L"\"sample\" " + std::to_wstring(GetCurrentProcessId()) + L" 1 -file \"" + file.wstring() + L"\"", {},
+                      true) &&
+         sample.Wait(std::chrono::seconds(20)) && sample.ExitCode() == 0;
+}
+#endif
 
 std::atomic<int64_t> g_beat{0};  // steady_clock nanoseconds of the main loop's last pass
 std::atomic<bool> g_waiting{false};
@@ -128,7 +146,7 @@ struct WatchdogState {
   std::mutex mutex;
   std::condition_variable wake;
   std::thread thread;
-  HWND hwnd = nullptr;
+  void* hwnd = nullptr;
   bool stop = false;
   bool closing = false;
   std::chrono::steady_clock::time_point closing_since;
@@ -151,14 +169,14 @@ void WatchdogRun(WatchdogState* state) {
       if (!closing_dumped && now - state->closing_since >= kDumpAfter) {
         closing_dumped = true;
         lock.unlock();
-        Log("watchdog: still closing after %lld s; writing launcher_%03d_closing.dmp",
-            static_cast<long long>(kDumpAfter.count()), g_run);
+        Log("watchdog: still closing after %lld s; writing launcher_%03d_closing.%s",
+            static_cast<long long>(kDumpAfter.count()), g_run, kDumpExtension);
         Log(WriteDump("closing", nullptr) ? "watchdog: dump written" : "watchdog: the dump could not be written");
         lock.lock();
       }
       continue;
     }
-    HWND hwnd = state->hwnd;
+    [[maybe_unused]] void* const window = state->hwnd;
     lock.unlock();
     // The main loop's heartbeat (Heartbeat): a pass late by kStallAfter, outside a wait on purpose.
     const int64_t beat = g_beat.load(std::memory_order_relaxed);
@@ -171,9 +189,9 @@ void WatchdogRun(WatchdogState* state) {
           stall_dumped ? "" : "; writing a dump");
       if (!stall_dumped) {
         stall_dumped = true;  // the first stall of the run: the others are only logged
-        Log(WriteDump("stall", nullptr) ? "watchdog: launcher_%03d_stall.dmp written"
-                                        : "watchdog: the dump (launcher_%03d_stall.dmp) could not be written",
-            g_run);
+        Log(WriteDump("stall", nullptr) ? "watchdog: launcher_%03d_stall.%s written"
+                                        : "watchdog: the dump (launcher_%03d_stall.%s) could not be written",
+            g_run, kDumpExtension);
       }
     } else if (stalled && beat != stall_beat) {
       stalled = false;
@@ -181,15 +199,19 @@ void WatchdogRun(WatchdogState* state) {
     }
     // Windows' own test: the window's thread has not taken its messages for 5 seconds (and is not waiting for
     // them). A message box, the window being moved or the wait while the game runs take them.
-    bool now_hung = hwnd && IsHungAppWindow(hwnd);
+#ifdef _WIN32
+    bool now_hung = window && IsHungAppWindow(HWND(window));
+#else
+    const bool now_hung = false;  // the heartbeat alone, above
+#endif
     if (now_hung && !hung) {
       hung = true;
       hung_since = now;
       Log("watchdog: the window stopped answering Windows (5 s without taking its messages)");
     } else if (now_hung && !hang_dumped && now - hung_since >= kDumpAfter - std::chrono::seconds(5)) {
       hang_dumped = true;  // the first hang of the run: the others are only logged
-      Log("watchdog: not answering for %lld s; writing launcher_%03d_hang.dmp",
-          static_cast<long long>(kDumpAfter.count()), g_run);
+      Log("watchdog: not answering for %lld s; writing launcher_%03d_hang.%s",
+          static_cast<long long>(kDumpAfter.count()), g_run, kDumpExtension);
       Log(WriteDump("hang", nullptr) ? "watchdog: dump written" : "watchdog: the dump could not be written");
     } else if (!now_hung && hung) {
       hung = false;
@@ -219,11 +241,15 @@ FILE* OpenIn(const std::filesystem::path& folder, int& run_out) {
       std::filesystem::remove(path, error);
     }
   }
-  wchar_t name[32];
-  std::swprintf(name, std::size(name), L"launcher_%03d.log", run);
+  char name[32];
+  std::snprintf(name, sizeof(name), "launcher_%03d.log", run);
   run_out = run;
+#ifdef _WIN32
   // Others may read it while the launcher runs.
   return _wfsopen((folder / name).c_str(), L"wb", _SH_DENYWR);
+#else
+  return std::fopen((folder / name).c_str(), "wb");
+#endif
 }
 
 }  // namespace
@@ -241,12 +267,17 @@ void OpenLog(const std::filesystem::path& exe_dir) {
   FILE* file = OpenIn(folder, run);
   if (!file) {
     // A folder that cannot be written (Program Files): where the game keeps its user data then.
+#ifdef _WIN32
     PWSTR documents = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &documents))) {
       folder = std::filesystem::path(documents) / game::kDocumentsFolder / L"logs";
       file = OpenIn(folder, run);
     }
     CoTaskMemFree(documents);
+#else
+    folder = platform::ApplicationSupportFolder() / game::kDocumentsFolder / "logs";
+    file = OpenIn(folder, run);
+#endif
   }
   if (!file) {
     return;
@@ -257,10 +288,12 @@ void OpenLog(const std::filesystem::path& exe_dir) {
     g_folder = folder;
     g_run = run;
   }
+#ifdef _WIN32
   if (HMODULE dbghelp = LoadLibraryW(L"dbghelp.dll")) {
     g_write_dump = reinterpret_cast<MiniDumpWriteDumpFunction>(GetProcAddress(dbghelp, "MiniDumpWriteDump"));
   }
   g_previous_filter = SetUnhandledExceptionFilter(OnCrash);
+#endif
 }
 
 void Log(const char* format, ...) {
@@ -268,10 +301,24 @@ void Log(const char* format, ...) {
   if (!g_file) {
     return;
   }
+#ifdef _WIN32
   SYSTEMTIME time;
   GetLocalTime(&time);
   std::fprintf(g_file, "[%04u-%02u-%02u %02u:%02u:%02u.%03u] [t%lu] ", time.wYear, time.wMonth, time.wDay, time.wHour,
                time.wMinute, time.wSecond, time.wMilliseconds, GetCurrentThreadId());
+#else
+  const auto now = std::chrono::system_clock::now();
+  const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
+  const int milliseconds =
+      int(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+  std::tm local = {};
+  localtime_s(&local, &seconds);
+  uint64_t thread = 0;
+  pthread_threadid_np(nullptr, &thread);
+  std::fprintf(g_file, "[%04d-%02d-%02d %02d:%02d:%02d.%03d] [t%llu] ", local.tm_year + 1900, local.tm_mon + 1,
+               local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec, milliseconds,
+               static_cast<unsigned long long>(thread));
+#endif
   va_list arguments;
   va_start(arguments, format);
   std::vfprintf(g_file, format, arguments);
@@ -299,7 +346,7 @@ Watchdog::Watchdog(void* hwnd) {
     return;
   }
   g_watchdog = new WatchdogState;
-  g_watchdog->hwnd = HWND(hwnd);
+  g_watchdog->hwnd = hwnd;
   g_watchdog->thread = std::thread(WatchdogRun, g_watchdog);
 }
 

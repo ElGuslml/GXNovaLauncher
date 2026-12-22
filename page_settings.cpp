@@ -771,8 +771,8 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       row.apply = [&o](int index) { o.native = index == 0; };
       push(std::move(row));
     }
-    // Xenos draws through the SDK's Direct3D 12 or Vulkan backend.
-    if (!o.native) {
+    // Xenos draws through the SDK's Direct3D 12 or Vulkan backend (on macOS Vulkan's alone: no row).
+    if (!o.native && !kVulkanDefault) {
       OptionRow row;
       row.id = "api";
       row.title = t_.graphics_api;
@@ -786,8 +786,9 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       push(std::move(row));
     }
     // Launcher 3.19, the SDK's change 86: the graphics card, automatic or one by its PCI IDs (a laptop's integrated
-    // and dedicated ones); a chosen one not found now stays chosen, marked.
-    {
+    // and dedicated ones); a chosen one not found now stays chosen, marked. macOS has the chip's alone: with Xenos only,
+    // for its notice.
+    if (!kVulkanDefault || !o.native) {
       OptionRow row;
       row.id = "gpu";
       row.title = t_.gpu;

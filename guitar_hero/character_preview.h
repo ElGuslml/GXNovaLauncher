@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+// Direct3D's on Windows; on macOS (character_preview_mac.mm) the Metal device, its queue and a texture under these
+// names, as ui::gfx gives and takes them.
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct ID3D11ShaderResourceView;
@@ -44,6 +46,14 @@ struct PreviewModel {
 
 // `mesh` as the definitions name it (models\GHWTDE\X\X_1): its .skin and .tex from the archive `pak` / `pab`.
 PreviewModel LoadPreviewModel(const std::filesystem::path& pak, const std::filesystem::path& pab, const std::string& mesh);
+
+// The camera and the light of a look between `lo` and `hi`: a row-major matrix for row vectors (Direct3D's clip space,
+// which is Metal's too), and the direction towards the light.
+struct PreviewCamera {
+  float view_projection[16];
+  float light[4];
+};
+PreviewCamera CameraFor(const float lo[3], const float hi[3], int width, int height, float yaw, float pitch);
 
 // The preview: the look shown is read on a thread of its own, put on the GPU when ready and drawn into a texture of its
 // own each frame it is asked for. Every call on the UI thread.
@@ -74,6 +84,7 @@ class CharacterPreview {
  private:
   struct Gpu;
   void Upload(ID3D11Device* device, PreviewModel model);
+  void ReleaseLook();
 
   std::string key_;
   std::string error_;

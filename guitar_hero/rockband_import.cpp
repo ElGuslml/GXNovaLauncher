@@ -2,7 +2,7 @@
 
 #include "rockband_import.h"
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <array>

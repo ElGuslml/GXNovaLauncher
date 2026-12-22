@@ -8,7 +8,7 @@
 // The import itself is page_characters.cpp's (the sources' reading, its thread); GHWT:DE is no longer in Mods > Import or
 // Mods > Characters.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cctype>

@@ -3,7 +3,7 @@
 // is page_custom_songs_board.cpp's, the drummers' page_song_generation.cpp's. A Rock Band package in those folders gives
 // its songs too (rockband_import.h).
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <climits>
@@ -297,10 +297,15 @@ namespace {
 
 // The order of the playlists: as Explorer's, numbers by their value ("Tier 2" before "Tier 10").
 bool NameBefore(const std::string& a, const std::string& b) {
+#ifndef _WIN32
+  const int finder = platform::CompareNames(a, b);
+  return finder == 0 ? a < b : finder < 0;
+#else
   const std::wstring x = PathOf(a).wstring(), y = PathOf(b).wstring();
   const int order = CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, x.c_str(),
                                     int(x.size()), y.c_str(), int(y.size()), nullptr, nullptr, 0);
   return order == CSTR_EQUAL ? a < b : order == CSTR_LESS_THAN;
+#endif
 }
 
 struct ListNode {

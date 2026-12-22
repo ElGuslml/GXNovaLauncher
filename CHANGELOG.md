@@ -4,6 +4,16 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- macOS (GHWoRRecomp's docs/technical/macos-launcher.md): the launcher runs there, the same pages and options, as
+  `libgxnova.dylib` inside the game's own program (`IN_GAME` required). `platform.h` gives the shared code the few
+  Windows calls it uses; the rest is in files of its own: `main_mac.cpp`, `ui/gfx_metal.mm` (Metal), `net_curl.cpp`,
+  `picture_mac.mm` (ImageIO), `character_preview_mac.mm`, `platform_posix.cpp`, `platform_mac.mm`. Its files are in the
+  program's folder, or for an .app in ~/Library/Application Support/<game>; the disc's in assets/ beside the .app.
+  Defaults there: a window, the game in exclusive fullscreen at 16:9, the keyboard on. Not there: updating the game,
+  online play, DLSS and FSR 3.1, GameInput. Drums heard by the AI need `libonnxruntime.dylib` (the CPU only).
+  Windows' behavior is meant to be the same; not built there yet.
+- The launcher no longer draws again for SDL's end-of-report events (`SDL_EVENT_JOYSTICK_UPDATE_COMPLETE`,
+  `SDL_EVENT_GAMEPAD_UPDATE_COMPLETE`): with a DualSense connected it drew 60 frames a second while idle.
 - GXNova's modes and modules (`gxnova_mode.h`, GHWoRRecomp's local_docs/172): started by RecompLauncher
   (`RECOMPLAUNCHER=1`) the launcher no longer updates itself (Settings > Updates says RecompLauncher does) nor starts the
   GameInput installer (its button opens the game's folder). With the game's `recomplauncher.json`

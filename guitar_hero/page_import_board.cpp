@@ -10,7 +10,7 @@
 // pictures). The import itself is page_characters.cpp's; the switches are gh_options.h's, read by the game at its
 // start.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cctype>

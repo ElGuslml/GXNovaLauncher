@@ -4,12 +4,11 @@
 
 #include "gxnova_mode.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <shellapi.h>
 #include <shlobj.h>
+#endif
 
 #include <toml.hpp>
 
@@ -255,16 +254,26 @@ Profile* Store::Find(std::string_view id) {
 
 fs::path SharedStoreFolder() {
   fs::path result;
+#ifdef _WIN32
   PWSTR path = nullptr;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &path))) {
     result = fs::path(path) / kStoreName;
   }
   CoTaskMemFree(path);
+#else
+  // ~/Library/Application Support/ElGuslml Recomps.
+  result = platform::ApplicationSupportFolder() / kStoreName;
+#endif
   return result;
 }
 
 fs::path StoreFolder() {
-  if (const wchar_t* folder = _wgetenv(L"ELGUSLML_RECOMPS_DIR"); folder && *folder) {
+#ifdef _WIN32
+  const wchar_t* folder = _wgetenv(L"ELGUSLML_RECOMPS_DIR");
+#else
+  const char* folder = std::getenv("ELGUSLML_RECOMPS_DIR");
+#endif
+  if (folder && *folder) {
     return fs::path(folder);
   }
   // Started by RecompLauncher with the game's recomplauncher.json: a store of the game's own in its data folder
@@ -387,6 +396,7 @@ bool Delete(Store& store, std::string_view id, std::string_view writer) {
   if (it == store.profiles.end()) {
     return false;
   }
+#ifdef _WIN32
   // The Recycle Bin: SHFileOperation takes a list of paths ended by two zeros.
   std::wstring from = it->folder.wstring();
   from.push_back(L'\0');
@@ -398,6 +408,11 @@ bool Delete(Store& store, std::string_view id, std::string_view writer) {
   if (SHFileOperationW(&operation) != 0 || operation.fAnyOperationsAborted) {
     return false;
   }
+#else
+  if (!platform::MoveToTrash(it->folder)) {
+    return false;
+  }
+#endif
   bool was_current = store.current == it->id;
   store.profiles.erase(it);
   if (was_current) {
@@ -417,7 +432,7 @@ std::vector<GameInfo> Games(const Store& store) {
       continue;
     }
     GameInfo game;
-    game.title_id = uint32_t(std::wcstoul(it->path().filename().c_str(), nullptr, 16));
+    game.title_id = uint32_t(std::wcstoul(it->path().filename().wstring().c_str(), nullptr, 16));
     game.name = (*table)["name"].value_or<std::string>("");
     game.accent = uint32_t((*table)["accent"].value_or<int64_t>(0));
     game.icon = (*table)["icon"].value_or<std::string>("");

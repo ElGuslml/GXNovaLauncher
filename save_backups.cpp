@@ -2,11 +2,10 @@
 
 #include "save_backups.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <bcrypt.h>
+#endif
 
 #include <toml.hpp>
 
@@ -78,6 +77,7 @@ std::vector<fs::path> FilesOf(const fs::path& base, const std::vector<fs::path>&
 // SHA-256 over each file's relative path, size and contents (Windows' CNG), in lower-case hex; empty on an error.
 Measure Fingerprint(const fs::path& base, const std::vector<fs::path>& files) {
   Measure measure;
+#ifdef _WIN32
   BCRYPT_ALG_HANDLE algorithm = nullptr;
   BCRYPT_HASH_HANDLE hash = nullptr;
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) return measure;
@@ -85,6 +85,11 @@ Measure Fingerprint(const fs::path& base, const std::vector<fs::path>& files) {
   auto add = [&](const void* data, size_t size) {
     if (ok && size && BCryptHashData(hash, PUCHAR(data), ULONG(size), 0) != 0) ok = false;
   };
+#else
+  platform::Sha256 hash;
+  bool ok = true;
+  auto add = [&](const void* data, size_t size) { hash.Add(data, size); };
+#endif
   std::vector<char> buffer(1 << 20);
   for (const fs::path& relative : files) {
     const std::string name = ToUtf8(relative);
@@ -113,15 +118,22 @@ Measure Fingerprint(const fs::path& base, const std::vector<fs::path>& files) {
     ++measure.files;
   }
   unsigned char digest[32];
-  if (ok && BCryptFinishHash(hash, digest, sizeof(digest), 0) == 0) {
+#ifdef _WIN32
+  const bool finished = ok && BCryptFinishHash(hash, digest, sizeof(digest), 0) == 0;
+#else
+  const bool finished = ok && hash.Finish(digest);
+#endif
+  if (finished) {
     static const char kHex[] = "0123456789abcdef";
     for (unsigned char b : digest) {
       measure.fingerprint += kHex[b >> 4];
       measure.fingerprint += kHex[b & 15];
     }
   }
+#ifdef _WIN32
   if (hash) BCryptDestroyHash(hash);
   BCryptCloseAlgorithmProvider(algorithm, 0);
+#endif
   return measure;
 }
 

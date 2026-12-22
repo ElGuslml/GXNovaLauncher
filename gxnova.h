@@ -12,13 +12,26 @@
 // Then the program opens the launcher, and Play starts the same program again with --gxnova_play, which makes
 // OpenLauncher return false at once. The launcher stays while the game runs and is back when it ends. --gxnova_play also
 // starts the game directly from a shortcut. Without gxnova.dll the program is the game alone.
+//
+// macOS: the same, with libgxnova.dylib beside the executable and the game's own program only (no launcher apart).
 
 #pragma once
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#define GXNOVA_CALL __cdecl
+#else
+#include <crt_externs.h>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+
+#include <cstdint>
+#include <cstring>
+#define GXNOVA_CALL
+#endif
 
 #include <cwchar>
 #include <string>
@@ -28,12 +41,14 @@ struct GXNovaStart {
   unsigned size;
   int in_game;  // 1: called by the game's own program; 0: by the launcher's
 };
-extern "C" typedef int(__cdecl* GXNovaRunFunction)(const GXNovaStart*);
+extern "C" typedef int(GXNOVA_CALL* GXNovaRunFunction)(const GXNovaStart*);
 
 namespace gxnova {
 
 // The program starts the game, not the launcher.
 inline constexpr const wchar_t* kPlayArgument = L"--gxnova_play";
+
+#ifdef _WIN32
 
 // Whether the command line has `argument` whole (in quotes or not).
 inline bool HasArgument(const wchar_t* argument) {
@@ -72,6 +87,39 @@ inline bool RunLauncher(int in_game, int* exit_code) {
   *exit_code = run(&start);
   return true;
 }
+
+#else  // macOS: libgxnova.dylib, beside the executable (in an .app, Contents/MacOS)
+
+// Whether the program was given `argument`.
+inline bool HasArgument(const wchar_t* argument) {
+  const std::string wanted(argument, argument + std::wcslen(argument));  // ASCII
+  char** arguments = *_NSGetArgv();
+  for (int i = 1, count = *_NSGetArgc(); i < count; ++i) {
+    if (wanted == arguments[i]) return true;
+  }
+  return false;
+}
+
+// Opens libgxnova.dylib's launcher and waits for it to close; its exit code. False when the library is missing or is
+// not one this header knows.
+inline bool RunLauncher(int in_game, int* exit_code) {
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::string path(size, '\0');
+  if (_NSGetExecutablePath(path.data(), &size) != 0) return false;
+  path.resize(std::strlen(path.c_str()));
+  path.resize(path.find_last_of('/') + 1);
+  path += "libgxnova.dylib";
+  void* const library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!library) return false;
+  const auto run = reinterpret_cast<GXNovaRunFunction>(dlsym(library, "GXNovaRun"));
+  if (!run) return false;
+  const GXNovaStart start{sizeof(GXNovaStart), in_game};
+  *exit_code = run(&start);
+  return true;
+}
+
+#endif
 
 // For a game's own program: true when the launcher was opened and closed, the program's exit code in `exit_code`; false
 // when the game has to start.

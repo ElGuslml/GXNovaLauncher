@@ -2,10 +2,13 @@
 
 #include "texts.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+
+#include <cstring>
+#include <list>
+#include <mutex>
+#include <string>
+#include <utility>
 
 namespace launcher {
 namespace {
@@ -5753,6 +5756,27 @@ const Texts kItalian = {
 
 }  // namespace
 
+#ifndef _WIN32
+const char* TextForSystem(const char* text) {
+  if (!text) return nullptr;
+  static constexpr std::pair<const char*, const char*> kNames[] = {
+      {"Windows", "macOS"},      {"dans l'Explorateur", "dans le Finder"}, {"el Explorador", "el Finder"},
+      {"im Explorer", "im Finder"}, {"Im Explorer", "Im Finder"},           {"Explorer", "Finder"},
+      {"Explorador", "Finder"},  {"Recycle Bin", "Trash"}};
+  std::string changed = text;
+  for (const auto& [from, to] : kNames) {
+    for (size_t at = 0; (at = changed.find(from, at)) != std::string::npos; at += std::strlen(to)) {
+      changed.replace(at, std::strlen(from), to);
+    }
+  }
+  if (changed == text) return text;
+  static std::mutex mutex;
+  static std::list<std::string> kept;
+  std::lock_guard lock(mutex);
+  return kept.emplace_back(std::move(changed)).c_str();
+}
+#endif
+
 uint32_t SystemLanguage() {
   switch (PRIMARYLANGID(GetUserDefaultUILanguage())) {
     case LANG_GERMAN:
@@ -5783,6 +5807,7 @@ const char* LauncherLanguageName(uint32_t id) {
 }
 
 const Texts& TextsFor(uint32_t language) {
+  static const Texts kEnglishComplete = CompleteTexts(kEnglish, kEnglish);
   static const Texts kGermanComplete = CompleteTexts(kGerman, kEnglish);
   static const Texts kFrenchComplete = CompleteTexts(kFrench, kEnglish);
   static const Texts kSpanishComplete = CompleteTexts(kSpanish, kEnglish);
@@ -5797,7 +5822,7 @@ const Texts& TextsFor(uint32_t language) {
     case 6:
       return kItalianComplete;
     default:
-      return kEnglish;
+      return kEnglishComplete;
   }
 }
 

@@ -32,6 +32,8 @@ enum class Mode {
 
 namespace detail {
 
+#ifdef _WIN32
+#define GXNOVA_TEXT(text) L##text
 inline std::wstring Environment(const wchar_t* name) {
   wchar_t* value = nullptr;
   size_t length = 0;
@@ -40,6 +42,13 @@ inline std::wstring Environment(const wchar_t* name) {
   std::free(value);
   return text;
 }
+#else
+#define GXNOVA_TEXT(text) text
+inline std::string Environment(const char* name) {
+  const char* value = std::getenv(name);
+  return value ? value : "";
+}
+#endif
 
 struct State {
   Mode mode = Mode::kStandalone;
@@ -49,8 +58,8 @@ struct State {
 inline const State& Read() {
   static const State state = [] {
     State s;
-    if (Environment(L"RECOMPLAUNCHER") != L"1") return s;
-    const std::wstring data = Environment(L"RECOMPLAUNCHER_DATA");
+    if (Environment(GXNOVA_TEXT("RECOMPLAUNCHER")) != GXNOVA_TEXT("1")) return s;
+    const auto data = Environment(GXNOVA_TEXT("RECOMPLAUNCHER_DATA"));
     if (data.empty()) {
       s.mode = Mode::kRecompLauncherBare;
       return s;
@@ -61,6 +70,8 @@ inline const State& Read() {
   }();
   return state;
 }
+
+#undef GXNOVA_TEXT
 
 }  // namespace detail
 

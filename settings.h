@@ -29,6 +29,23 @@ using Size = std::pair<int, int>;  // width, height
 
 enum Display : int { kFullscreen, kBorderless, kWindow };
 
+// What an options file that says nothing means, where the systems differ. macOS (the games' own defaults there,
+// GHWoRRecomp's src/startup.cpp): fullscreen in the panel's own pixels, the game's 16:9 image with bars on a MacBook's
+// 16:10 panel, the keyboard playing, Vulkan alone (MoltenVK), and the launcher in a window, as a Mac's programs open.
+#ifdef __APPLE__
+inline constexpr int kDisplayDefault = kFullscreen;
+inline constexpr double kAspectDefault = 16.0 / 9.0;
+inline constexpr bool kKeyboardDefault = true;
+inline constexpr bool kVulkanDefault = true;
+inline constexpr bool kLauncherFullscreenDefault = false;
+#else
+inline constexpr int kDisplayDefault = kBorderless;
+inline constexpr double kAspectDefault = 0.0;
+inline constexpr bool kKeyboardDefault = false;
+inline constexpr bool kVulkanDefault = false;
+inline constexpr bool kLauncherFullscreenDefault = true;
+#endif
+
 // NativeXRenderer's antialiasing on the finished scene (native_x_renderer_antialiasing, D41): SMAA, FXAA or none. With
 // a temporal upscaler (below) the upscaler's mode is written there instead.
 enum NativeAntialiasing : int { kSmaa, kFxaa, kAaOff, kNativeAntialiasingCount };
@@ -146,14 +163,14 @@ constexpr std::array<int, game::kChoices.size()> DefaultChoices() {
 
 struct Options {
   int monitor = 1;  // cvar monitor: 1 = primary, in SDL order
-  int display = kBorderless;
+  int display = kDisplayDefault;
   Size window{kGuestWidth, kGuestHeight};  // window size in physical pixels
   int scale = 0;                           // 0 = automatic; 1..kMaxScale = chosen
   int frame_rate = game::kFrameRateDefault;  // game::kFrameRateCvar's value (a game::kFrameRates value)
   bool any_frame_rate = false;  // launcher_any_frame_rate: every rate, also those above the monitor's refresh rate
   bool no_msaa = false;                    // game::kNoMsaaCvar (src/msaa.cpp)
   int anisotropic = 5;                     // anisotropic_override (SDK): 5 = 16x, 4 = 8x, 3 = 4x, 2 = 2x, 0 = off
-  bool vulkan = false;                     // gpu_backend = "vulkan" (otherwise "d3d12")
+  bool vulkan = kVulkanDefault;                     // gpu_backend = "vulkan" (otherwise "d3d12")
   // V-Sync: frames shown once, never torn (NativeXRenderer's present mode "vsync", D107: FIFO; the SDK's presenters
   // without their tearing modes; the game's vertical blank following the monitor's, vblank_follows_display), or each
   // shown as it is ready ("immediate": IMMEDIATE, tearing).
@@ -164,7 +181,7 @@ struct Options {
   // The image's aspect ratio (native_x_renderer_fill_screen and native_x_renderer_aspect, game::kUltrawideCvar): 0 = the
   // screen's, which it fills; kAspect16x9 = the game's own (bars on a wider screen); another (kAspect21x9,
   // kAspect32x9) with NativeXRenderer only, with bars where the screen is narrower or wider.
-  double native_aspect = 0.0;
+  double native_aspect = kAspectDefault;
   int native_height = 0;    // native_x_renderer_resolution_scale × the frame's height without upscaling: the internal
                             // resolution's height; 0 = automatic (with LowersScene, launcher_internal_height)
   // What a lower internal resolution or FSR 1 / NIS lowers (game::kLowResolutions, launcher_lower_resolution): the 3D
@@ -221,7 +238,7 @@ struct Options {
   bool online_steam = false;
 
   // Keyboard and mouse: the SDK's controller emulation (mnk_mode, mnk_mouse, mnk_sensitivity, keybind_*).
-  bool mnk = false;
+  bool mnk = kKeyboardDefault;
   bool mnk_mouse = false;
   // The keyboard's frets strum as they are pressed (game::kKeyboardTapTarget: the SDK's mnk_tap_target).
   bool keyboard_tap = false;
@@ -293,7 +310,7 @@ struct Options {
   int save_backups_kept = 10;   // launcher_save_backups_kept: the automatic backups kept (1-50)
   int ui_glyphs = 0;            // launcher_glyphs (GXNova): the buttons drawn as the controller's (0), Xbox's (1), PlayStation's (2)
   int64_t last_update_check = 0;  // launcher_last_update_check: when a check last answered (Unix time); 0 = never
-  bool ui_fullscreen = true;    // launcher_ui_fullscreen: the launcher's window (fullscreen by default)
+  bool ui_fullscreen = kLauncherFullscreenDefault;  // launcher_ui_fullscreen: the launcher's window
   bool ui_maximized = false;    // launcher_ui_maximized
   Size ui_size{0, 0};           // launcher_ui_width/height, in pixels at 100 % scaling; 0 = the default
 };

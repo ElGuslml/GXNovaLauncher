@@ -2,11 +2,10 @@
 
 #include "ui/backdrop.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <wincodec.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -16,6 +15,9 @@
 #include <string_view>
 #include <vector>
 
+#ifndef _WIN32
+#include "picture.h"
+#endif
 #include "resources.h"
 #include "ui/board.h"
 #include "ui/gfx.h"
@@ -54,6 +56,21 @@ Slot g_blurred;
 // WaitForBackdrop had it ready before the window was shown: no fading in.
 bool g_ready_at_start = false;
 
+#ifndef _WIN32
+Pixels Read(std::string_view file, int width, int height, bool whole) {
+  Pixels out;
+  int w = 0, h = 0;
+  if (!launcher::PictureSize(file, &w, &h)) return out;
+  out.aspect = float(w) / float(h);
+  if (whole && float(width) / float(height) > kWidest) width = int(float(height) * out.aspect + 0.5f);
+  if (std::optional<launcher::Rgba> picture = launcher::DecodeCoverPicture(file, width, height, kAnchorX, kAnchorY)) {
+    out.rgba = std::move(picture->pixels);
+    out.width = picture->width;
+    out.height = picture->height;
+  }
+  return out;
+}
+#else
 template <typename T>
 void Free(T*& object) {
   if (object) object->Release();
@@ -107,6 +124,7 @@ Pixels Read(std::string_view file, int width, int height, bool whole) {
   if (com) CoUninitialize();
   return out;
 }
+#endif
 
 // CSS "blur(30px) brightness(0.3) saturate(1.2)", then half of the window's color over it.
 Pixels ReadBlurred(std::string_view file, int width) {

@@ -2,12 +2,11 @@
 
 #include "character_preview.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -264,6 +263,7 @@ Mat Perspective(float fov_y, float aspect, float zn, float zf) {
   return p;
 }
 
+#ifdef _WIN32
 constexpr char kShader[] = R"(
 #pragma pack_matrix(row_major)
 cbuffer Frame : register(b0) {
@@ -299,6 +299,7 @@ void SafeRelease(T*& p) {
     p = nullptr;
   }
 }
+#endif
 
 }  // namespace
 
@@ -323,6 +324,34 @@ PreviewModel LoadPreviewModel(const std::filesystem::path& pak, const std::files
   }
   return model;
 }
+
+// The camera: around the look's upright axis (y), its whole height in view.
+PreviewCamera CameraFor(const float lo[3], const float hi[3], int width, int height, float yaw, float pitch) {
+  const float centre[3] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+  const float tall = std::max(0.1f, hi[1] - lo[1]);
+  const float wide = 0.5f * std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
+  const float fov = 0.52f;  // about 30 degrees
+  const float aspect = float(width) / float(height);
+  const float distance =
+      std::max(tall * 0.54f / std::tan(fov * 0.5f), wide / (std::tan(fov * 0.5f) * aspect)) + wide;
+  const float eye[3] = {centre[0] + std::sin(yaw) * std::cos(pitch) * distance, centre[1] + std::sin(pitch) * distance,
+                        centre[2] + std::cos(yaw) * std::cos(pitch) * distance};
+  const float up[3] = {0, 1, 0};
+  const Mat view_projection = Mul(LookAt(eye, centre, up), Perspective(fov, aspect, distance * 0.05f, distance * 4.0f));
+  // The light from the viewer's side, above and to the left.
+  float to_eye[3] = {eye[0] - centre[0], 0.0f, eye[2] - centre[2]};
+  Normalize(to_eye);
+  float left[3];
+  Cross(up, to_eye, left);
+  float light[3] = {to_eye[0] - left[0] * 0.45f, 0.65f, to_eye[2] - left[2] * 0.45f};
+  Normalize(light);
+  PreviewCamera camera;
+  std::memcpy(camera.view_projection, view_projection.m, sizeof(camera.view_projection));
+  camera.light[0] = light[0], camera.light[1] = light[1], camera.light[2] = light[2], camera.light[3] = 0;
+  return camera;
+}
+
+#ifdef _WIN32  // macOS: character_preview_mac.mm
 
 struct CharacterPreview::Gpu {
   struct Mesh {
@@ -475,12 +504,14 @@ CharacterPreview::~CharacterPreview() {
   Release();
 }
 
+#endif
+
 void CharacterPreview::Show(const std::string& key, const std::filesystem::path& pak, const std::filesystem::path& pab,
                             const std::string& mesh) {
   if (key == key_) return;
   key_ = key;
   error_.clear();
-  gpu_.reset();
+  ReleaseLook();
   // A look still being read is let finish on its own (its result dropped): std::future's destructor would wait.
   if (loading_.valid()) {
     auto old = std::make_shared<std::future<PreviewModel>>(std::move(loading_));
@@ -489,6 +520,10 @@ void CharacterPreview::Show(const std::string& key, const std::filesystem::path&
   if (key.empty()) return;
   loading_ = std::async(std::launch::async, [pak, pab, mesh] { return LoadPreviewModel(pak, pab, mesh); });
 }
+
+#ifdef _WIN32
+
+void CharacterPreview::ReleaseLook() { gpu_.reset(); }
 
 void CharacterPreview::Upload(ID3D11Device* device, PreviewModel model) {
   if (!model.error.empty()) {
@@ -611,27 +646,7 @@ ID3D11ShaderResourceView* CharacterPreview::Draw(ID3D11Device* device, ID3D11Dev
   D3D11_VIEWPORT viewport = {0, 0, float(width), float(height), 0.0f, 1.0f};
   context->RSSetViewports(1, &viewport);
 
-  // The camera: around the look's upright axis (y), its whole height in view.
-  const float centre[3] = {(gpu_->lo[0] + gpu_->hi[0]) * 0.5f, (gpu_->lo[1] + gpu_->hi[1]) * 0.5f,
-                           (gpu_->lo[2] + gpu_->hi[2]) * 0.5f};
-  const float tall = std::max(0.1f, gpu_->hi[1] - gpu_->lo[1]);
-  const float wide = 0.5f * std::sqrt((gpu_->hi[0] - gpu_->lo[0]) * (gpu_->hi[0] - gpu_->lo[0]) +
-                                      (gpu_->hi[2] - gpu_->lo[2]) * (gpu_->hi[2] - gpu_->lo[2]));
-  const float fov = 0.52f;  // about 30 degrees
-  const float aspect = float(width) / float(height);
-  const float distance =
-      std::max(tall * 0.54f / std::tan(fov * 0.5f), wide / (std::tan(fov * 0.5f) * aspect)) + wide;
-  const float eye[3] = {centre[0] + std::sin(yaw) * std::cos(pitch) * distance, centre[1] + std::sin(pitch) * distance,
-                        centre[2] + std::cos(yaw) * std::cos(pitch) * distance};
-  const float up[3] = {0, 1, 0};
-  const Mat view_projection = Mul(LookAt(eye, centre, up), Perspective(fov, aspect, distance * 0.05f, distance * 4.0f));
-  // The light from the viewer's side, above and to the left.
-  float to_eye[3] = {eye[0] - centre[0], 0.0f, eye[2] - centre[2]};
-  Normalize(to_eye);
-  float left[3];
-  Cross(up, to_eye, left);
-  float light[3] = {to_eye[0] - left[0] * 0.45f, 0.65f, to_eye[2] - left[2] * 0.45f};
-  Normalize(light);
+  const PreviewCamera camera = CameraFor(gpu_->lo, gpu_->hi, width, height, yaw, pitch);
 
   Pipeline& p = *pipeline_;
   context->IASetInputLayout(p.layout);
@@ -648,8 +663,8 @@ ID3D11ShaderResourceView* CharacterPreview::Draw(ID3D11Device* device, ID3D11Dev
     float light[4];
     float material[4];
   } constants;
-  std::memcpy(constants.view_projection, view_projection.m, sizeof(constants.view_projection));
-  constants.light[0] = light[0], constants.light[1] = light[1], constants.light[2] = light[2], constants.light[3] = 0;
+  std::memcpy(constants.view_projection, camera.view_projection, sizeof(constants.view_projection));
+  std::memcpy(constants.light, camera.light, sizeof(constants.light));
   // In the file's order, as the game draws a skin (the converter puts translucent meshes last).
   for (const Gpu::Mesh& m : gpu_->meshes) {
     constants.material[0] = m.cutoff;
@@ -678,5 +693,7 @@ void CharacterPreview::Release() {
   target_.reset();
   pipeline_.reset();
 }
+
+#endif  // _WIN32
 
 }  // namespace launcher

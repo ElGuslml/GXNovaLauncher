@@ -3,7 +3,7 @@
 // window), searched and installed at once by the game (its --install_content tool mode), and the content installed as
 // rows, each with its switch and a button to remove it. BrowseDlc and ListDlc, shared with the folder mode, are in page_dlc.cpp.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cstdio>

@@ -6,12 +6,11 @@
 #include "options_file.h"
 #include "texts.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <dxgi.h>
 #include <shellscalingapi.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -228,6 +227,7 @@ std::string OnlineEndpoint(std::string_view text, int default_port) {
 
 std::vector<GpuAdapter> EnumerateGpus() {
   std::vector<GpuAdapter> gpus;
+#ifdef _WIN32
   IDXGIFactory1* factory = nullptr;
   if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
     return gpus;
@@ -248,6 +248,7 @@ std::vector<GpuAdapter> EnumerateGpus() {
     adapter->Release();
   }
   factory->Release();
+#endif  // macOS: the one of the chip (a Mac with Apple silicon has no other)
   return gpus;
 }
 
@@ -276,10 +277,14 @@ int SystemGameLanguage() {
     default: break;
   }
   // The user's locale ("es-MX") picks between two versions of the language.
+#ifndef _WIN32
+  const std::string locale = platform::PreferredLanguage();
+#else
   wchar_t wide[LOCALE_NAME_MAX_LENGTH] = {};
   GetUserDefaultLocaleName(wide, LOCALE_NAME_MAX_LENGTH);
   std::string locale;
   for (const wchar_t* c = wide; *c; ++c) locale += char(*c);
+#endif
   // The longest `locales` prefix that matches wins; an entry without one comes next, then one whose prefix does not
   // match (the first of those).
   int best = -1;
@@ -513,6 +518,7 @@ std::string Trim(const std::string& s) {
   return begin == std::string::npos ? std::string() : s.substr(begin, end - begin + 1);
 }
 
+#ifdef _WIN32
 std::string Utf8(const wchar_t* text) {
   int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
   if (length <= 1) {
@@ -522,6 +528,7 @@ std::string Utf8(const wchar_t* text) {
   WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), length, nullptr, nullptr);
   return out;
 }
+#endif
 
 }  // namespace
 
@@ -623,8 +630,9 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
     // desktop mode, the SDK's default. An options file from before it has fullscreen_borderless_window.
     bool exclusive = !GetString(c, "fullscreen_exclusive").empty()
                          ? GetBool(c, "fullscreen_exclusive", false)
-                         : !GetString(c, "fullscreen_borderless_window").empty() &&
-                               !GetBool(c, "fullscreen_borderless_window", false);
+                     : !GetString(c, "fullscreen_borderless_window").empty()
+                         ? !GetBool(c, "fullscreen_borderless_window", false)
+                         : kDisplayDefault == kFullscreen;
     o.display = exclusive ? kFullscreen : kBorderless;
   }
   // launcher_window_*: the chosen size, kept even when playing fullscreen (see SaveOptions).
@@ -633,7 +641,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   if (window_width > 0 && window_height > 0) {
     o.window = {MulDiv(window_width, int(primary_dpi), 96), MulDiv(window_height, int(primary_dpi), 96)};
   }
-  o.vulkan = GetString(c, "gpu_backend") == "vulkan";
+  o.vulkan = kVulkanDefault || GetString(c, "gpu_backend") == "vulkan";
   o.vsync = game::kHasNativeXRenderer ? GetString(c, "native_x_renderer_present_mode") != "immediate"
                                       : !GetBool(c, "d3d12_allow_variable_refresh_rate_and_tearing", false);
   if (*game::kFrameRateCvar) {
@@ -721,7 +729,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   {
     // The image format: 16:9 when the screen is not filled, else the ratio asked (0: the screen's).
     double aspect = GetDouble(c, "native_x_renderer_aspect", 0.0);
-    o.native_aspect = !GetBool(c, "native_x_renderer_fill_screen", true) ? kAspect16x9 : aspect > 0.0 ? aspect : 0.0;
+    o.native_aspect = !GetBool(c, "native_x_renderer_fill_screen", kAspectDefault == 0.0) ? kAspect16x9 : aspect > 0.0 ? aspect : 0.0;
   }
   double native_scale = std::strtod(GetString(c, "native_x_renderer_resolution_scale").c_str(), nullptr);
   o.native_height = native_scale > 0.0 ? int(std::lround(native_scale * kGuestHeight)) : 0;
@@ -782,7 +790,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
     o.scale = x >= 1 && x == y ? std::min(x, kMaxScale) : 0;
   }
 
-  o.mnk = GetBool(c, "mnk_mode", false);
+  o.mnk = GetBool(c, "mnk_mode", kKeyboardDefault);
   o.mnk_mouse = GetBool(c, "mnk_mouse", false);
   o.mnk_sensitivity = float(std::clamp(GetDouble(c, "mnk_sensitivity", 1.0), 0.01, 10.0));
   // The guitar's keys: keybind_*, or launcher_guitar_keybind_* while the keyboard played drums; the drum keys apart.
@@ -861,13 +869,45 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   o.save_backups_kept = std::clamp(int(GetInt(c, "launcher_save_backups_kept", 10)), 1, 50);
   o.ui_glyphs = std::clamp(int(GetInt(c, "launcher_glyphs", 0)), 0, 2);
   o.last_update_check = std::strtoll(GetString(c, "launcher_last_update_check").c_str(), nullptr, 10);
-  o.ui_fullscreen = GetBool(c, "launcher_ui_fullscreen", true);
+  o.ui_fullscreen = GetBool(c, "launcher_ui_fullscreen", kLauncherFullscreenDefault);
   o.ui_maximized = GetBool(c, "launcher_ui_maximized", false);
   o.ui_size = {GetInt(c, "launcher_ui_width", 0), GetInt(c, "launcher_ui_height", 0)};
   return o;
 }
 
 // --- Monitors ---
+
+#ifndef _WIN32
+
+// Sizes in points (the window's) but the monitor's own, its panel's pixels; the DPI stays 96: no conversion.
+std::vector<Monitor> EnumerateMonitors() {
+  std::vector<Monitor> monitors;
+  for (platform::Display& display : platform::Displays()) {
+    Monitor m;
+    m.name = std::move(display.name);
+    m.primary = display.primary;
+    m.size = {display.pixels_width, display.pixels_height};
+    m.work_left = display.work_left;
+    m.work_top = display.work_top;
+    m.work_right = display.work_right;
+    m.work_bottom = display.work_bottom;
+    m.modes.assign(display.modes.begin(), display.modes.end());
+    std::sort(m.modes.begin(), m.modes.end(), std::greater<>());
+    m.refresh = int(std::lround(display.refresh));
+    monitors.push_back(std::move(m));
+  }
+  if (monitors.empty()) {
+    Monitor m;
+    m.primary = true;
+    m.size = {1920, 1080};
+    m.work_right = m.size.first;
+    m.work_bottom = m.size.second;
+    monitors.push_back(m);
+  }
+  return monitors;
+}
+
+#else
 
 namespace {
 
@@ -973,9 +1013,17 @@ std::vector<Monitor> EnumerateMonitors() {
   return monitors;
 }
 
+#endif
+
 std::vector<Size> WindowSizes(const Monitor& m, Size keep) {
+#ifdef _WIN32
   RECT frame = {0, 0, 0, 0};
   AdjustWindowRectExForDpi(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0, m.dpi);
+#else
+  constexpr struct {
+    int left, top, right, bottom;
+  } frame{0, 0, 0, 28};  // a title bar, no borders
+#endif
   int max_width = (m.work_right - m.work_left) - (frame.right - frame.left);
   int max_height = (m.work_bottom - m.work_top) - (frame.bottom - frame.top);
   std::vector<Size> sizes;
@@ -1211,10 +1259,14 @@ Settings LoadSettings(const std::filesystem::path& exe_dir) {
   // A monitor that is not connected now (a TV) stays chosen: the page shows the primary for it
   // (CurrentMonitor), and the file keeps it unless another one is picked.
   s.window_sizes = WindowSizes(s.CurrentMonitor(), s.o.window);
+#ifdef _WIN32
   if (HMODULE vulkan = LoadLibraryW(L"vulkan-1.dll")) {
     s.has_vulkan = true;
     FreeLibrary(vulkan);
   }
+#else
+  s.has_vulkan = true;  // MoltenVK, which the game carries
+#endif
   s.o.vulkan = s.o.vulkan && s.has_vulkan;
   s.o.native = s.o.native && s.has_vulkan;
   s.FitFrameRate();

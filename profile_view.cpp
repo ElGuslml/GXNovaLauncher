@@ -6,10 +6,7 @@
 
 #include "app.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
 
 #include <SDL3/SDL_messagebox.h>
 
@@ -127,6 +124,11 @@ std::string LongDate(int64_t unix_time, uint32_t language, bool year) {
   std::tm local = {};
   std::time_t time = std::time_t(unix_time);
   if (localtime_s(&local, &time) != 0) return {};
+#ifndef _WIN32
+  // The same patterns in Unicode's words ("d' de 'MMMM"), which both systems take.
+  const std::string locale = platform::Utf8(form.locale);
+  return platform::DateText(time, locale.c_str(), platform::Utf8(year ? form.with_year : form.without).c_str());
+#else
   SYSTEMTIME date = {};
   date.wYear = WORD(local.tm_year + 1900);
   date.wMonth = WORD(local.tm_mon + 1);
@@ -135,6 +137,7 @@ std::string LongDate(int64_t unix_time, uint32_t language, bool year) {
   if (!GetDateFormatEx(form.locale, 0, &date, year ? form.with_year : form.without, wide, int(std::size(wide)), nullptr)) return {};
   char text[256];
   return WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, int(sizeof(text)), nullptr, nullptr) ? std::string(text) : std::string();
+#endif
 }
 
 // `a` over `b` at `t` (0 = b, 1 = a).
@@ -157,10 +160,14 @@ void App::RegisterThisGame() {
   info.name = game::kName;
   info.accent = ToRgb(col::kAccent);
   info.icon = game::kBrandIcon;
+#ifdef _WIN32
   wchar_t exe[MAX_PATH];
   if (GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
     info.launcher = exe;
   }
+#else
+  info.launcher = platform::ExecutablePath();
+#endif
   info.version = kVersion;
   info.seen = Now();
   profiles::RegisterGame(store_, info);
@@ -349,6 +356,7 @@ void App::PlayProfileGame(const ProfileGame& game) {
   // then this one closes: the other handles its updates, first run and settings.
   std::wstring command_line = L"\"" + game.info.launcher.wstring() + L"\"";
   std::filesystem::path folder = game.info.launcher.parent_path();
+#ifdef _WIN32
   STARTUPINFOW startup = {sizeof(startup)};
   PROCESS_INFORMATION process = {};
   AllowSetForegroundWindow(ASFW_ANY);
@@ -360,14 +368,24 @@ void App::PlayProfileGame(const ProfileGame& game) {
       break;
     }
   }
+#else
+  platform::Process other;
+  const bool started = other.Start(game.info.launcher, command_line, folder);
+  if (started) {
+    platform::LetActivate(other.id());
+    other.Release();
+  }
+#endif
   if (!started) {
     char text[512];
     std::snprintf(text, sizeof(text), t_.open_launcher_failed, game.info.name.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, game::kLauncherName, text, window_);
     return;
   }
+#ifdef _WIN32
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
+#endif
   result_ = Result::kQuit;
 }
 

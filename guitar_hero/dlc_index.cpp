@@ -168,7 +168,7 @@ std::string Fingerprint(const std::vector<fs::path>& sources, const fs::path& pa
   auto stamp = [&out](const fs::path& p) {
     std::error_code ec;
     const uintmax_t size = fs::file_size(p, ec);
-    const auto time = fs::last_write_time(p, ec).time_since_epoch().count();
+    const auto time = int64_t(fs::last_write_time(p, ec).time_since_epoch().count());
     out += U8(p) + "|" + std::to_string(size) + "|" + std::to_string(time) + "\n";
   };
   stamp(pab);

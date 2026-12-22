@@ -9,7 +9,7 @@
 // and Y do. The import, the sources' reading and the lists' storage are page_characters.cpp's and page_custom.cpp's (the
 // older page of the same content, shown with --launcher_old_pages).
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <array>

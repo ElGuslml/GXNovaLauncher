@@ -251,7 +251,7 @@ void App::InstallScreen(ImVec2 size) {
               own.welcome_text ? own.welcome_text : t_.welcome_text, col::kText);
       y += Px(18.0f);
       // What it needs: the ISO, where it goes, the space.
-      const uint64_t free = FreeSpace(exe_dir_);
+      const uint64_t free = FreeSpace(AssetsFolder(exe_dir_).parent_path());
       const bool enough = free >= game::kInstalledBytes;
       constexpr Type kFactTitle{Font::kUiExtraBold, 20};
       constexpr Type kFactText{Font::kUiRegular, 17};
@@ -462,7 +462,7 @@ void App::InstallScreen(ImVec2 size) {
         default_focus();
       }
       if (extract || (a_hint && valid)) {
-        uint64_t free = FreeSpace(exe_dir_);
+        uint64_t free = FreeSpace(AssetsFolder(exe_dir_).parent_path());
         uint64_t needed = iso_->image.total_bytes + 64ull * 1024 * 1024;
         if (free && free < needed) {
           install_error_ = Format(t_.no_space, Gigabytes(needed), Gigabytes(free));
@@ -470,7 +470,7 @@ void App::InstallScreen(ImVec2 size) {
           install_error_.clear();
           rate_ = 0.0;
           rate_time_ = {};
-          extraction_.Start(iso_->path, iso_->image, exe_dir_ / "assets");
+          extraction_.Start(iso_->path, iso_->image, AssetsFolder(exe_dir_));
           SetStep(InstallStep::kExtracting);
         }
       }
@@ -537,12 +537,13 @@ void App::InstallScreen(ImVec2 size) {
         DrawLabel(type, ImVec2(cx + Px(30.0f), cy), color, Ellipsize(type, value, cw - Px(30.0f)), h);
         cy += h + Px(12.0f);
       };
-      std::string folder = Utf8(exe_dir_.filename()) + "\\";
+      constexpr char kSeparator = char(std::filesystem::path::preferred_separator);
+      std::string folder = Utf8(AssetsFolder(exe_dir_).parent_path().filename()) + kSeparator;
       std::string file = progress.current;
-      std::replace(file.begin(), file.end(), '/', '\\');
+      std::replace(file.begin(), file.end(), '/', kSeparator);
       const std::string path = failed && !progress.error_path.empty() ? progress.error_path
                                : done || file.empty()                 ? folder + "assets"
-                                                                      : folder + "assets\\" + file;
+                                                                      : folder + "assets" + kSeparator + file;
       line(Icon::kFolder, ink::kWarmNote, kPath, col::kText, path, 1.8f);
       if (failed) line(Icon::kWarning, ink::kRed, kLine, Hex(0xFFB3AE), progress.error, 2.0f);
       line(Icon::kCheck, ink::kGreen, kLine, Hex(0xA5E8C4), t_.iso_ok, 3.0f);

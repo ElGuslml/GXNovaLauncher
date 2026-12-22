@@ -9,10 +9,13 @@
 #include "ui/gfx.h"
 #include "ui/keyboard.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
+#include "platform.h"
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
-#include <windows.h>
 
 #include <algorithm>
 #include <chrono>
@@ -274,6 +277,7 @@ float Scale() { return g_scale; }
 
 float Radius(float dp) { return Px(dp * col::kRoundness); }
 
+#ifdef _WIN32  // macOS: the build's own table (RecompLauncher.cmake, _recomp_launcher_embed_resources)
 std::string_view Resource(int id) {
   // The launcher's own (gxnova.dll), whatever program opened it.
   static const HMODULE module = [] {
@@ -291,8 +295,27 @@ std::string_view Resource(int id) {
   return bytes ? std::string_view(static_cast<const char*>(bytes), SizeofResource(module, info))
                : std::string_view();
 }
+#endif
 
 // --- Type ---
+
+#ifndef _WIN32
+// A font of macOS by its PostScript name, mapped into memory for the program's life. Empty if it is not there.
+std::string_view MapSystemFont(const char* name) {
+  const std::filesystem::path path = launcher::platform::SystemFont(name);
+  if (path.empty()) return {};
+  const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (file < 0) return {};
+  struct stat status = {};
+  void* view = fstat(file, &status) == 0 && status.st_size > 0
+                   ? mmap(nullptr, size_t(status.st_size), PROT_READ, MAP_PRIVATE, file, 0)
+                   : MAP_FAILED;
+  close(file);
+  return view != MAP_FAILED ? std::string_view(static_cast<const char*>(view), size_t(status.st_size)) : std::string_view();
+}
+using FontName = const char*;
+#else
+using FontName = const wchar_t*;
 
 // A font of Windows (C:\Windows\Fonts), mapped into memory for the program's life: only the pages ImGui reads
 // are loaded. Empty if it is not there.
@@ -317,6 +340,8 @@ std::string_view MapWindowsFont(const wchar_t* name) {
   }
   return view ? std::string_view(static_cast<const char*>(view), size_t(size.QuadPart)) : std::string_view();
 }
+std::string_view MapSystemFont(FontName name) { return MapWindowsFont(name); }
+#endif
 
 // Windows' fonts for the scripts Source Sans 3 does not have, which the names of the game's languages (game.h, in
 // their own words) use: merged after it into each font, in this order.
@@ -336,19 +361,27 @@ std::vector<std::string_view> FallbackFonts() {
     }
   }
   std::vector<std::string_view> fonts;
-  auto add = [&](std::initializer_list<const wchar_t*> names) {
-    for (const wchar_t* name : names) {
-      if (std::string_view font = MapWindowsFont(name); !font.empty()) {
+  auto add = [&](std::initializer_list<FontName> names) {
+    for (FontName name : names) {
+      if (std::string_view font = MapSystemFont(name); !font.empty()) {
         fonts.push_back(font);
         return;
       }
     }
   };
+#ifndef _WIN32
+  if (kana || (han && !traditional && !simplified)) add({"HiraginoSans-W3", "HiraKakuProN-W3"});
+  if (han && traditional) add({"STHeitiTC-Medium", "HiraginoSansGB-W3"});
+  if (han && simplified) add({"HiraginoSansGB-W3", "STHeitiSC-Medium"});
+  if (hangul) add({"AppleGothic", "AppleSDGothicNeo-Medium"});
+  if (cyrillic) add({"ArialMT", "Helvetica"});
+#else
   if (kana || (han && !traditional && !simplified)) add({L"YuGothM.ttc", L"msgothic.ttc"});
   if (han && traditional) add({L"msjh.ttc", L"mingliu.ttc"});
   if (han && simplified) add({L"msyh.ttc", L"simsun.ttc"});
   if (hangul) add({L"malgun.ttf", L"gulim.ttc"});
   if (cyrillic) add({L"segoeui.ttf", L"arial.ttf"});
+#endif
   return fonts;
 }
 
@@ -944,8 +977,12 @@ bool MotionEnabled() {
   double now = ImGui::GetTime();
   if (now - read_at > 1.0) {
     read_at = now;
+#ifdef _WIN32
     BOOL value = TRUE;
     enabled = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &value, 0) ? value : TRUE;
+#else
+    enabled = launcher::platform::MotionWanted();
+#endif
   }
   return enabled != FALSE;
 }

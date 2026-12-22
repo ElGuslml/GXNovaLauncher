@@ -18,6 +18,7 @@
 #include "game.h"
 #include "launcher_log.h"
 #include "pages.h"
+#include "platform.h"
 #include "ui/board.h"
 
 namespace launcher {

@@ -2,7 +2,10 @@
 
 #include "pipelines.h"
 
-#include <windows.h>
+#include "platform.h"
+#ifndef _WIN32
+#include <sys/sysctl.h>
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -30,9 +33,32 @@ std::filesystem::path PreparationFolder(const std::filesystem::path& exe_dir) {
   return GameUserDataFolder(exe_dir) / L"cache" / L"native_x_renderer";
 }
 
+// The list the release carries, and the program's folder, which the stamp's other files are in.
+#ifdef _WIN32
 std::filesystem::path ListPath(const std::filesystem::path& exe_dir) {
   return exe_dir / (TitleName() + L".pipelines.list");
 }
+std::filesystem::path ProgramFolder(const std::filesystem::path& exe_dir) { return exe_dir; }
+#else
+// In an .app, a resource (Contents/MacOS holds nothing but code).
+std::filesystem::path ListPath(const std::filesystem::path&) {
+  const std::filesystem::path bundle = platform::AppBundle();
+  return (bundle.empty() ? platform::ExecutableFolder() : bundle / "Contents" / "Resources") /
+         (TitleName() + L".pipelines.list");
+}
+std::filesystem::path ProgramFolder(const std::filesystem::path&) { return platform::ExecutableFolder(); }
+
+// The macOS build the pipelines were compiled on: another may bring another Metal compiler, whose caches start over
+// (the game's src/startup.cpp, PreparePipelinesIfNeeded, reads and writes the same).
+std::filesystem::path SystemStampPath(const std::filesystem::path& exe_dir) {
+  return PreparationFolder(exe_dir) / (TitleName() + L".prepared.macos");
+}
+std::string SystemBuild() {
+  char build[64] = {};
+  size_t size = sizeof(build) - 1;
+  return sysctlbyname("kern.osversion", build, &size, nullptr, 0) == 0 ? std::string(build) : std::string();
+}
+#endif
 
 // "<size> <last write time>", as the game's tool writes it (NativeXRenderer's tools.cpp, FileIdentity).
 std::string FileIdentity(const std::filesystem::path& path) {
@@ -44,6 +70,7 @@ std::string FileIdentity(const std::filesystem::path& path) {
   return std::to_string(size) + " " + std::to_string(int64_t(time.time_since_epoch().count()));
 }
 
+#ifdef _WIN32
 // The Vulkan devices of this machine as the game's tool names them ("<vendor> <device> <driver version> <pipeline
 // cache UUID>", NativeXRenderer's Device::DriverIdentity): what a Vulkan pipeline cache is valid for. Through the
 // Vulkan loader, with the few types used declared as the Vulkan ABI has them, and the implicit layers (overlays) off.
@@ -119,6 +146,7 @@ std::vector<std::string> DriverIdentities() {
   SetEnvironmentVariableW(L"VK_LOADER_LAYERS_DISABLE", had && had < std::size(previous) ? previous : nullptr);
   return identities;
 }
+#endif
 
 }  // namespace
 
@@ -154,11 +182,14 @@ bool PipelinesNeedPreparing(const std::filesystem::path& exe_dir) {
       std::string size, time, name;
       fields >> size >> time;
       std::getline(fields >> std::ws, name);
-      if (FileIdentity(exe_dir / std::filesystem::u8path(name)) != size + " " + time) {
+      const std::filesystem::path named =
+          name == list_name ? ListPath(exe_dir) : ProgramFolder(exe_dir) / std::filesystem::u8path(name);
+      if (FileIdentity(named) != size + " " + time) {
         Log("pipelines: %s changed since the last preparation", name.c_str());
         return true;
       }
       list_named |= name == list_name;
+#ifdef _WIN32
     } else if (kind == "driver") {
       std::string identity;
       std::getline(fields >> std::ws, identity);
@@ -169,12 +200,21 @@ bool PipelinesNeedPreparing(const std::filesystem::path& exe_dir) {
         Log("pipelines: the graphics driver changed since the last preparation (%s)", identity.c_str());
         return true;
       }
+#endif
     }
   }
   if (has_list && !list_named) {
     Log("pipelines: a pipeline list the last preparation did not have");
     return true;
   }
+#ifndef _WIN32
+  // The driver is MoltenVK, one of the program's own files: macOS is what can change under it.
+  std::string prepared_on;
+  std::ifstream system(SystemStampPath(exe_dir));
+  std::getline(system, prepared_on);
+  driver_ok = prepared_on == SystemBuild();
+  if (!driver_ok) Log("pipelines: macOS changed since the last preparation (%s)", prepared_on.c_str());
+#endif
   return !driver_ok;
 }
 
@@ -216,7 +256,7 @@ void PipelinePreparation::Reset() {
 }
 
 void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring arguments) {
-  std::filesystem::path game = exe_dir / game::kRecompExecutable;
+  std::filesystem::path game = GameProgram(exe_dir);
   std::filesystem::path progress_file = PreparationFolder(exe_dir) / (TitleName() + L".prepare_progress");
   std::error_code error;
   std::filesystem::create_directories(progress_file.parent_path(), error);
@@ -225,6 +265,23 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
                               L" \"--native_x_renderer_prepare_pipelines=" + progress_file.wstring() + L"\"";
   Log("pipelines: compiling them first: %s", LogText(command_line).c_str());
   const auto start = std::chrono::steady_clock::now();
+  State result = State::kFailed;
+  std::string note;
+  std::string state;
+  // The game's tool replaces the file whole: "<state> <done> <total> [<note>]".
+  const auto read_progress = [&] {
+    std::ifstream file(progress_file);
+    uint64_t done = 0, total = 0;
+    if (file >> state >> done >> total) {
+      std::getline(file >> std::ws, note);
+      std::lock_guard lock(mutex_);
+      progress_.done = done;
+      progress_.total = total;
+    }
+  };
+  // A preparation that has not finished in 15 minutes has failed.
+  const auto deadline = start + std::chrono::minutes(15);
+#ifdef _WIN32
   // Tied to the launcher: closed with it.
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
   if (job) {
@@ -234,28 +291,15 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
   }
   STARTUPINFOW startup = {sizeof(startup)};
   PROCESS_INFORMATION process = {};
-  State result = State::kFailed;
-  std::string note;
   if (CreateProcessW(game.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
                      nullptr, exe_dir.c_str(), &startup, &process)) {
     if (job) AssignProcessToJobObject(job, process.hProcess);
     ResumeThread(process.hThread);
     CloseHandle(process.hThread);
-    // The game's tool replaces the file whole: "<state> <done> <total> [<note>]". A preparation that has not finished
-    // in 15 minutes has failed.
-    auto deadline = start + std::chrono::minutes(15);
     bool skipped = false;
-    std::string state;
     for (;;) {
       bool exited = WaitForSingleObject(process.hProcess, 100) != WAIT_TIMEOUT;
-      std::ifstream file(progress_file);
-      uint64_t done = 0, total = 0;
-      if (file >> state >> done >> total) {
-        std::getline(file >> std::ws, note);
-        std::lock_guard lock(mutex_);
-        progress_.done = done;
-        progress_.total = total;
-      }
+      read_progress();
       if (exited) break;
       bool skip;
       {
@@ -275,6 +319,32 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
     note = "CreateProcess " + std::to_string(GetLastError());
   }
   if (job) CloseHandle(job);
+#else
+  platform::Process process;
+  if (process.Start(game, command_line, exe_dir, true)) {
+    bool skipped = false;
+    for (;;) {
+      const bool exited = process.Wait(std::chrono::milliseconds(100));
+      read_progress();
+      if (exited) break;
+      bool skip;
+      {
+        std::lock_guard lock(mutex_);
+        skip = skip_;
+      }
+      if (skip || std::chrono::steady_clock::now() > deadline) {
+        process.Kill();
+        skipped = skip;
+        break;
+      }
+    }
+    result = skipped ? State::kSkipped : state == "done" ? State::kDone : State::kFailed;
+    // The macOS build they were compiled on (PipelinesNeedPreparing), as the game writes it after its own preparation.
+    if (result == State::kDone) std::ofstream(SystemStampPath(exe_dir), std::ios::trunc) << SystemBuild() << '\n';
+  } else {
+    note = platform::ErrorMessage(process.error());
+  }
+#endif
   std::filesystem::remove(progress_file, error);
   Log("pipelines: %s after %.1f s%s%s",
       result == State::kDone ? "compiled" : result == State::kSkipped ? "skipped by the player" : "failed",

@@ -1,4 +1,4 @@
-// Pictures from files for the profiles (Windows Imaging Component): a photo cropped to a square, PNG files, and the
+// Pictures from files for the profiles (Windows Imaging Component; macOS: ImageIO, picture_mac.mm): a photo cropped to a square, PNG files, and the
 // games' icons.
 
 #pragma once
@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace launcher {
@@ -29,5 +30,12 @@ std::optional<Rgba> LoadPicture(const std::filesystem::path& path);
 // stretches over the highway); the file's own size in `file_width` and `file_height`. nullopt if it cannot be read.
 std::optional<Rgba> LoadStretchedPicture(const std::filesystem::path& path, int width, int height, int* file_width,
                                          int* file_height);
+
+#ifndef _WIN32
+// The background's (ui/backdrop.cpp; on Windows it reads it itself): an image file's size; and the image cut to the
+// shape of `width` x `height`, the part kept at the fractions `anchor_x`, `anchor_y` of what is cut, scaled to it.
+bool PictureSize(std::string_view file, int* width, int* height);
+std::optional<Rgba> DecodeCoverPicture(std::string_view file, int width, int height, float anchor_x, float anchor_y);
+#endif
 
 }  // namespace launcher

@@ -76,7 +76,7 @@ The game executable reads which profile it runs with (`profile_store.h`): `recom
 SDK_DIR "${REXSDK_DIR}")`, and its `src/startup.cpp` sets the SDK's `profile_root` and `profile_name` from
 `launcher::profiles::ForGame` (KameoRecomp's `ConfigureProfile`).
 
-Windows only. It needs the ReXGlue SDK tree (SDL3, Dear ImGui, toml++ and stb, and the SDK's `imgui` and
+Windows, and macOS (Apple silicon: Xcode's clang; CHANGELOG.md's Unreleased, `platform.h`). It needs the ReXGlue SDK tree (SDL3, Dear ImGui, toml++ and stb, and the SDK's `imgui` and
 `SDL3::SDL3` targets) and builds with the game's toolchain (LLVM/Clang, Ninja, the Windows SDK). To try a working
 copy of this repository in a game, configure the game with `-DRECOMP_LAUNCHER_DIR=<the working copy>`.
 

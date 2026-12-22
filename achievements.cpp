@@ -2,12 +2,11 @@
 
 #include "achievements.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <shlobj.h>
 #include <wincodec.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -36,6 +35,7 @@ const char* LanguageKey(uint32_t language) {
 }
 
 
+#ifdef _WIN32
 // A PNG (or any image WIC reads) as RGBA pixels.
 bool DecodeImage(IWICImagingFactory* factory, const std::filesystem::path& path, Achievement& out) {
   IWICBitmapDecoder* decoder = nullptr;
@@ -63,6 +63,17 @@ bool DecodeImage(IWICImagingFactory* factory, const std::filesystem::path& path,
   decoder->Release();
   return ok;
 }
+#else
+// A PNG (or any image macOS reads) as RGBA pixels (picture_mac.mm).
+bool DecodeImage(const std::filesystem::path& path, Achievement& out) {
+  std::optional<Rgba> picture = LoadPicture(path);
+  if (!picture) return false;
+  out.icon = std::move(picture->pixels);
+  out.icon_width = picture->width;
+  out.icon_height = picture->height;
+  return true;
+}
+#endif
 
 // A TOML file, or nullopt when it is missing or cannot be parsed (being written).
 std::optional<toml::table> ReadToml(const std::filesystem::path& path) {
@@ -99,6 +110,7 @@ std::filesystem::path AchievementsFolder(const std::filesystem::path& exe_dir) {
   if (std::filesystem::exists(portable / name, ec)) {
     return portable;
   }
+#ifdef _WIN32
   PWSTR documents = nullptr;
   std::filesystem::path result;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &documents))) {
@@ -109,6 +121,9 @@ std::filesystem::path AchievementsFolder(const std::filesystem::path& exe_dir) {
   }
   CoTaskMemFree(documents);
   return result.empty() ? portable : result;
+#else
+  return portable;
+#endif
 }
 
 std::optional<Achievements> LoadAchievements(const std::filesystem::path& exe_dir, uint32_t language) {
@@ -161,9 +176,11 @@ std::optional<Achievements> LoadAchievementsFrom(const std::filesystem::path& fo
   toml::table unlocks = ReadToml(unlocks_file).value_or(toml::table{});  // none yet
   const toml::table* unlocked = unlocks["unlocked"].as_table();
 
+#ifdef _WIN32
   HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   IWICImagingFactory* factory = nullptr;
   CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+#endif
 
   Achievements result;
   for (const toml::node& node : *list) {
@@ -186,12 +203,16 @@ std::optional<Achievements> LoadAchievementsFrom(const std::filesystem::path& fo
         }
       }
     }
-    if (auto icon = (*entry)["icon"].value<std::string>(); icon && factory) {
+    if (auto icon = (*entry)["icon"].value<std::string>()) {
       std::filesystem::path path = folder / FromUtf8(*icon);
       // Only inside the achievements folder.
       std::filesystem::path relative = path.lexically_normal().lexically_relative(folder.lexically_normal());
       if (!relative.empty() && *relative.begin() != L"..") {
-        DecodeImage(factory, path, a);
+#ifdef _WIN32
+        if (factory) DecodeImage(factory, path, a);
+#else
+        DecodeImage(path, a);
+#endif
       }
     }
     result.total_gamerscore += a.gamerscore;
@@ -201,12 +222,14 @@ std::optional<Achievements> LoadAchievementsFrom(const std::filesystem::path& fo
     }
     result.items.push_back(std::move(a));
   }
+#ifdef _WIN32
   if (factory) {
     factory->Release();
   }
   if (SUCCEEDED(com)) {
     CoUninitialize();
   }
+#endif
   return result;
 }
 
@@ -230,8 +253,9 @@ std::optional<GameIcon> FindGameIcon(const std::filesystem::path& exe_dir) {
 }
 
 bool WriteAchievementList(const std::filesystem::path& exe_dir) {
-  std::filesystem::path game = exe_dir / game::kRecompExecutable;
+  std::filesystem::path game = GameProgram(exe_dir);
   std::wstring command_line = GameCommandLine(game) + L" --achievements_cache_only=true";
+#ifdef _WIN32
   STARTUPINFOW startup = {sizeof(startup)};
   PROCESS_INFORMATION process = {};
   if (!CreateProcessW(game.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
@@ -249,6 +273,21 @@ bool WriteAchievementList(const std::filesystem::path& exe_dir) {
     Log("achievements: the list written");
   }
   CloseHandle(process.hProcess);
+#else
+  platform::Process process;
+  if (!process.Start(game, command_line, exe_dir, true)) {
+    Log("achievements: the game could not be started to write their list (%s)",
+        platform::ErrorMessage(process.error()).c_str());
+    return false;
+  }
+  Log("achievements: the game writes their list (process %u)", process.id());
+  if (!process.Wait(std::chrono::seconds(30))) {
+    Log("achievements: the game did not finish in 30 s: stopped");
+    process.Kill();
+  } else {
+    Log("achievements: the list written");
+  }
+#endif
   return true;
 }
 

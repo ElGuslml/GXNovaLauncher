@@ -347,6 +347,9 @@ bool ChangesSomething(const SDL_Event& event, std::unordered_map<uint64_t, bool>
     case SDL_EVENT_SENSOR_UPDATE:
     case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
     case SDL_EVENT_JOYSTICK_BATTERY_UPDATED:
+    // The end of each report (a DualSense's: every frame), with or without a change in it.
+    case SDL_EVENT_JOYSTICK_UPDATE_COMPLETE:
+    case SDL_EVENT_GAMEPAD_UPDATE_COMPLETE:
       return false;
     default:
       return true;

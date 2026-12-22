@@ -3,7 +3,7 @@
 // window), and the list of the game's DLC: the folder's packages and the ones extracted by launchers before 3.16, each
 // with its switch (and Remove for the extracted). kInstall: page_dlc_install.cpp.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cstdio>

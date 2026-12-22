@@ -5,11 +5,10 @@
 
 #include <SDL3/SDL_messagebox.h>
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -55,6 +54,11 @@ std::string CommandLineValue(const std::wstring& name) {
 
 }  // namespace
 
+#ifndef _WIN32
+void OpenFolder(const std::filesystem::path& folder) { platform::OpenInSystem(folder.string()); }
+
+void OpenUrl(const char* url) { platform::OpenInSystem(url); }
+#else
 void OpenFolder(const std::filesystem::path& folder) {
   ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
@@ -66,6 +70,7 @@ void OpenUrl(const char* url) {
   MultiByteToWideChar(CP_UTF8, 0, url, -1, wide.data(), length);
   ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
+#endif
 
 App::App(Settings settings, uint32_t language)
     : settings_(std::move(settings)),

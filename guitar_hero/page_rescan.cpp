@@ -40,8 +40,9 @@ std::string Eta(const GuitarHeroTexts& t, double seconds) {
 }
 
 bool Under(const std::wstring& folder, const std::wstring& root) {
+  constexpr wchar_t kSeparator = wchar_t(std::filesystem::path::preferred_separator);
   return folder.size() >= root.size() && folder.compare(0, root.size(), root) == 0 &&
-         (folder.size() == root.size() || root.back() == L'\\' || folder[root.size()] == L'\\');
+         (folder.size() == root.size() || root.back() == kSeparator || folder[root.size()] == kSeparator);
 }
 
 // Ticked by default: what the player expects a scan to do. A newer converter or measure of every song, and songs that

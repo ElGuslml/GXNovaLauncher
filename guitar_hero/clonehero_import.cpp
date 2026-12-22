@@ -3,8 +3,10 @@
 
 #include "clonehero_import.h"
 
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <winioctl.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -2619,10 +2621,17 @@ void Find(const fs::path& root, std::vector<Work>& works, std::set<std::wstring>
          it.increment(ec)) {
       std::error_code e;
       // A junction or a link is not followed: it could lead back up.
+#ifdef _WIN32
       const DWORD attributes = GetFileAttributesW(it->path().c_str());
       if (attributes == INVALID_FILE_ATTRIBUTES) continue;
-      if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
-        if (only.empty() && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) pending.push_back(it->path());
+      const bool folder = attributes & FILE_ATTRIBUTE_DIRECTORY, link = attributes & FILE_ATTRIBUTE_REPARSE_POINT;
+#else
+      const bool link = it->is_symlink(e), folder = it->is_directory(e);
+      // The Finder's own files on a disk of another system (._song.ini).
+      if (e || it->path().filename().native().rfind("._", 0) == 0) continue;
+#endif
+      if (folder) {
+        if (only.empty() && !link) pending.push_back(it->path());
         continue;
       }
       const std::string name = LowerAscii(Utf8Of(it->path().filename()));
@@ -2736,8 +2745,9 @@ std::vector<ListName> ReadListNames(const fs::path& folder) {
 }
 
 bool Under(const std::wstring& folder, const std::wstring& root) {
+  constexpr wchar_t kSeparator = wchar_t(std::filesystem::path::preferred_separator);
   return folder.size() >= root.size() && folder.compare(0, root.size(), root) == 0 &&
-         (folder.size() == root.size() || root.back() == L'\\' || folder[root.size()] == L'\\');
+         (folder.size() == root.size() || root.back() == kSeparator || folder[root.size()] == kSeparator);
 }
 
 }  // namespace
@@ -2866,12 +2876,32 @@ CloneHeroLibrary ReadCloneHeroLibrary(const fs::path& folder) {
 
 namespace {
 
+// The processor's name.
+std::string Processor() {
+#ifdef _WIN32
+  wchar_t name[128] = {};
+  DWORD size = sizeof name;
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
+                   RRF_RT_REG_SZ, nullptr, name, &size) != ERROR_SUCCESS) {
+    return {};
+  }
+  return Plain(NarrowOf(name));
+#else
+  return Plain(platform::ProcessorName());
+#endif
+}
+
 unsigned DrumWorkers() {
   const unsigned typical = std::clamp(HardwareThreads() / 2, 1u, 6u);
+#ifdef _WIN32
   MEMORYSTATUSEX memory{};
   memory.dwLength = sizeof memory;
   if (!GlobalMemoryStatusEx(&memory)) return 1;
-  return std::min(typical, unsigned(std::clamp(memory.ullAvailPhys / (300ull << 20), 1ull, 6ull)));
+  const unsigned long long available = memory.ullAvailPhys;
+#else
+  const unsigned long long available = platform::AvailableMemory();
+#endif
+  return std::min(typical, unsigned(std::clamp(available / (300ull << 20), 1ull, 6ull)));
 }
 
 std::optional<Work> FindSong(const Block& block, const std::atomic<bool>* cancel) {
@@ -2958,13 +2988,7 @@ void SummarizeSongs(const std::vector<Work>& works, const std::vector<const Bloc
 
 // What the kept rates are of: the processor, the graphics card the AI runs on and the detectors.
 std::string DrumRatesKey() {
-  std::string processor;
-  wchar_t name[128] = {};
-  DWORD size = sizeof name;
-  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
-                   RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS) {
-    processor = Plain(NarrowOf(name));
-  }
+  const std::string processor = Processor();
   return OneLine(processor + ", " + std::to_string(HardwareThreads()) + " threads; " + DrumAiAdapter() + "; plain " +
                  std::to_string(kDrumHitsVersion) + ", ai " + std::to_string(kDrumHitsAiVersion));
 }
@@ -3084,6 +3108,9 @@ struct Drive {
 
 Drive DriveOf(const fs::path& dir) {
   Drive d;
+#ifndef _WIN32
+  d.key = platform::VolumeKey(dir, &d.spinning);
+#else
   wchar_t volume[MAX_PATH] = {};
   if (!GetVolumePathNameW(dir.c_str(), volume, MAX_PATH)) return d;
   DWORD serial = 0;
@@ -3105,18 +3132,13 @@ Drive DriveOf(const fs::path& dir) {
       CloseHandle(h);
     }
   }
+#endif
   return d;
 }
 
 // What the kept rates are of: the processor and its threads.
 std::string ScanRatesKey() {
-  std::string processor;
-  wchar_t name[128] = {};
-  DWORD size = sizeof name;
-  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
-                   RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS) {
-    processor = Plain(NarrowOf(name));
-  }
+  const std::string processor = Processor();
   return OneLine(processor + ", " + std::to_string(HardwareThreads()) + " threads");
 }
 
@@ -3997,7 +4019,7 @@ CloneHeroPlace PlaceCloneHeroSong(const fs::path& folder, bool rock_band, const 
 
 std::wstring CloneHeroFolderKey(const fs::path& dir) {
   std::wstring key = PathKey(dir);
-  while (key.size() > 3 && key.back() == L'\\') key.pop_back();
+  while (key.size() > 3 && key.back() == wchar_t(fs::path::preferred_separator)) key.pop_back();
   return key;
 }
 

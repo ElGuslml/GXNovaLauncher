@@ -5,7 +5,7 @@
 // its progress in its row (A again cancels it); a pack made for other files, another game or broken cannot be. The
 // note at the foot is page_settings.cpp's.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -81,7 +81,7 @@ std::string EllipsizeMiddle(const Type& type, const std::string& text, float wid
 
 // A pack's path ('/' separators) as Windows writes it.
 std::string Shown(std::string path) {
-  std::replace(path.begin(), path.end(), '/', '\\');
+  std::replace(path.begin(), path.end(), '/', char(std::filesystem::path::preferred_separator));
   return path;
 }
 

@@ -2,11 +2,14 @@
 
 #include "install.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
+#include "platform.h"
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
 #endif
-#include <windows.h>
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <cwctype>
@@ -44,6 +47,9 @@ std::string Utf8(const std::wstring& text) {
 }
 
 std::string SystemMessage(unsigned long code) {
+#ifndef _WIN32
+  return code == ERROR_HANDLE_EOF ? "Unexpected end of file" : platform::ErrorMessage(int(code));
+#else
   wchar_t* buffer = nullptr;
   DWORD length = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                 nullptr, DWORD(code), 0, reinterpret_cast<wchar_t*>(&buffer), 0, nullptr);
@@ -51,24 +57,128 @@ std::string SystemMessage(unsigned long code) {
   LocalFree(buffer);
   while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == L'.')) text.pop_back();
   return Utf8(text);
+#endif
 }
 
 std::filesystem::path FromUtf8(const std::string& path) {
   return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path.data()), path.size()));
 }
 
-struct Handle {
-  HANDLE h = INVALID_HANDLE_VALUE;
-  ~Handle() {
-    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+#ifdef _WIN32
+// A file read or written in order, whole.
+class SourceFile {
+ public:
+  explicit SourceFile(const std::filesystem::path& path)
+      : h_(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN,
+                       nullptr)) {}
+  ~SourceFile() {
+    if (ok()) CloseHandle(h_);
   }
+  bool ok() const { return h_ != INVALID_HANDLE_VALUE; }
+  bool Seek(uint64_t offset) {
+    LARGE_INTEGER position;
+    position.QuadPart = LONGLONG(offset);
+    return SetFilePointerEx(h_, position, nullptr, FILE_BEGIN) != FALSE;
+  }
+  // The error's code, 0 when all of it was read.
+  DWORD Read(void* out, DWORD size) {
+    DWORD read = 0;
+    if (::ReadFile(h_, out, size, &read, nullptr) && read == size) return ERROR_SUCCESS;
+    const DWORD error = GetLastError();
+    return read != size && error == ERROR_SUCCESS ? DWORD(ERROR_HANDLE_EOF) : error;
+  }
+
+ private:
+  HANDLE h_;
 };
+class TargetFile {
+ public:
+  explicit TargetFile(const std::filesystem::path& path)
+      : h_(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)) {}
+  ~TargetFile() { Close(); }
+  bool ok() const { return h_ != INVALID_HANDLE_VALUE; }
+  bool Write(const void* data, DWORD size) {
+    DWORD wrote = 0;
+    return WriteFile(h_, data, size, &wrote, nullptr) && wrote == size;
+  }
+  bool Close() {
+    const bool closed = !ok() || CloseHandle(h_);
+    h_ = INVALID_HANDLE_VALUE;
+    return closed;
+  }
+
+ private:
+  HANDLE h_;
+};
+#else
+class SourceFile {
+ public:
+  explicit SourceFile(const std::filesystem::path& path) : file_(open(path.c_str(), O_RDONLY | O_CLOEXEC)) {
+    if (ok()) fcntl(file_, F_NOCACHE, 1);  // a disc image of several GB would push everything else out of memory
+  }
+  ~SourceFile() {
+    if (ok()) close(file_);
+  }
+  bool ok() const { return file_ >= 0; }
+  bool Seek(uint64_t offset) { return lseek(file_, off_t(offset), SEEK_SET) == off_t(offset); }
+  DWORD Read(void* out, DWORD size) {
+    auto* bytes = static_cast<uint8_t*>(out);
+    while (size) {
+      const ssize_t read = ::read(file_, bytes, size);
+      if (read < 0 && errno == EINTR) continue;
+      if (read <= 0) return read == 0 ? ERROR_HANDLE_EOF : GetLastError();
+      bytes += read;
+      size -= DWORD(read);
+    }
+    return ERROR_SUCCESS;
+  }
+
+ private:
+  int file_;
+};
+class TargetFile {
+ public:
+  explicit TargetFile(const std::filesystem::path& path)
+      : file_(open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) {}
+  ~TargetFile() { Close(); }
+  bool ok() const { return file_ >= 0; }
+  bool Write(const void* data, DWORD size) {
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    while (size) {
+      const ssize_t wrote = ::write(file_, bytes, size);
+      if (wrote < 0 && errno == EINTR) continue;
+      if (wrote <= 0) return false;
+      bytes += wrote;
+      size -= DWORD(wrote);
+    }
+    return true;
+  }
+  bool Close() {
+    const bool closed = !ok() || close(file_) == 0;
+    file_ = -1;
+    return closed;
+  }
+
+ private:
+  int file_;
+};
+#endif
 
 }  // namespace
 
+std::filesystem::path AssetsFolder([[maybe_unused]] const std::filesystem::path& exe_dir) {
+#ifdef _WIN32
+  return exe_dir / "assets";
+#else
+  return platform::GameFiles(game::kDocumentsFolder, game::kDiscExecutable);
+#endif
+}
+
 std::filesystem::path GameFilesFolder(const std::filesystem::path& exe_dir) {
   std::error_code ec;
-  if (std::filesystem::exists(exe_dir / "assets" / game::kDiscExecutable, ec)) return exe_dir / "assets";
+  if (const std::filesystem::path assets = AssetsFolder(exe_dir); std::filesystem::exists(assets / game::kDiscExecutable, ec)) {
+    return assets;
+  }
 #ifdef LAUNCHER_DEFAULT_GAME_ROOT
   // A development build run from the repository: the game falls back to the repository's assets\ (src/startup.cpp,
   // DefaultGameRoot). A package or an installation asks for the ISO, even on the machine that built it.
@@ -82,20 +192,19 @@ std::filesystem::path GameFilesFolder(const std::filesystem::path& exe_dir) {
 
 std::filesystem::path GameDataRoot(const std::filesystem::path& exe_dir) {
   // The SDK's forms: --game_data_root=<folder> and --game_data_root <folder>.
-  int count = 0;
-  LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+  const std::vector<std::wstring> arguments = ProgramArguments();
+  const int count = int(arguments.size());
   std::filesystem::path root;
-  for (int i = 1; arguments && i < count; ++i) {
-    std::wstring_view argument(arguments[i]);
+  for (int i = 0; i < count; ++i) {
+    std::wstring_view argument(arguments[size_t(i)]);
     constexpr std::wstring_view kName = L"--game_data_root";
     if (argument.rfind(kName, 0) != 0) continue;
     if (argument.size() > kName.size() && argument[kName.size()] == L'=') {
       root = std::wstring(argument.substr(kName.size() + 1));
     } else if (argument.size() == kName.size() && i + 1 < count) {
-      root = arguments[i + 1];
+      root = arguments[size_t(i) + 1];
     }
   }
-  LocalFree(arguments);
   if (root.empty()) return GameFilesFolder(exe_dir);
   return root.is_absolute() ? root : exe_dir / root;
 }
@@ -103,6 +212,20 @@ std::filesystem::path GameDataRoot(const std::filesystem::path& exe_dir) {
 bool GameInstalled(const std::filesystem::path& exe_dir) {
   return !GameFilesFolder(exe_dir).empty() ||
          std::wstring(GetCommandLineW()).find(L"--game_data_root") != std::wstring::npos;
+}
+
+std::vector<std::wstring> ProgramArguments() {
+  std::vector<std::wstring> out;
+#ifdef _WIN32
+  int count = 0;
+  LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+  for (int i = 1; arguments && i < count; ++i) out.emplace_back(arguments[i]);
+  LocalFree(arguments);
+#else
+  const std::vector<std::string> all = platform::SplitCommandLine(GetCommandLineW());
+  for (size_t i = 1; i < all.size(); ++i) out.push_back(platform::Wide(all[i]));
+#endif
+  return out;
 }
 
 IsoCheck CheckIso(const std::filesystem::path& path) {
@@ -141,8 +264,14 @@ IsoCheck CheckIso(const std::filesystem::path& path) {
 }
 
 uint64_t FreeSpace(const std::filesystem::path& path) {
+#ifndef _WIN32
+  std::error_code ec;
+  const std::filesystem::space_info space = std::filesystem::space(path, ec);
+  return ec ? 0 : uint64_t(space.available);
+#else
   ULARGE_INTEGER available;
   return GetDiskFreeSpaceExW(path.c_str(), &available, nullptr, nullptr) ? available.QuadPart : 0;
+#endif
 }
 
 Extraction::~Extraction() { Cancel(); }
@@ -198,10 +327,8 @@ void Extraction::Run(std::filesystem::path iso_path, iso::Image image, std::file
     }
   };
 
-  Handle source;
-  source.h = CreateFileW(iso_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                         FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-  if (source.h == INVALID_HANDLE_VALUE) {
+  SourceFile source(iso_path);
+  if (!source.ok()) {
     Fail(Utf8(iso_path.wstring()), GetLastError());
     return;
   }
@@ -223,47 +350,38 @@ void Extraction::Run(std::filesystem::path iso_path, iso::Image image, std::file
       progress_.current = file.path;
     }
     std::filesystem::create_directories(target.parent_path(), ec);
-    Handle out;
-    out.h = CreateFileW(partial.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    if (out.h == INVALID_HANDLE_VALUE) {
+    TargetFile out(partial);
+    if (!out.ok()) {
       Fail(Utf8(target.wstring()), GetLastError());
       partial.clear();
       undo();
       return;
     }
-    LARGE_INTEGER position;
-    position.QuadPart = LONGLONG(file.offset);
-    if (!SetFilePointerEx(source.h, position, nullptr, FILE_BEGIN)) {
+    if (!source.Seek(file.offset)) {
       Fail(Utf8(iso_path.wstring()), GetLastError());
-      CloseHandle(out.h);
-      out.h = INVALID_HANDLE_VALUE;
+      out.Close();
       undo();
       return;
     }
     uint64_t left = file.size;
     while (left) {
       if (cancel_) {
-        CloseHandle(out.h);
-        out.h = INVALID_HANDLE_VALUE;
+        out.Close();
         undo();
         std::lock_guard lock(mutex_);
         progress_.state = State::kCancelled;
         return;
       }
       DWORD chunk = DWORD(std::min<uint64_t>(left, kChunk));
-      DWORD read = 0;
-      DWORD wrote = 0;
-      if (!::ReadFile(source.h, buffer.get(), chunk, &read, nullptr) || read != chunk) {
-        Fail(Utf8(iso_path.wstring()), read != chunk && GetLastError() == ERROR_SUCCESS ? ERROR_HANDLE_EOF : GetLastError());
-        CloseHandle(out.h);
-        out.h = INVALID_HANDLE_VALUE;
+      if (const DWORD error = source.Read(buffer.get(), chunk); error != ERROR_SUCCESS) {
+        Fail(Utf8(iso_path.wstring()), error);
+        out.Close();
         undo();
         return;
       }
-      if (!WriteFile(out.h, buffer.get(), chunk, &wrote, nullptr) || wrote != chunk) {
+      if (!out.Write(buffer.get(), chunk)) {
         Fail(Utf8(target.wstring()), GetLastError());
-        CloseHandle(out.h);
-        out.h = INVALID_HANDLE_VALUE;
+        out.Close();
         undo();
         return;
       }
@@ -272,8 +390,7 @@ void Extraction::Run(std::filesystem::path iso_path, iso::Image image, std::file
       std::lock_guard lock(mutex_);
       progress_.done = done;
     }
-    CloseHandle(out.h);
-    out.h = INVALID_HANDLE_VALUE;
+    out.Close();
     if (!MoveFileExW(partial.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
       Fail(Utf8(target.wstring()), GetLastError());
       undo();

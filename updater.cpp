@@ -2,11 +2,10 @@
 
 #include "updater.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <bcrypt.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -58,6 +57,27 @@ std::string Lower(std::string text) {
 }
 
 // The SHA-256 of a file in lower-case hex (Windows' CNG), or empty.
+#ifndef _WIN32
+std::string Sha256(const std::filesystem::path& path) {
+  platform::Sha256 hash;
+  std::ifstream file(path, std::ios::binary);
+  if (!file) return {};
+  std::vector<char> buffer(1024 * 1024);
+  while (file) {
+    file.read(buffer.data(), std::streamsize(buffer.size()));
+    hash.Add(buffer.data(), size_t(file.gcount()));
+  }
+  unsigned char digest[32];
+  std::string result;
+  if (file.bad() || !hash.Finish(digest)) return result;
+  static const char kHex[] = "0123456789abcdef";
+  for (unsigned char b : digest) {
+    result += kHex[b >> 4];
+    result += kHex[b & 15];
+  }
+  return result;
+}
+#else
 std::string Sha256(const std::filesystem::path& path) {
   BCRYPT_ALG_HANDLE algorithm = nullptr;
   BCRYPT_HASH_HANDLE hash = nullptr;
@@ -85,6 +105,7 @@ std::string Sha256(const std::filesystem::path& path) {
   BCryptCloseAlgorithmProvider(algorithm, 0);
   return result;
 }
+#endif
 
 // A path inside the archive's folder that is safe to write under the launcher's: relative, without "..", drive
 // letters or control characters.

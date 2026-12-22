@@ -206,8 +206,19 @@ std::optional<uint32_t> ParseFloat(std::string_view s) {
     return v;
   }
   float f = 0;
+#if defined(__APPLE__)
+  // libc++'s from_chars for floats needs macOS 26 (the macOS build targets 14): strtof on a copy, refusing what
+  // from_chars would refuse (leading space or '+', hexadecimal, inf and nan). As the game's src/qb_script.cpp.
+  if (s.empty() || std::isspace(uint8_t(s[0])) || s[0] == '+' || s.find_first_of("xXiInN") != std::string_view::npos)
+    return std::nullopt;
+  const std::string text(s);
+  char* end = nullptr;
+  f = std::strtof(text.c_str(), &end);
+  if (end != text.c_str() + text.size()) return std::nullopt;
+#else
   auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), f);
   if (ec != std::errc() || p != s.data() + s.size()) return std::nullopt;
+#endif
   return FloatBits(f);
 }
 

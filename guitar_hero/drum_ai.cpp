@@ -1,8 +1,13 @@
 #include "drum_ai.h"
 
-#include <windows.h>
+#include "platform.h"
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
+#ifdef _WIN32
 #include <dxgi1_6.h>
 #include <wrl/client.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -18,7 +23,16 @@
 namespace launcher {
 namespace {
 
+#ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+constexpr const char* kRuntimeFile = "onnxruntime.dll";
+#else
+// macOS: the CPU only (no DirectML), by libonnxruntime.dylib beside the launcher where it is.
+using HMODULE = void*;
+constexpr const char* kRuntimeFile = "libonnxruntime.dylib";
+void* GetProcAddress(HMODULE library, const char* name) { return dlsym(library, name); }
+void FreeLibrary(HMODULE library) { dlclose(library); }
+#endif
 constexpr std::array<int64_t, 4> kShape{2, 1, DrumAi::kFrames, DrumAi::kBins};
 
 struct Half : onnxruntime_float16::Float16Impl<Half> {
@@ -29,6 +43,33 @@ struct Half : onnxruntime_float16::Float16Impl<Half> {
     return value.ToFloatImpl();
   }
 };
+
+#ifndef _WIN32
+std::filesystem::path ModuleFolder() {
+  // The model is no code: in an .app, a resource.
+  return platform::ExecutableFolder();
+}
+
+std::filesystem::path ModelPath(const std::filesystem::path& folder) {
+  const std::filesystem::path bundle = platform::AppBundle();
+  return (bundle.empty() ? folder : bundle / "Contents" / "Resources") / "drums.fp16.onnx";
+}
+
+HMODULE LoadLocal(const std::filesystem::path& path, const char* name) {
+  HMODULE library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!library) {
+    const char* why = dlerror();
+    throw std::runtime_error(std::string(name) + " could not be loaded (" + (why ? why : "?") + ")");
+  }
+  return library;
+}
+
+int DirectMlAdapter(std::wstring* name = nullptr) {
+  if (name) *name = platform::Wide(platform::GraphicsName());
+  throw std::runtime_error("DirectML is Windows'");
+}
+#else
+std::filesystem::path ModelPath(const std::filesystem::path& folder) { return folder / L"drums.fp16.onnx"; }
 
 std::filesystem::path ModuleFolder() {
   HMODULE module = nullptr;
@@ -80,6 +121,7 @@ int DirectMlAdapter(std::wstring* name = nullptr) {
   }
   throw std::runtime_error("DXGI found no hardware adapter for DirectML");
 }
+#endif
 
 }  // namespace
 
@@ -102,11 +144,11 @@ struct DrumAi::Runtime {
 
   void Open() {
     folder = ModuleFolder();
-    ort = LoadLocal(folder / L"onnxruntime.dll", "onnxruntime.dll");
+    ort = LoadLocal(folder / kRuntimeFile, kRuntimeFile);
     const auto get_api = reinterpret_cast<decltype(&OrtGetApiBase)>(GetProcAddress(ort, "OrtGetApiBase"));
     const OrtApiBase* base = get_api ? get_api() : nullptr;
     api = base ? base->GetApi(ORT_API_VERSION) : nullptr;
-    if (!api) throw std::runtime_error("onnxruntime.dll does not expose API " + std::to_string(ORT_API_VERSION));
+    if (!api) throw std::runtime_error(std::string(kRuntimeFile) + " does not expose API " + std::to_string(ORT_API_VERSION));
     Check(api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "drum-ai", &env));
     Check(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory));
   }
@@ -116,6 +158,9 @@ struct DrumAi::Runtime {
     if (unavailable.empty()) {
       try {
         Open();
+#ifndef _WIN32
+        want_directml = false;
+#endif
         if (want_directml) {
           try {
             Start(true);
@@ -194,7 +239,7 @@ struct DrumAi::Runtime {
       Check(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL));
       Check(append(options.get(), DirectMlAdapter()));
     }
-    Check(api->CreateSession(env, (folder / L"drums.fp16.onnx").c_str(), options.get(), &session));
+    Check(api->CreateSession(env, ModelPath(folder).c_str(), options.get(), &session));
     input_type = Describe(true, input_name);
     output_type = Describe(false, output_name);
     using_directml = directml;

@@ -2346,6 +2346,7 @@ std::string CountText(const char* const (&forms)[2], int n) {
 }
 
 const GuitarHeroTexts& GhTextsFor(uint32_t language) {
+  static const GuitarHeroTexts kEnglishComplete = CompleteTexts(kEnglish, kEnglish);
   static const GuitarHeroTexts kGermanComplete = CompleteTexts(kGerman, kEnglish);
   static const GuitarHeroTexts kFrenchComplete = CompleteTexts(kFrench, kEnglish);
   static const GuitarHeroTexts kSpanishComplete = CompleteTexts(kSpanish, kEnglish);
@@ -2360,7 +2361,7 @@ const GuitarHeroTexts& GhTextsFor(uint32_t language) {
     case 6:
       return kItalianComplete;
     default:
-      return kEnglish;
+      return kEnglishComplete;
   }
 }
 

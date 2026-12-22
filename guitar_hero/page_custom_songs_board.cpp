@@ -8,7 +8,7 @@
 //
 // The folders are read on a thread (page_custom_songs.cpp, clonehero_import.h); the audio stays where it is.
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <array>

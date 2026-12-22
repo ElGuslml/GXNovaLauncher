@@ -2,8 +2,10 @@
 
 #include "dlc.h"
 
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <shlobj.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -388,7 +390,7 @@ uint32_t QbKey(const std::string& text) {
   for (char ch : text) {
     uint8_t c = uint8_t(ch);
     if (c >= 'A' && c <= 'Z') c = uint8_t(c + 32);
-    if (c == '/') c = '\\';
+    if (c == '/') c = char(std::filesystem::path::preferred_separator);
     crc = table[(crc ^ c) & 0xFF] ^ (crc >> 8);
   }
   return crc;
@@ -817,11 +819,15 @@ std::filesystem::path GameUserDataFolder(const std::filesystem::path& exe_dir) {
   std::filesystem::remove(probe, ec);
   std::filesystem::path result = portable;
   if (!writable) {
+#ifdef _WIN32
     PWSTR documents = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &documents))) {
       result = std::filesystem::path(documents) / game::kDocumentsFolder;
     }
     CoTaskMemFree(documents);
+#else
+    result = platform::ApplicationSupportFolder() / game::kDocumentsFolder / "userdata";
+#endif
   }
   decided.emplace(exe_dir, result);
   return result;
@@ -1221,7 +1227,7 @@ void DlcInstall::Reset() {
 }
 
 void DlcInstall::Run(std::filesystem::path exe_dir, std::vector<DlcPackage> packages) {
-  std::filesystem::path game = exe_dir / game::kRecompExecutable;
+  std::filesystem::path game = GameProgram(exe_dir);
   std::filesystem::path dlc_folder = DlcFolder(exe_dir);
   uint64_t base = 0;
   for (size_t i = 0; i < packages.size(); ++i) {
@@ -1238,9 +1244,10 @@ void DlcInstall::Run(std::filesystem::path exe_dir, std::vector<DlcPackage> pack
     std::filesystem::remove(header, ec);  // written last: its presence afterwards is the success
     std::wstring command_line =
         GameCommandLine(game) + L" \"--install_content=" + package.path.wstring() + L"\"";
+    bool ok = false;
+#ifdef _WIN32
     STARTUPINFOW startup = {sizeof(startup)};
     PROCESS_INFORMATION process = {};
-    bool ok = false;
     if (CreateProcessW(game.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                        exe_dir.c_str(), &startup, &process)) {
       CloseHandle(process.hThread);
@@ -1262,6 +1269,20 @@ void DlcInstall::Run(std::filesystem::path exe_dir, std::vector<DlcPackage> pack
       CloseHandle(process.hProcess);
       ok = exit_code == 0 && std::filesystem::exists(header, ec);
     }
+#else
+    platform::Process process;
+    if (process.Start(game, command_line, exe_dir, true)) {
+      // As on Windows: the package's folder grows towards its content size; 30 minutes at most.
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(30);
+      while (!process.Wait(std::chrono::milliseconds(250)) && std::chrono::steady_clock::now() < deadline) {
+        uint64_t bytes = std::min(FolderBytes(dlc_folder / folder), package.content_size);
+        std::lock_guard lock(mutex_);
+        progress_.done = base + bytes;
+      }
+      ok = process.Exited() && process.ExitCode() == 0 && std::filesystem::exists(header, ec);
+      process.Kill();
+    }
+#endif
     base += package.content_size;
     std::lock_guard lock(mutex_);
     progress_.done = base;

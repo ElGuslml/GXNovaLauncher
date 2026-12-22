@@ -576,7 +576,7 @@ void App::OfficialDlcBoard(const ImRect& window) {
       if (!d.format.empty()) py += PanelFact(inner, py, t_.gx_dlc_format, d.format);
       py += PanelFact(inner, py, t_.gx_dlc_package_game, d.title_name.empty() ? chosen_group->name : d.title_name);
       std::string file = d.relative;
-      std::replace(file.begin(), file.end(), '/', '\\');
+      std::replace(file.begin(), file.end(), '/', char(std::filesystem::path::preferred_separator));
       py += PanelFact(inner, py, t_.gx_dlc_file, file, true);
     } else if (!p.library && dlc_installed_ && p.index < dlc_installed_->size()) {
       py += PanelFact(inner, py, t_.gx_dlc_file, (*dlc_installed_)[p.index].folder, true);

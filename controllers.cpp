@@ -8,8 +8,10 @@
 
 #include <imgui_impl_sdl3.h>
 
-#include <windows.h>
+#include "platform.h"
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -42,7 +44,7 @@ SDL_JoystickID g_navigating = 0;
 bool g_gameinput_looked = false;
 bool g_gameinput_on = false;
 bool g_gameinput_failed = false;  // its installer ran and GameInput still does not answer
-HANDLE g_gameinput_installer = nullptr;
+void* g_gameinput_installer = nullptr;
 // The Xbox One guitars open, and their GameInput devices (gameinput_instruments.h).
 std::unordered_map<SDL_JoystickID, void*> g_gip_devices;
 
@@ -66,9 +68,15 @@ void CloseGipDevices() {
 }
 
 std::filesystem::path LauncherDir() {
+#ifdef _WIN32
   wchar_t exe[MAX_PATH] = {};
   DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
   return length ? std::filesystem::path(exe).parent_path() : std::filesystem::path();
+#else
+  // The files the release carries: in an .app, its resources.
+  const std::filesystem::path bundle = platform::AppBundle();
+  return bundle.empty() ? platform::ExecutableFolder() : bundle / "Contents" / "Resources";
+#endif
 }
 
 void SetNavigating(SDL_JoystickID id, SDL_Gamepad* gamepad) {
@@ -294,6 +302,9 @@ bool GameInputInstallerFound() {
 bool InstallGameInput() {
   if (g_gameinput_installer || !GameInputInstallerFound()) return false;
   if (!gxnova::ModuleOn(game::kModules, gxnova::Module::kGameInputInstall)) return false;  // gxnova_mode.h
+#ifndef _WIN32
+  return false;  // GameInput is Windows'
+#else
   // msiexec with its progress bar only (/passive): the package installs for the whole PC, so Windows asks for an
   // administrator's consent itself.
   std::wstring parameters = L"/i \"" + (LauncherDir() / L"GameInputRedist.msi").wstring() + L"\" /passive /norestart";
@@ -311,8 +322,12 @@ bool InstallGameInput() {
   g_gameinput_installer = info.hProcess;
   Log("GameInput's installer started");
   return true;
+#endif
 }
 
+#ifndef _WIN32
+bool GameInputInstallEnded(bool*) { return false; }
+#else
 bool GameInputInstallEnded(bool* installed) {
   if (!g_gameinput_installer || WaitForSingleObject(g_gameinput_installer, 0) != WAIT_OBJECT_0) return false;
   DWORD code = 1;
@@ -324,6 +339,7 @@ bool GameInputInstallEnded(bool* installed) {
   Log("GameInput's installer ended: %lu", code);
   return true;
 }
+#endif
 
 void RestartGameInput() {
   CloseGipDevices();

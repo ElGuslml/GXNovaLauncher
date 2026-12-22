@@ -2,7 +2,7 @@
 
 #include "playlists.h"
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 

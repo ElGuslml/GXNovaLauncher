@@ -2,7 +2,7 @@
 
 #include "vocal_chart.h"
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -107,8 +107,12 @@ bool Put(std::wstring& out, uint32_t c) {
   // What is left: a letter is of another alphabet; a sign (♪, a quote, an emoji) is left out.
   if (c >= 0x20000 && c < 0x40000) return false;  // Chinese characters past the first 65,536
   if (c >= 0x10000) return true;
+#ifdef _WIN32
   WORD type = 0;
   return !(GetStringTypeW(CT_CTYPE1, &one, 1, &type) && (type & C1_ALPHA));
+#else
+  return !platform::IsLetter(uint32_t(one));
+#endif
 }
 
 struct Syllable {
