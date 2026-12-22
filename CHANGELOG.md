@@ -16,6 +16,7 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
   sprite of the game's in its place, order and blending, checked against captures of its frames, and a loop of notes
   that are hit: plain, hammer-ons, taps, open notes, a star phrase and Star Power. The Note effects rows hide their
   flames, sparks and waves there too. A game without it keeps the approximation, which still says so.
+- A question opened with the mouse takes Enter for its main button, as the button says.
 - Guitar Hero: `gh::DecodeTexture` reads a texture of 16 texels or fewer on a side from its place in the packed mips,
   and `gh::DecodeVolume` a volume texture.
 
