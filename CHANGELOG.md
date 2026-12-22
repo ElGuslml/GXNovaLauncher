@@ -17,6 +17,9 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
   Gibson SG) are listed in Controls, as guitars: their IDs are named as PS4 controllers for SDL before its gamepads
   start (`SDL_HINT_GAMECONTROLLERTYPE`, as the SDK does). SDL took another vendor's PS4 controller only after Sony's
   feature report answered, and the Stratocaster's dongle did not (GHWoRRecomp issue #23). Not tried on the hardware.
+- Guitar Hero: DLC > Import, a game's characters, "In its songs": a "Who plays them" row (Everyone / Bots only / Nobody),
+  the parts a song's band and guest artists take in every imported game, for a game that names its cvar
+  (`game::kAutoAssignCharactersCvar`; GHWoRRecomp issue #30). The game's own menu sets the same value.
 
 ## 4.1.0
 

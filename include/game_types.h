@@ -395,6 +395,10 @@ inline constexpr std::span<const GameVenue> kGameVenues{};
 inline constexpr StreamerMode kStreamer{};
 inline constexpr const char* kGameVenuesName = "";
 inline constexpr const char* kGameVenuesOffCvar = nullptr;
+// The Guitar Hero module's DLC > Import, a game's characters: "Who plays them", the parts a song's band and guest
+// artists take in every imported game, written to this cvar: "all" (every part, the players' too), "bots" (the parts
+// no one plays) or "off". The game's own menu writes the same cvar. Null: no row, and the options file gains no key.
+inline constexpr const char* kAutoAssignCharactersCvar = nullptr;
 // The Guitar Hero module's content index of every package (dlc_index.h): the games of
 // Guitar Hero 5's engine load the song lists of one package only, the one whose content index (cdl<N>.pak) has the
 // highest number, so a community package's songs were missing whenever another package's number was higher. Before
