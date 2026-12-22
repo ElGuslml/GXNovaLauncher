@@ -709,6 +709,7 @@ class App {
   std::string dlc_confirm_;  // the installed folder whose Remove waits for a second press
   bool dlc_listed_ = false;  // read once, and after each change
   bool dlc_relist_ = false;  // a change while the list was read: read it again
+  bool dlc_changed_ = false;  // read, or a package switched: the module is told once nothing is being read (DlcRead)
   // GXNova's DLC tab (page_dlc_board.cpp; Gustavo's 2026-12-11 design, WoR-DLC-*): its sections at the left (LT and RT
   // change them), the official DLC's page (the folder's card, the packages by game, the extracted copies) and its
   // panel, the chosen row's: a package's state, size, format, game and file; a game's count. The module draws Import,

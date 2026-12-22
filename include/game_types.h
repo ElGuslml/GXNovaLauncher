@@ -425,6 +425,11 @@ inline constexpr const char* kAutoAssignCharactersCvar = nullptr;
 // each Play the launcher merges every package's index into one of its own (DLC folder\gxnova-dlc-index), numbered
 // above all of them. False: nothing is written.
 inline constexpr bool kDlcIndex = false;
+// The Guitar Hero module's charts of Guitar Hero World Tour's downloaded songs (dlc_charts.h): Warriors of Rock plays
+// them only with a package of charts the player may lack. The launcher looks for those charts each time the DLC folder
+// is read, says which package is missing, and converts the songs the player accepts into the DLC folder
+// (gxnova-dlc-charts). False: nothing is looked for.
+inline constexpr bool kDlcCharts = false;
 // The looks the game takes switched on at once (its cap). Mods > Characters counts the
 // looks on in the packs that are on against it, and says past it how many the game leaves out. 0: no count.
 inline constexpr int kCharacterImportMaxLooks = 0;

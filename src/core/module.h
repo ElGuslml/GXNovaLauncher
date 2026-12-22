@@ -75,6 +75,15 @@ struct SectionLayout {
   float intro_y;     // the intro's line
 };
 
+// A module's notice on the official DLC's page (GXNova's): a card under the folder's, its button, and what its panel says.
+struct DlcNotice {
+  std::string title;
+  std::string text;
+  std::string action;  // empty: no button
+  std::string more;    // the panel's text; empty: `text`
+  bool warning = false;
+};
+
 class App;
 class SettingsRows;
 
@@ -143,6 +152,11 @@ class Module {
     (void)folder;
     return {};
   }
+  // The player's downloadable content was read (dlc.h), or a package switched on or off: called from the UI thread.
+  virtual void DlcRead() {}
+  // Its notice on the official DLC's page, and its button pressed.
+  virtual std::optional<DlcNotice> DlcPageNotice() const { return {}; }
+  virtual void DlcPageNoticePressed() {}
 };
 
 // The launcher's module, its pages on `app`; never null.

@@ -70,6 +70,7 @@ void GuitarHero::Poll() {
   PollRescan();
   PollSongGeneration();
   PollDlcIndex();
+  PollDlcCharts();
 }
 
 void GuitarHero::PollDlcIndex() {
@@ -85,6 +86,7 @@ void GuitarHero::PollDlcIndex() {
 std::vector<const char*> GuitarHero::BusyWith() const {
   std::vector<const char*> busy;
   if (dlc_index_job_.valid()) busy.push_back("the DLC index of every package");
+  if (charts_looking_.valid() || charts_job_) busy.push_back("the downloaded songs' charts");
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
   if (songs_art_loading_.valid()) busy.push_back("an album picture");
   if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
@@ -94,12 +96,12 @@ std::vector<const char*> GuitarHero::BusyWith() const {
 
 bool GuitarHero::Progressing() const {
   return songs_analysis_ || drum_speed_ || generation_job_ || songs_job_ || songs_rescan_ || songs_changes_job_ ||
-         songs_rescan_job_;
+         songs_rescan_job_ || charts_job_;
 }
 
 bool GuitarHero::HoldsPlay() const {
   return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || drum_speed_ || dlc_index_job_.valid() ||
-         songs_rescan_job_;
+         songs_rescan_job_ || charts_looking_.valid() || charts_job_;
 }
 
 void GuitarHero::PreparePlay() {
@@ -124,6 +126,7 @@ void GuitarHero::PreparePlay() {
 void GuitarHero::DrawOverlay() {
   DrawSongAnalysis();
   DrawRescan();
+  DrawDlcCharts();
   if (page_ == Page::kPlay && generation_job_ && !app_.GameRunning()) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 at = viewport->Pos + ImVec2(viewport->Size.x - Px(315), viewport->Size.y - Px(79));
@@ -152,6 +155,12 @@ void GuitarHero::WaitForTasks() {
   FinishSongGeneration();
   WaitLogged(character_scan_, "the imported characters' reading");
   WaitLogged(dlc_index_job_, "the DLC index of every package");
+  WaitLogged(charts_looking_, "the look for the downloaded songs' charts");
+  // The songs converted until then are kept.
+  if (charts_job_) {
+    charts_job_->cancel = true;
+    WaitLogged(charts_job_->result, "the downloaded songs' charts");
+  }
   // An import stops between two looks, nothing of it left in the Mods folder.
   if (character_import_) {
     Log("closing: the characters' import cancelled");
@@ -203,6 +212,8 @@ bool GuitarHero::HasPage(Page page) const {
 // DLC > Import: how many games an older importer brought (import_versions.h). The first question starts the sources'
 // reading, so the DLC tab says so from any page.
 int GuitarHero::PageBadge(Page page) {
+  // The official DLC: the World Tour songs without their charts.
+  if (page == Page::kDlc) return charts_ && !charts_job_ ? int(charts_->missing.size()) : 0;
   if (!game::kHasModPacks || !game::kCharacterImport || page != Page::kDlcImport) return 0;
   if (!character_sources_) {
     if (!character_scan_.valid()) ReadCharacterSources();

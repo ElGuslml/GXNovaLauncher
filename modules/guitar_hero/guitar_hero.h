@@ -27,6 +27,7 @@
 #include "character_import.h"
 #include "character_preview.h"
 #include "clonehero_import.h"
+#include "dlc_charts.h"
 #include "dlc_index.h"
 #include "gem_profiles.h"
 #include "gh_options.h"
@@ -65,6 +66,9 @@ class GuitarHero final : public Module {
   bool DrawBoard(Page page, const ImRect& window) override;
   bool BoardOverlay(Page page, const ImRect& area) override;
   std::function<void()> PackGoes(const std::filesystem::path& folder) override;
+  void DlcRead() override;
+  std::optional<DlcNotice> DlcPageNotice() const override;
+  void DlcPageNoticePressed() override;
 
  private:
   // --- The launcher's, by its names ---
@@ -242,6 +246,32 @@ class GuitarHero final : public Module {
   void PollDlcIndex();
   std::future<DlcIndexResult> dlc_index_job_;
   std::chrono::steady_clock::time_point dlc_index_at_{};
+
+  // The downloaded World Tour songs' charts (game::kDlcCharts, dlc_charts.h; page_dlc_charts.cpp): looked at each time
+  // the DLC folder is read or a package is switched, those the player accepts converted, and the window that offers it.
+  struct ChartsJob {
+    std::atomic<bool> cancel{false};
+    std::atomic<int> done{0};
+    int total = 0;
+    bool quiet = false;  // accepted before: no window
+    std::future<DlcChartsResult> result;
+  };
+  struct ChartsWindow {
+    bool wanted = false, open = false, opened = false;
+    bool asked = false;  // looked again for a package the player said is there
+    int step = -1;
+    float height = 0;
+    std::optional<DlcChartsResult> result;
+  };
+  void StartCharts(std::vector<DlcChartSong> songs, bool quiet);
+  void PollDlcCharts();
+  void DrawDlcCharts();
+  std::future<DlcChartsSurvey> charts_looking_;
+  std::optional<DlcChartsSurvey> charts_;
+  bool charts_again_ = false;    // the content changed while it was looked at
+  bool charts_offered_ = false;  // the window opened by itself this session
+  std::unique_ptr<ChartsJob> charts_job_;
+  ChartsWindow charts_window_;
 
   void CharactersCategory(const ImRect& rect);
   void PollCharacters();

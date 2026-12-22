@@ -115,6 +115,10 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
   }
   if (game::kHighwayScene.colors_cvar) o.gem_colors = GetEscapedString(c, game::kHighwayScene.colors_cvar);
   if (game::kGameVenuesOffCvar) o.game_venues_off = SplitList(GetEscapedString(c, game::kGameVenuesOffCvar), '|');
+  if (game::kDlcCharts) {
+    o.dlc_charts = SplitList(GetEscapedString(c, "launcher_dlc_charts"), '|');
+    o.dlc_charts_later = SplitList(GetEscapedString(c, "launcher_dlc_charts_later"), '|');
+  }
   if (game::kCharacterImport) {
     o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
     o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
@@ -214,6 +218,10 @@ void SaveModuleOptions(std::ostream& f) {
   // Customize > Stage, the game's own venues switched off: the game reads it at its start.
   if (game::kGameVenuesOffCvar) {
     f << game::kGameVenuesOffCvar << " = \"" << Escaped(JoinList(o.game_venues_off)) << "\"\n";
+  }
+  if (game::kDlcCharts) {
+    f << "launcher_dlc_charts = \"" << Escaped(JoinList(o.dlc_charts)) << "\"\n";
+    f << "launcher_dlc_charts_later = \"" << Escaped(JoinList(o.dlc_charts_later)) << "\"\n";
   }
   // The imported characters left out (launcher next, game::kCharacterImport): the game reads it at its start.
   if (game::kCharacterImport) {

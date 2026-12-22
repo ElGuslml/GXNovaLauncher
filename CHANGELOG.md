@@ -35,6 +35,17 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - Customize > Highway's preview keeps its distance: a highway's scale and length are seen as they are, not enlarged to
   fill the picture. Star Power's light up the middle follows the scale.
 - A question opened with the mouse takes Enter for its main button, as the button says.
+- Guitar Hero: World Tour's downloaded songs without the official "Guitar Hero World Tour DLC Patch" (or the community's
+  Hendrix package), for a game that sets `kDlcCharts` (`game_types.h`; Warriors of Rock's). Without those packages the
+  game lists the songs, grey, and asks for an update. The launcher looks for them after it reads the DLC folder, and a
+  window says which package is missing and what for: put it in the folder, turn it on when it is there and off, or have
+  the songs converted from the player's own packages (`dlc_charts.h`, `page_dlc_charts.cpp`). They are DLC in the game, in
+  a content folder of the launcher's (`gxnova-dlc-charts`), and their notes are the official package's
+  (`song_official_ghwt_dlc.bin`, numbers only). An official chart that turns up wins, and ours of that song is deleted.
+- Guitar Hero: Custom > Songs reads the songs made for GHWT: Definitive Edition (`wtde_song.h`), in the player's folders
+  beside Clone Hero's and Rock Band's: a folder with its `song.ini` and its `Content`. They have a list of their own in
+  the game, "WT:DE", with their animations, cameras and lights; a song that brings none gets the show made for the
+  other songs. Their audio is read where it is, at the loudness of the game's songs. A `category.ini` names a playlist.
 - Guitar Hero: `gh::DecodeTexture` reads a texture of 16 texels or fewer on a side from its place in the packed mips,
   and `gh::DecodeVolume` a volume texture.
 

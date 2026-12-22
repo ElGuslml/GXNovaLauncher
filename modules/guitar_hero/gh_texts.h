@@ -575,6 +575,38 @@ struct GuitarHeroTexts {
   const char* gc_leave;
   const char* gc_stay;
   const char* gc_to_rows;          // the button back to Customize > Highway: that page's name
+  // The downloaded World Tour songs' charts (page_dlc_charts.cpp).
+  const char* dc_title[2];  // %s songs: the window
+  const char* dc_text;
+  const char* dc_from_activision;  // who made each package
+  const char* dc_from_community;
+  const char* dc_not_there;  // how the player's is
+  const char* dc_is_off;
+  const char* dc_choice;  // %s: the megabytes
+  const char* dc_still;
+  const char* dc_again;
+  const char* dc_turn_on;
+  const char* dc_convert[2];  // %s songs
+  const char* dc_later;
+  const char* dc_looking;
+  const char* dc_ready;
+  const char* dc_ready_text;
+  const char* dc_working;
+  const char* dc_progress;  // %d of %d
+  const char* dc_done[2];  // %s songs
+  const char* dc_done_text;
+  const char* dc_none_made;
+  const char* dc_failed[2];  // %s songs
+  const char* dc_error;  // %s: why
+  const char* dc_card_missing[2];  // the DLC page's notice
+  const char* dc_card_missing_text;
+  const char* dc_card_open;
+  const char* dc_card_made[2];
+  const char* dc_card_made_text;
+  const char* dc_card_made_more;
+  const char* dc_remove;
+  const char* dc_remove_title;
+  const char* dc_remove_text;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.
