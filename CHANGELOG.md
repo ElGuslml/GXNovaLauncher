@@ -48,6 +48,9 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
   other songs. Their audio is read where it is, at the loudness of the game's songs. A `category.ini` names a playlist.
 - Guitar Hero: `gh::DecodeTexture` reads a texture of 16 texels or fewer on a side from its place in the packed mips,
   and `gh::DecodeVolume` a volume texture.
+- Guitar Hero: the venues of World Tour, GH Metallica, GH Van Halen and GH Smash Hits get the spotlights' light on the stage
+  and the band's shadows in it. Their light snapshots have no projector intensity (a field of GH5's), and it was written as
+  0, without the shadow their light nodes ask for. Import those games' venues again (their importers' version 2).
 
 ## 4.1.0
 
