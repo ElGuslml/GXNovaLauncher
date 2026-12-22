@@ -24,8 +24,8 @@ bool IsWtScene(Span g);
 // A World Tour-era skin: its material block at 0x20 (wt_scene.is_wt_skin).
 bool IsWtSkin(Span g);
 // A World Tour-era static scene in WoR's layout (wt_scene.convert): the materials (the character templates' parameter
-// lists where their count differs, then GH5 -> WoR's rules, the jumbotron screens' gain), the records re-laid.
-// `records` its record count.
+// lists where their count differs, then GH5 -> WoR's rules, the jumbotron screens' gain, hidden
+// paint made black), the records re-laid. `records` its record count.
 Bytes WtSceneToWor(Span scn, int* records = nullptr);
 // World Tour's own scenes and skins (wt70.to_wt90): mesh records of 0x70 bytes re-laid
 // in GH Van Halen's 0x90 layout, the new array appended at the scene's end (+0x80 pointed at it); anything else as it

@@ -4,6 +4,7 @@
 // and .skin of GH Metallica's and GH Van Halen's zones (54 scenes, 140 skins, 2026-12-05).
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <set>
@@ -110,6 +111,24 @@ Bytes JumbotronGain(Bytes e) {
   return e;
 }
 
+// Paint the artists hid with an opacity of almost 0 (GH Metallica's Meadowlands: yellow squares over the stage's grates,
+// 0.54, 0.54, 0.54, 0.001). WoR draws the stage's meshes again, added, in the spotlights' light, with the material's
+// color and without its opacity, and the squares showed: their color made black, which adds nothing there. World Tour's
+// engine draws that light on quads of its own. D_3ChkBox_Pass0 only: its one parameter is that color.
+constexpr uint32_t kD3ChkBoxPass0 = 0xE0AB9772;
+constexpr uint32_t kBlendModeBlend = 3;
+constexpr float kHiddenOpacity = 1.0f / 255.0f;
+
+Bytes HiddenPaint(Bytes e) {
+  if (W(e, 0x70) != kD3ChkBoxPass0 || W(e, 0x80) != 1 || W(e, 0xA8) != kBlendModeBlend) return e;
+  const size_t color = W(e, 0x84);
+  if (color + 16 > e.size()) return e;
+  const float opacity = std::bit_cast<float>(W(e, color + 12));
+  if (!(opacity >= 0.0f && opacity <= kHiddenOpacity)) return e;
+  std::fill_n(e.begin() + color, 12, uint8_t(0));
+  return e;
+}
+
 // GH Smash Hits' scene templates WoR lacks or uses with other counts (wt_scene.GHSH_TEMPLATES): the parameters kept,
 // and WoR's template in its place. D_LM (diffuse, a "shadow map" and a tiling parameter; not in WoR's MaterialLibrary)
 // as WoR's D_3ChkBox_Pass0 with the colour only (every D_LM tiling is 1, 1, 1, 1); D_N_S_E_1 without its 5th parameter
@@ -124,7 +143,7 @@ constexpr int kKeepDNSE1[] = {0, 1, 2, 3, 5};
 constexpr ShTemplate kGhshTemplates[] = {{0xF7541074, kKeepDLm, 0xE0AB9772}, {0xBDD39A88, kKeepDNSE1, 0xBDD39A88}};
 
 // material: a WT material entry in WoR's: GH Smash Hits' templates above, the parameter list WoR's where a character
-// template's count differs, then GH5 -> WoR's rules, then the jumbotron's gain.
+// template's count differs, then GH5 -> WoR's rules, then the jumbotron's gain and the hidden paint.
 Bytes SceneMaterial(Span e0) {
   Bytes sh;
   Span e = e0;
@@ -139,7 +158,7 @@ Bytes SceneMaterial(Span e0) {
   const auto& chars = gh::WtCharacterTemplates();
   const auto it = chars.find(W(e, 0x70));
   Bytes m = it != chars.end() && W(e, 0x80) != it->second ? gh::WtMaterialToGh5(e) : Bytes(e.begin(), e.end());
-  return JumbotronGain(gh::Gh5MaterialToWor(m));
+  return HiddenPaint(JumbotronGain(gh::Gh5MaterialToWor(m)));
 }
 
 // --- skins (wt_skin.py) -----------------------------------------------------------------------------------------------
