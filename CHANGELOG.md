@@ -51,6 +51,7 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - Guitar Hero: the venues of World Tour, GH Metallica, GH Van Halen and GH Smash Hits get the spotlights' light on the stage
   and the band's shadows in it. Their light snapshots have no projector intensity (a field of GH5's), and it was written as
   0, without the shadow their light nodes ask for. Import those games' venues again (their importers' version 2).
+  GH Metallica's Meadowlands has yellow paint hidden with an opacity of 0.001, which that light would show: made black.
 
 ## 4.1.0
 
