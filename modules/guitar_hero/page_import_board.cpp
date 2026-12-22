@@ -1119,6 +1119,21 @@ void GuitarHero::ImportGameBoard(const ImRect& window) {
     const bool kit = info->kit_cvar && !info->kit_values.empty();
     if (band || guests || kit) {
       group_title(ry, gt().gx_in_its_songs, gt().gx_in_quickplay, "");
+      // Who plays a song's band and guests, for every game (the game's own menu sets the same cvar).
+      if (game::kAutoAssignCharactersCvar && (band || guests)) {
+        static constexpr const char* kWho[] = {"all", "bots", "off"};
+        const std::vector<std::string> values = {gt().gx_who_all, gt().gx_who_bots, gt().gx_who_off};
+        const std::string cvar = game::kAutoAssignCharactersCvar;
+        const std::string current = own_.band_looks.count(cvar) ? own_.band_looks[cvar] : "all";
+        int index = 0;
+        for (int i = 0; i < 3; ++i) {
+          if (current == kWho[i]) index = i;
+        }
+        const ImRect r(ImVec2(row_left, ry), ImVec2(row_right, ry + Px(62.0f)));
+        value_row("who", r, gt().gx_who_plays_row, gt().gx_who_plays_desc, values, index,
+                  [&](int i) { own_.band_looks[cvar] = kWho[i]; });
+        ry = r.Max.y + Px(4.0f);
+      }
       if (band) {
         std::vector<std::string> values;
         for (const char* look : info->band_looks) {

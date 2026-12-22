@@ -378,6 +378,56 @@ void UseGamepadMappingsFile() {
       set ? "its controller mappings are used" : "left alone (SDL_GAMECONTROLLERCONFIG_FILE is set)");
 }
 
+namespace {
+
+// The PS4 Rock Band guitars' USB IDs, as the SDK's kPlayStationGuitarIds (GHWoRRecomp issue #23): the Mad Catz
+// Stratocaster's, PDP Jaguar's and PDP Riffmaster's dongles, the CRKD Gibson SG wired and through its dongle.
+struct UsbId {
+  Uint16 vendor;
+  Uint16 product;
+};
+constexpr UsbId kPlayStationGuitarIds[] = {
+    {0x0738, 0x8261}, {0x0E6F, 0x0173}, {0x0E6F, 0x024A}, {0x3651, 0x1500}, {0x3651, 0x5500}};
+
+bool IsPlayStationGuitarId(Uint16 vendor, Uint16 product) {
+  for (const UsbId& id : kPlayStationGuitarIds) {
+    if (id.vendor == vendor && id.product == product) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+void UsePlayStationGuitarDongles() {
+  const char* set = SDL_GetHint(SDL_HINT_GAMECONTROLLERTYPE);
+  std::string value = set ? set : "";
+  int added = 0;
+  for (const UsbId& id : kPlayStationGuitarIds) {
+    char lower[24], upper[24];
+    SDL_snprintf(lower, sizeof(lower), "0x%04x/0x%04x=", id.vendor, id.product);
+    SDL_snprintf(upper, sizeof(upper), "0x%04X/0x%04X=", id.vendor, id.product);
+    if (value.find(lower) != std::string::npos || value.find(upper) != std::string::npos) continue;
+    value += (value.empty() ? "" : ",") + std::string(lower) + "PS4";
+    ++added;
+  }
+  SDL_SetHint(SDL_HINT_GAMECONTROLLERTYPE, value.c_str());
+  static bool logged = false;
+  if (!logged) {
+    logged = true;
+    Log("The PS4 Rock Band guitars' dongles named as PS4 controllers for SDL (%d added)", added);
+  }
+}
+
+bool IsPlayStationGuitarDongle(SDL_JoystickID id) {
+  return game::kHasWhammy && SDL_GetJoystickTypeForID(id) != SDL_JOYSTICK_TYPE_GUITAR &&
+         SDL_GetGamepadTypeForID(id) == SDL_GAMEPAD_TYPE_PS4 &&
+         IsPlayStationGuitarId(SDL_GetJoystickVendorForID(id), SDL_GetJoystickProductForID(id));
+}
+
+SDL_JoystickType JoystickTypeFor(SDL_JoystickID id) {
+  return IsPlayStationGuitarDongle(id) ? SDL_JOYSTICK_TYPE_GUITAR : SDL_GetJoystickTypeForID(id);
+}
+
 bool IsPlayStationRockBandGuitar(SDL_JoystickID id) {
   if (!game::kHasWhammy || SDL_GetJoystickTypeForID(id) != SDL_JOYSTICK_TYPE_GUITAR) return false;
   const SDL_GamepadType type = SDL_GetGamepadTypeForID(id);

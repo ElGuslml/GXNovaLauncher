@@ -421,6 +421,12 @@ struct GuitarHeroTexts {
   const char* gx_band_zombie_desc;
   const char* gx_guests_row;
   const char* gx_guests_note;
+  // Who plays a song's band and guests (game::kAutoAssignCharactersCvar): the row, its line, its three values.
+  const char* gx_who_plays_row;
+  const char* gx_who_plays_desc;
+  const char* gx_who_all;
+  const char* gx_who_bots;
+  const char* gx_who_off;
   const char* gx_character_kicker;
   const char* gx_look_kicker;
   const char* gx_look_off_note;

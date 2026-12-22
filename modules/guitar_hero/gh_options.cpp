@@ -163,6 +163,11 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
       }
     }
     o.import_defaults = 2;
+    // Who plays a song's band and guests (game::kAutoAssignCharactersCvar): all, bots or off; kept beside the bands.
+    if (game::kAutoAssignCharactersCvar) {
+      const std::string value = GetString(c, game::kAutoAssignCharactersCvar);
+      o.band_looks[game::kAutoAssignCharactersCvar] = value == "bots" || value == "off" ? value : "all";
+    }
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;
       const int value = GetInt(c, info.venue_brightness_cvar, 100);
@@ -242,6 +247,10 @@ void SaveModuleOptions(std::ostream& f) {
       }
     }
     f << "launcher_import_defaults = " << o.import_defaults << "\n";
+    if (game::kAutoAssignCharactersCvar) {
+      auto it = o.band_looks.find(game::kAutoAssignCharactersCvar);
+      f << game::kAutoAssignCharactersCvar << " = \"" << (it != o.band_looks.end() ? it->second : "all") << "\"\n";
+    }
     // Each source game's imported venues' brightness (Mods > Stage), in percent: the game reads it at its start.
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;
