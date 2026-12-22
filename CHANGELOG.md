@@ -5,11 +5,13 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 
 ## Unreleased
 
+- **License: GPL 3.0 only, with additional terms** (`ADDITIONAL-TERMS.md`), instead of MIT, the importers included. A
+  game shared with this launcher has to be open source under GPL 3.0 and keep the credit. Earlier versions stay MIT.
 - The tree is in folders: `include/` (the headers a game includes), `src/core/`, `src/pages/`, `src/services/`,
   `src/ui/` and `modules/guitar_hero/`. A game changes nothing that builds through `RecompLauncher.cmake`; one that
   names a launcher file by its path updates it.
-- A new README, `docs/integrating-a-game.md`, `CONTRIBUTING.md` and GitHub templates. `LICENSE` is the MIT text alone:
-  it carried another project's note.
+- A new README, `docs/integrating-a-game.md`, `CONTRIBUTING.md` and GitHub templates. `LICENSE` no longer carries
+  another project's note.
 - Comments, documents and the files the launcher writes no longer point at private notes of the games' projects.
 - The log says how a failed "Compiling shaders" ended: the process's exit code, how many shaders and pipelines were
   done, and which of the game's logs has the details.
