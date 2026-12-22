@@ -1,0 +1,50 @@
+name: Bug report
+description: Something the launcher does wrong, a crash or a hang.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. A problem in only one game is best reported in that game's repository.
+  - type: input
+    id: version
+    attributes:
+      label: GXNova Launcher version
+      description: In the launcher's footer.
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game and its version
+    validations:
+      required: true
+  - type: dropdown
+    id: started
+    attributes:
+      label: How the game was started
+      options:
+        - By its own program
+        - From Steam
+        - From RecompLauncher
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device in use
+      description: Controller, guitar, drum kit or keyboard, with its model.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what you expected
+      description: The page and the steps to get there. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach the launcher's log from the `logs` folder (drag it here). It may hold your Windows user name in its paths.
+    validations:
+      required: true
