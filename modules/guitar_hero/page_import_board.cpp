@@ -235,6 +235,11 @@ void GuitarHero::SetGameAllOn(SourceGame game, bool on) {
 }
 
 bool GuitarHero::DrawBoard(Page page, const ImRect& window) {
+  if (page == Page::kDlcSetlistManager) {
+    if (!HasPage(page)) return false;
+    SetlistsBoard(window);
+    return true;
+  }
   if (!game::kCharacterImport) return false;
   if (!character_sources_ && !character_scan_.valid()) ReadCharacterSources();
   if (!mod_packs_read_) ReadModPacks();

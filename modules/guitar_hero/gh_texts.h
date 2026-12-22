@@ -607,6 +607,32 @@ struct GuitarHeroTexts {
   const char* dc_remove;
   const char* dc_remove_title;
   const char* dc_remove_text;
+
+  // DLC > Setlist Manager (page_setlists_board.cpp).
+  const char* sl_intro;
+  const char* sl_reload;
+  const char* sl_reading;
+  const char* sl_found[2];  // %s songs
+  const char* sl_none;
+  const char* sl_folders;
+  const char* sl_sources;
+  const char* sl_no_sources;
+  const char* sl_several;
+  const char* sl_present;  // %d of %d
+  const char* sl_assign_kicker;
+  const char* sl_assign_text[2];  // %s songs
+  const char* sl_move;
+  const char* sl_put_back;
+  const char* sl_put_back_done;  // %s: a folder, a package or a source
+  const char* sl_source_kicker;
+  const char* sl_source_text;
+  const char* sl_remove_title;  // %s: a source
+  const char* sl_remove_text;
+  const char* sl_save_failed;  // %s: why
+  const char* sl_help;
+  const char* sl_help_songs;
+  const char* sl_help_off;
+  const char* sl_help_play;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.

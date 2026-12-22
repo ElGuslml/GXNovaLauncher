@@ -498,7 +498,8 @@ const char* PageName(Page page) {
       "Settings: Graphics", "Settings: Effects", "Settings: Audio", "Settings: Game", "Settings: Online",
       "Settings: Updates", "Settings: Saves",
       "Profiles",       "Profile",       "Profile: a game",   "Profile: edit",
-      "DLC: Import",    "DLC: a game",   "DLC: Custom",   "DLC: Custom characters", "DLC: Custom songs"};
+      "DLC: Import",    "DLC: a game",   "DLC: Custom",   "DLC: Custom characters", "DLC: Custom songs",
+      "DLC: Setlist Manager"};
   static_assert(std::size(kNames) == size_t(Page::kCount));
   return page < Page::kCount ? kNames[int(page)] : "?";
 }
@@ -760,6 +761,7 @@ void App::FrameContents(ImVec2 size) {
     case Page::kDlcCustom:
     case Page::kDlcCustomCharacters:
     case Page::kDlcCustomSongs:
+    case Page::kDlcSetlistManager:
       if (board) {
         BoardPage(size);
       } else {

@@ -54,6 +54,11 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
   and the band's shadows in it. Their light snapshots have no projector intensity (a field of GH5's), and it was written as
   0, without the shadow their light nodes ask for. Import those games' venues again (their importers' version 2).
   GH Metallica's Meadowlands has yellow paint hidden with an opacity of 0.001, which that light would show: made black.
+- Guitar Hero: **DLC > Setlist Manager**, by Jazzverso, for a game that sets `kSetlistManager` (`game_types.h`; with
+  `kDlcIndex`): the player's downloaded songs told apart in the game's song list by the game they come from. A folder or
+  a package of the DLC folder is given one of 20 games, and its songs move to a source of that game's (`setlists.h`,
+  `page_setlists_board.cpp`). The content index of every package carries each source's list and props, and
+  `songlist_sources.txt` names them for the game to add. Nothing assigned: the index is what it was.
 
 ## 4.1.0
 

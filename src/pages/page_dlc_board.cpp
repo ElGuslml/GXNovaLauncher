@@ -1,5 +1,5 @@
 // GXNova's DLC tab (Gustavo's 2026-12-11 design, WoR-DLC-Oficiales): its sections at the left (the official DLC, and
-// the module's Import and Custom; LT and RT change them), and the official DLC's page: the DLC folder's card (its
+// the module's Import, Custom and Setlist Manager; LT and RT change them), and the official DLC's page: the DLC folder's card (its
 // path, what it holds, Choose folder… or a folder dropped on the window), the packages grouped by the game each was
 // made for (a group folds with A, X switches all of it; a package's row switches it), the copies an earlier launcher
 // extracted (Remove copies) and at the right the chosen row's panel: what being on means, its size, format, game and
@@ -93,6 +93,9 @@ void App::DlcSections(const ImRect& window) {
   std::vector<Section> sections = {{Page::kDlc, t_.gx_dlc_official, Icon::kPackage}};
   if (module_->HasPage(Page::kDlcImport)) sections.push_back({Page::kDlcImport, t_.gx_dlc_import, Icon::kDownload});
   if (module_->HasPage(Page::kDlcCustom)) sections.push_back({Page::kDlcCustom, t_.gx_dlc_custom, Icon::kSparkles});
+  if (module_->HasPage(Page::kDlcSetlistManager)) {
+    sections.push_back({Page::kDlcSetlistManager, t_.gx_dlc_setlists, Icon::kFolder});
+  }
   const float top = window.Min.y + Px(kTop);
   // "LT SECTIONS RT", as Settings'.
   {

@@ -49,6 +49,7 @@ void Add(std::vector<std::string>& list, const std::string& name) {
 }  // namespace
 
 void GuitarHero::DlcRead() {
+  setlists_stale_ = true;
   if (!game::kDlcCharts || !app_.dlc_library_) return;
   if (charts_looking_.valid() || charts_job_) {
     charts_again_ = true;  // looked at again after it

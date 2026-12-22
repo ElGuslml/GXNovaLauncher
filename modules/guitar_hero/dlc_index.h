@@ -23,6 +23,10 @@
 //   (frontend_desc) or icon goes to gxnova-dlc-index\songlist_sources.txt ("<crc> frontend_desc=<qs> icon=<key>", hex;
 //   BH2 Missing Exports names gh5_2 "Band Hero 2"), which the game applies to the disc's sources at the start
 //   (GHWoRRecomp's src/song_sources.cpp); a source the disc lacks is left out;
+// - the downloaded songs the player gave a source of their own (setlists.h, the Setlist Manager): out of
+//   gh6_dlc_songlist and its props, into a list and props of that source's, which songlist_sources.txt names for the
+//   game to add ("source <crc> list=<key> props=<key> icon=<key> name=<text>"). In the index and not in the game's
+//   memory: the game unloads and loads it again at each search for downloads, and these come and go with it;
 // - a list or props that comes out as the disc's is not written (the disc's global stays);
 // - any other item and a file of another kind (the official packs' .stat): the index with the highest number;
 // - the texts: the lines the written items name, the highest index's.

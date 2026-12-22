@@ -71,6 +71,7 @@ void GuitarHero::Poll() {
   PollSongGeneration();
   PollDlcIndex();
   PollDlcCharts();
+  PollSetlists();
 }
 
 void GuitarHero::PollDlcIndex() {
@@ -87,6 +88,7 @@ std::vector<const char*> GuitarHero::BusyWith() const {
   std::vector<const char*> busy;
   if (dlc_index_job_.valid()) busy.push_back("the DLC index of every package");
   if (charts_looking_.valid() || charts_job_) busy.push_back("the downloaded songs' charts");
+  if (setlists_looking_.valid()) busy.push_back("the Setlist Manager's songs");
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
   if (songs_art_loading_.valid()) busy.push_back("an album picture");
   if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
@@ -156,6 +158,7 @@ void GuitarHero::WaitForTasks() {
   WaitLogged(character_scan_, "the imported characters' reading");
   WaitLogged(dlc_index_job_, "the DLC index of every package");
   WaitLogged(charts_looking_, "the look for the downloaded songs' charts");
+  WaitLogged(setlists_looking_, "the Setlist Manager's look at the packages");
   // The songs converted until then are kept.
   if (charts_job_) {
     charts_job_->cancel = true;
@@ -204,6 +207,8 @@ bool GuitarHero::HasPage(Page page) const {
     case Page::kDlcCustomCharacters:
     case Page::kDlcCustomSongs:
       return kImports;
+    case Page::kDlcSetlistManager:
+      return game::kDlcIndex && game::kSetlistManager;
     default:
       return false;
   }
@@ -572,6 +577,14 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
     }
   }
   if (page == Page::kDlcCustom) return Hints{{HintKey::kA, gt().gx_open}, {HintKey::kB, t_.hint_back}};
+  if (page == Page::kDlcSetlistManager) {
+    if (setlists_hint_ == 2) {
+      return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_select}, {HintKey::kX, gt().dc_remove},
+                   {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+    }
+    return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, setlists_hint_ == 1 ? gt().gx_open : t_.hint_select},
+                 {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+  }
   switch (page) {
     case Page::kModsHighway:
     case Page::kModsStage:
