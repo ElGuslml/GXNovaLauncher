@@ -4,6 +4,13 @@ The launcher's versions (`launcher_version.h`). Each game shows its own version 
 
 ## Unreleased
 
+- `game::kSceneUpscaledByDefault` (false unless a game's `game.h` says so): a new options file starts with AMD FSR 1's
+  Quality on the 3D scene only instead of no upscaling.
+- `game::kFindsViews` (false unless a game's `game.h` says so): "Lower resolution for" and FSR 1 / NIS on the 3D scene
+  only in a game whose views NativeXRenderer finds but that has neither FSR 3.1 nor DLSS (GHWoRRecomp on macOS, where the
+  row was missing and FSR 1 lowered the whole image).
+- An options file that does not name the scaling starts with the game's default (`kSceneUpscaledByDefault`), not with
+  none.
 - macOS (GHWoRRecomp's docs/technical/macos-launcher.md): the launcher runs there, the same pages and options, as
   `libgxnova.dylib` inside the game's own program (`IN_GAME` required). `platform.h` gives the shared code the few
   Windows calls it uses; the rest is in files of its own: `main_mac.cpp`, `ui/gfx_metal.mm` (Metal), `net_curl.cpp`,

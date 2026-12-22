@@ -340,10 +340,16 @@ inline constexpr bool kHasDlssModel = false;
 // offers 540, 480 and 360 lines, and FSR 1's and NIS's Quality goes below the game's lines too (on a 1080p screen
 // Performance draws 540 lines, Ultra Performance 360). A row chooses what a lower resolution lowers: the 3D scene only
 // (D174, native_x_renderer_scene_scale; the HUD, the menus and the game's effects stay at the screen's resolution, as
-// with FSR 3.1 and DLSS; only where NativeXRenderer finds the game's views, game::kHasDlaa) or the whole image (D175,
-// native_x_renderer_resolution_scale below 1). False: the internal resolution and FSR 1 / NIS lower the whole image,
+// with FSR 3.1 and DLSS; only where NativeXRenderer finds the game's views, kHasDlaa or kFindsViews) or the whole
+// image (D175, native_x_renderer_resolution_scale below 1). False: the internal resolution and FSR 1 / NIS lower the whole image,
 // at least to the game's own lines.
 inline constexpr bool kLowResolutions = false;
+// NativeXRenderer finds the game's views where the game has neither FSR 3.1 nor DLSS (kHasDlaa false, as on macOS):
+// kLowResolutions' row and FSR 1 / NIS on the 3D scene only are there too. With kHasDlaa it says nothing more.
+inline constexpr bool kFindsViews = false;
+// A new options file starts with AMD FSR 1's Quality and medium sharpness on the 3D scene only (kLowResolutions and the
+// game's views), instead of no upscaling: for a computer that needs it.
+inline constexpr bool kSceneUpscaledByDefault = false;
 // Settings > Graphics' Ambient occlusion row (launcher 3.31, NativeXRenderer's native_x_renderer_ao): Original (the
 // game's own, or none) or XeGTAO's Low, Medium, High and Ultra on the main 3D view. Only where NativeXRenderer finds the
 // game's views and the game's profile gives the occlusion's radius. False: no row, and the options file gains no key.

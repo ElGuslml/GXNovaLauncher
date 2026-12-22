@@ -750,8 +750,9 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
         if (mode == kUpscaleQualityNames[i]) o.upscale_quality = i;
       }
     } else {
+      // A file that does not say: the game's default (game::kSceneUpscaledByDefault), its sharpness too, below.
       std::string scaling = GetString(c, "native_x_renderer_scaling");
-      o.upscaler = scaling == "fsr" ? kUpscaleFsr1 : scaling == "nis" ? kUpscaleNis : kUpscaleOff;
+      if (!scaling.empty()) o.upscaler = scaling == "fsr" ? kUpscaleFsr1 : scaling == "nis" ? kUpscaleNis : kUpscaleOff;
       std::string quality = GetString(c, "launcher_upscaling_quality");
       for (int i = 0; i < kUpscaleQualityCount; ++i) {
         if (quality == kUpscaleQualityNames[i]) o.upscale_quality = i;
@@ -765,7 +766,9 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
         if (LowersScene(o) && !IsSpatial(o.upscaler)) o.native_height = std::max(GetInt(c, "launcher_internal_height", 0), 0);
       }
     }
-    o.sharpness = SharpnessFromValue(o.upscaler, GetDouble(c, "native_x_renderer_sharpness", -1.0));
+    if (!game::kSceneUpscaledByDefault || c.count("native_x_renderer_scaling") || c.count("native_x_renderer_sharpness")) {
+      o.sharpness = SharpnessFromValue(o.upscaler, GetDouble(c, "native_x_renderer_sharpness", -1.0));
+    }
     // DLSS's model (game::kHasDlssModel): CNN, Transformer K ("k" in either case), or Transformer for anything else
     // ("transformer", none, another letter).
     std::string dlss_model = game::kHasDlssModel ? GetString(c, "native_x_renderer_dlss_model") : std::string();
@@ -1133,7 +1136,7 @@ Size TemporalInputSize(int upscaler, Size output, double image_aspect, int quali
   return {int(std::lround(size.first * scale)), int(std::lround(size.second * scale))};
 }
 
-bool SceneLowerable() { return game::kLowResolutions && game::kHasDlaa; }
+bool SceneLowerable() { return game::kLowResolutions && (game::kHasDlaa || game::kFindsViews); }
 bool LowersScene(const Options& o) { return SceneLowerable() && o.lower_scene; }
 
 double SceneFraction(const Options& o, Size output) {

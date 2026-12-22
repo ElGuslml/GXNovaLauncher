@@ -187,9 +187,9 @@ struct Options {
   // What a lower internal resolution or FSR 1 / NIS lowers (game::kLowResolutions, launcher_lower_resolution): the 3D
   // scene only (true, NativeXRenderer's D174) or the whole image (false).
   bool lower_scene = true;
-  int upscaler = kUpscaleOff;              // an Upscaler
+  int upscaler = game::kSceneUpscaledByDefault ? kUpscaleFsr1 : kUpscaleOff;  // an Upscaler
   int upscale_quality = kQualityQuality;   // an UpscaleQuality (launcher_upscaling_quality)
-  int sharpness = kSharpnessOff;           // a Sharpness
+  int sharpness = game::kSceneUpscaledByDefault ? kSharpnessMedium : kSharpnessOff;  // a Sharpness (FSR 1's own)
   int dlss_model = kDlssTransformer;       // a DlssModel (game::kHasDlssModel)
   // native_x_renderer_frame_generation (NativeXRenderer D123): AMD FSR 3.1's, a frame between each two of the game's,
   // with FSR 3.1 or DLSS where the game marks its views (game::kHasDlaa). The choice; Settings::FrameGenerationOn says
@@ -448,8 +448,8 @@ Size NativeRenderSize(Size output, double image_aspect, int height);
 std::vector<int> NativeHeights(Size output, double image_aspect, int keep);
 
 // A lower resolution on the 3D scene only (launcher 3.27: game::kLowResolutions, in a game whose views NativeXRenderer
-// finds, game::kHasDlaa, and Options::lower_scene; NativeXRenderer's D174): FSR 1's and NIS's quality, or a lower
-// internal resolution without them, sets native_x_renderer_scene_scale, and the internal resolution is the screen's.
+// finds, game::kHasDlaa or kFindsViews, and Options::lower_scene; NativeXRenderer's D174): FSR 1's and NIS's quality,
+// or a lower internal resolution without them, sets native_x_renderer_scene_scale, and the internal resolution is the screen's.
 bool SceneLowerable();
 bool LowersScene(const Options& o);
 // The fraction of the internal resolution the 3D scene is drawn at on each axis (native_x_renderer_scene_scale), 0 for
