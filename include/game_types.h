@@ -198,6 +198,24 @@ struct HighwayAssets {
   float scale_anchor = 0.0f;
 };
 
+// The preview drawn as the game's engine draws its highway (the Guitar Hero module's highway_render.h): every sprite in
+// its place, and a loop of notes that are hit, with the flames, the sparks, a star phrase and Star Power. For a game on
+// Guitar Hero 5's engine whose kHighwayAssets dictionary has the textures by Warriors of Rock's names; without it the
+// preview is the module's approximation.
+struct HighwayScene {
+  bool drawn = false;
+  // The switches (game::kToggles' cvars) that hide an effect, off in the preview too; null: always shown.
+  const char* hit_cvar = nullptr;         // the flame and the sparks of a hit
+  const char* star_power_cvar = nullptr;  // the same in Star Power
+  const char* sustain_cvar = nullptr;     // a held note's sparks
+  const char* open_note_cvar = nullptr;   // an open note's wave
+  // The notes' colours (gem_color_profile.h), Customize > Highway > Note colors; null: no such row. The game reads the
+  // option (a profile's file name, or one of its disc's sets) and the profile's file (gem_color_file.h).
+  const char* colors_cvar = nullptr;
+  // Its scripts, <scripts>.pak.xen and .pab.xen relative to its files, where the disc's own sets are; null: none shown.
+  const wchar_t* scripts = nullptr;
+};
+
 // A control's keys by default where they are not the SDK's (game.h's kKeyboardDefaults: the Keyboard page's "Reset to
 // defaults", and a control the files do not set): a keybind_* cvar and its keys, as the game's src/startup.cpp writes
 // them.
@@ -387,6 +405,8 @@ inline constexpr bool kCharacterImport = false;
 // The Mods tab's Highway section's preview (launcher 3.30), the Guitar Hero module's. False: the section has the game's
 // switches only, where it has any.
 inline constexpr bool kHighwayPreview = false;
+// How that preview is drawn: as the game's engine does, or the module's approximation (`drawn` false).
+inline constexpr HighwayScene kHighwayScene{};
 // The Guitar Hero module's Customize > Stage, the game's own venues: a group that folds
 // (named kGameVenuesName), a switch per venue, those switched off written to kGameVenuesOffCvar ('|' between their
 // ids). The game leaves them out of its venue lists and of the venues it picks itself. Empty: no group.

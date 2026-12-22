@@ -171,6 +171,7 @@ void GuitarHero::ReleaseTextures() {
   if (songs_art_ != ImTextureID_Invalid) ui::gfx::DestroyTexture(songs_art_);
   songs_art_ = ImTextureID_Invalid;
   songs_art_shown_ = "-";
+  if (highway_scene_) highway_scene_->Release();
 }
 
 bool GuitarHero::HasPage(Page page) const {
@@ -357,6 +358,19 @@ void GuitarHero::HighwayRows(SettingsRows& rows) {
       rows.Push(std::move(row));
     }
   }
+  // The notes' colours: A opens the profiles (page_gem_colors.cpp).
+  if (game::kHighwayScene.colors_cvar && !app_.old_pages_) {
+    rows.Group(gt().gc_group);
+    OptionRow row;
+    row.id = "gem_colors";
+    row.title = gt().gc_title;
+    row.sub = gt().gc_sub;
+    row.help = gt().gc_help;
+    row.values = {GemColorsName(own_.gem_colors)};
+    row.icon = Icon::kChevronRight;
+    row.activate = [this] { OpenGemColors(); };
+    rows.Push(std::move(row));
+  }
   rows.Group(t_.group_highway_shape);
   rows.Toggles(game::ToggleGroup::kModsHighway);
   rows.Group(t_.group_highway_look);
@@ -494,6 +508,16 @@ std::optional<Hints> GuitarHero::WindowHints() const {
   // Launcher 3.30.1: the Highway folder's list.
   if (folder_menu_.open) {
     return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kB, t_.cancel}};
+  }
+  // Customize > Highway > Note colors: the profiles, or one being edited.
+  if (gems_.open && app_.text_sheet_.open) return std::nullopt;  // the sheet's own, over them
+  if (gems_.open && gems_.editing) {
+    return Hints{{HintKey::kBumpers, gt().gc_hint_part}, {HintKey::kArrows, t_.hint_change}, {HintKey::kX, gt().gc_game_color},
+                 {HintKey::kY, gt().gc_save}, {HintKey::kB, t_.hint_back}};
+  }
+  if (gems_.open) {
+    return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, gt().hint_use}, {HintKey::kX, gt().gc_edit},
+                 {HintKey::kB, t_.close}};
   }
   // Launcher 3.30: the Highway gallery's (Mods > Highway): five, its own list on LB / RB.
   if (gallery_.open) {

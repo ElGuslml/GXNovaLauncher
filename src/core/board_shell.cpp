@@ -345,6 +345,11 @@ void App::ConfirmWindow(ImVec2 size) {
     const BarPress press = BottomBar(window, hints, 72.0f, 30.0f, false);
     if (press.pressed && press.key == HintKey::kA) accept = true;
     if (press.pressed && press.key == HintKey::kB && with_cancel) cancel = true;
+    // Enter while nothing shows the focus (the mouse asked): ImGui's own presses the focused button only when it shows.
+    if (!GImGui->NavCursorVisible &&
+        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+      accept = true;
+    }
     // B, Escape, or a click on the veil outside the card (not on the hints): Cancel, where there is one.
     if (with_cancel &&
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||

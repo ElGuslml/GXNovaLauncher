@@ -20,6 +20,23 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - Guitar Hero: DLC > Import, a game's characters, "In its songs": a "Who plays them" row (Everyone / Bots only / Nobody),
   the parts a song's band and guest artists take in every imported game, for a game that names its cvar
   (`game::kAutoAssignCharactersCvar`; GHWoRRecomp issue #30). The game's own menu sets the same value.
+- Guitar Hero: Customize > Highway's preview draws the highway as the game's engine does (`highway_render.h`,
+  `highway_scene.cpp`), for a game whose profile sets `kHighwayScene` (`game_types.h`; Warriors of Rock's). Every
+  sprite of the game's in its place, order and blending, checked against captures of its frames, and a loop of notes
+  that are hit: plain, hammer-ons, taps, open notes, a star phrase and Star Power. The Note effects rows hide their
+  flames, sparks and waves there too. A game without it keeps the approximation, which still says so.
+- Guitar Hero: Customize > Highway > Note colors, for a game whose `kHighwayScene` has a `colors_cvar`: profiles of the
+  notes' colors (`page_gem_colors.cpp`, `gem_profiles.h`), one `.toml` each in `GemColors` in the game's user data
+  folder. The list has the game's own, the player's and the sets of the game's disc (read from the player's files,
+  `HighwayScene::scripts`); the editor has the lanes' notes, rims and buttons, the open note, the star notes, Star Power,
+  the flames and the sparks, with the preview in those colors. Changes are a draft until **Save profile**, which asks
+  the profile's name (with a controller, on the on-screen keyboard). `include/gem_color_profile.h` (what follows from
+  each choice) and `include/gem_color_file.h` (the file) are for the game too, which draws them.
+- Customize > Highway's preview keeps its distance: a highway's scale and length are seen as they are, not enlarged to
+  fill the picture. Star Power's light up the middle follows the scale.
+- A question opened with the mouse takes Enter for its main button, as the button says.
+- Guitar Hero: `gh::DecodeTexture` reads a texture of 16 texels or fewer on a side from its place in the packed mips,
+  and `gh::DecodeVolume` a volume texture.
 
 ## 4.1.0
 

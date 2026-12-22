@@ -525,6 +525,56 @@ struct GuitarHeroTexts {
   const char* rs_try_again;
   const char* rs_folder_again;
   const char* rs_list_again;
+  // Customize > Highway > Note colors (page_gem_colors.cpp).
+  const char* gc_group;
+  const char* gc_title;
+  const char* gc_sub;
+  const char* gc_help;
+  const char* gc_kicker_edit;
+  const char* gc_foot;
+  const char* gc_group_own;
+  const char* gc_group_disc;
+  const char* gc_kind_game;
+  const char* gc_kind_own;
+  const char* gc_kind_disc;
+  const char* gc_game_text;
+  const char* gc_own_text;
+  const char* gc_disc_text;
+  const char* gc_new;
+  const char* gc_new_sub;
+  const char* gc_default_name;     // a new profile's
+  const char* gc_reading;
+  const char* gc_preset[12];       // gem_colors::kPresets' order
+  const char* gc_edit;
+  const char* gc_edit_copy;
+  const char* gc_duplicate;
+  const char* gc_delete;
+  const char* gc_delete_title;
+  const char* gc_delete_text;      // %s: the profile's name
+  const char* gc_entry[11];        // the lanes, a star's edge, Star Power, the flames, the sparks
+  const char* gc_entry_text[5];    // of those after the lanes
+  const char* gc_part[4];          // a lane's: the note, its rim, its button, the button lit
+  const char* gc_follows;
+  const char* gc_hue;
+  const char* gc_saturation;
+  const char* gc_brightness;
+  const char* gc_game_color;
+  const char* gc_as_note;
+  const char* gc_code;
+  const char* gc_code_text;
+  const char* gc_code_error;
+  const char* gc_save;
+  const char* gc_save_text;
+  const char* gc_name_error;
+  const char* gc_name_used;
+  const char* gc_save_error;
+  const char* gc_hint_part;
+  const char* gc_unsaved;
+  const char* gc_leave_title;
+  const char* gc_leave_text;       // %s: the profile's name
+  const char* gc_leave;
+  const char* gc_stay;
+  const char* gc_to_rows;          // the button back to Customize > Highway: that page's name
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.
