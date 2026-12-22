@@ -78,7 +78,7 @@ The launcher does not build on its own: it is compiled as part of a game.
 
 ```sh
 git submodule add https://github.com/ElGuslml/GXNovaLauncher.git recomp_launcher
-git -C recomp_launcher checkout v4.1.0
+git -C recomp_launcher checkout v4.2.0
 ```
 
 ```cmake

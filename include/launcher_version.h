@@ -3,5 +3,5 @@
 // game's res/version.h. CHANGELOG.md says what each version brought. Update both lines together.
 #pragma once
 
-#define RECOMP_LAUNCHER_VERSION 4, 1, 0, 0
-#define RECOMP_LAUNCHER_VERSION_STR "4.1.0"
+#define RECOMP_LAUNCHER_VERSION 4, 2, 0, 0
+#define RECOMP_LAUNCHER_VERSION_STR "4.2.0"
