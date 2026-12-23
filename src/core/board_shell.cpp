@@ -154,8 +154,9 @@ void App::TopBar(const ImRect& window) {
     }
     LabelMid(active ? kActive : kOther, tab.Min.x + Px(active ? 24.0f : 22.0f), cy,
             active ? ink::kOnWhite : state.hovered ? ink::kWhite : ink::kTab, section.label);
-    // Something new in the DLC tab (an imported game to import again).
-    if (section.page == Page::kDlc && !installing_ && module_->PageBadge(Page::kDlcImport) > 0) {
+    // Something new in the DLC tab (an imported game to import again, downloaded songs that lack something).
+    if (section.page == Page::kDlc && !installing_ &&
+        (module_->PageBadge(Page::kDlcImport) > 0 || module_->PageBadge(Page::kDlc) > 0)) {
       ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(tab.Max.x - Px(12.0f), tab.Min.y + Px(12.0f)), Px(4.5f),
                                                   col::kAccent);
     }
@@ -345,6 +346,11 @@ void App::ConfirmWindow(ImVec2 size) {
     const BarPress press = BottomBar(window, hints, 72.0f, 30.0f, false);
     if (press.pressed && press.key == HintKey::kA) accept = true;
     if (press.pressed && press.key == HintKey::kB && with_cancel) cancel = true;
+    // Enter while nothing shows the focus (the mouse asked): ImGui's own presses the focused button only when it shows.
+    if (!GImGui->NavCursorVisible &&
+        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+      accept = true;
+    }
     // B, Escape, or a click on the veil outside the card (not on the hints): Cancel, where there is one.
     if (with_cancel &&
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||

@@ -27,11 +27,15 @@
 #include "character_import.h"
 #include "character_preview.h"
 #include "clonehero_import.h"
+#include "dlc_charts.h"
 #include "dlc_index.h"
+#include "gem_profiles.h"
 #include "gh_options.h"
 #include "gh_texts.h"
 #include "highway.h"
+#include "highway_render.h"
 #include "module.h"
+#include "setlists.h"
 #include "settings_rows.h"
 #include "song_import.h"
 
@@ -63,6 +67,9 @@ class GuitarHero final : public Module {
   bool DrawBoard(Page page, const ImRect& window) override;
   bool BoardOverlay(Page page, const ImRect& area) override;
   std::function<void()> PackGoes(const std::filesystem::path& folder) override;
+  void DlcRead() override;
+  std::optional<DlcNotice> DlcPageNotice() const override;
+  void DlcPageNoticePressed() override;
 
  private:
   // --- The launcher's, by its names ---
@@ -138,10 +145,19 @@ class GuitarHero final : public Module {
   void ChooseHighwayFolder();
   void PollHighwayFolder();
   highway::Look HighwayLook(std::string_view picture) const;
+  // The highway with `texture` (null: the game's own) in a rounded place: as the game draws it (game::kHighwayScene), or
+  // the approximation. One place a frame.
+  void DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look, float rounding_dp);
+  // The same in some colours and at a moment of its loop.
+  void DrawHighway(const ImRect& area, const highway::Texture* texture, const highway::Look& look,
+                   const gem_colors::Colors& colors, double time, float rounding_dp);
+  // The picture the preview shows: the one chosen, each of Random's for 3 seconds, or "" for the game's own.
+  std::string ShownHighwayPicture() const;
   // The Image row's value: Original, Random or the picture's name.
   std::string HighwayImageLabel() const;
   std::unique_ptr<highway::GameTextures> highway_game_;
   std::unique_ptr<highway::Pictures> highway_pictures_;
+  std::unique_ptr<highway::Renderer> highway_scene_;  // with game::kHighwayScene
   struct HighwayGalleryState {
     bool open = false;
     bool opened = false;
@@ -156,6 +172,41 @@ class GuitarHero final : public Module {
     bool refocus = false;  // the focus given again (the filter changed)
   };
   HighwayGalleryState gallery_;
+  // Customize > Highway > Note colors (page_gem_colors.cpp; where game::kHighwayScene has a colors_cvar): the profiles'
+  // list and their editor, over the rows and the panel as the gallery.
+  struct GemColorsState {
+    bool open = false;
+    bool opened = false;
+    bool refocus = false;       // the focus given to the chosen row again
+    bool editing = false;       // the editor, else the list
+    std::string focus;          // the profile in focus, or the one the draft was made from, by its option's value
+    std::string error;          // at the foot: what could not be written
+    gem_colors::Profile draft;  // the editor's: nothing is written until it is saved
+    bool is_new = false;        // the draft is no profile of the player's yet
+    bool changed = false;       // and has changes that are not saved
+    int entry = 0, part = 0;    // the editor's: what has a colour, and which of its parts
+    bool in_sliders = false;    // the focus is on a slider
+    int hue_of = -1;            // the part the next two are of
+    float hue = 0, saturation = 0;  // kept while the colour passes through grey and black, which have none
+  };
+  GemProfiles& Gems();
+  std::string GemColorsName(std::string_view value);
+  void OpenGemColors();
+  void UseGemColors(const std::string& value);
+  void EditGemColors(const std::string& value);
+  void GemColorsBoard(const ImRect& area);
+  bool GemColorsWindow(const ImRect& area, bool input);  // true: closed
+  void CloseGemColors();
+  // Out of the editor, to the profiles or to the page's rows; changes that are not saved are asked about first.
+  void LeaveGemColorsEditor(bool to_rows);
+  void SaveGemColors();  // asks its name
+  bool GemColorsList(const ImRect& list, const ImRect& inner, bool input);
+  bool GemColorsEditor(const ImRect& list, const ImRect& inner, bool input);
+  // The highway in some colours, over the stretch of its loop that shows an editor's entry (-1: all of it).
+  void GemColorsPreview(const ImRect& rect, const gem_colors::Colors& colors, int entry);
+  std::unique_ptr<GemProfiles> gem_profiles_;
+  int gems_frame_ = -1;
+  GemColorsState gems_;
   std::shared_ptr<DialogResult> highway_dialog_ = std::make_shared<DialogResult>();  // the Highway section's folder
 
   // The Mods tab's Characters section (launcher next, character_import.h, page_characters.cpp; game::kCharacterImport):
@@ -196,6 +247,49 @@ class GuitarHero final : public Module {
   void PollDlcIndex();
   std::future<DlcIndexResult> dlc_index_job_;
   std::chrono::steady_clock::time_point dlc_index_at_{};
+
+  // The downloaded World Tour songs' charts (game::kDlcCharts, dlc_charts.h; page_dlc_charts.cpp): looked at each time
+  // the DLC folder is read or a package is switched, those the player accepts converted, and the window that offers it.
+  struct ChartsJob {
+    std::atomic<bool> cancel{false};
+    std::atomic<int> done{0};
+    int total = 0;
+    bool quiet = false;  // accepted before: no window
+    std::future<DlcChartsResult> result;
+  };
+  struct ChartsWindow {
+    bool wanted = false, open = false, opened = false;
+    bool asked = false;  // looked again for a package the player said is there
+    int step = -1;
+    float height = 0;
+    std::optional<DlcChartsResult> result;
+  };
+  void StartCharts(std::vector<DlcChartSong> songs, bool quiet);
+  void PollDlcCharts();
+  void DrawDlcCharts();
+  std::future<DlcChartsSurvey> charts_looking_;
+  std::optional<DlcChartsSurvey> charts_;
+  bool charts_again_ = false;    // the content changed while it was looked at
+  bool charts_offered_ = false;  // the window opened by itself this session
+  std::unique_ptr<ChartsJob> charts_job_;
+  ChartsWindow charts_window_;
+
+  // DLC > Setlist Manager (setlists.h, page_setlists_board.cpp; game::kSetlistManager).
+  void SetlistsBoard(const ImRect& window);
+  void ReadSetlists();
+  void PollSetlists();
+  void SaveSetlistsNow(Setlists lists, const std::string& done);
+  std::future<SetlistSurvey> setlists_looking_;
+  std::optional<SetlistSurvey> setlist_survey_;
+  bool setlists_stale_ = false;  // the packages changed since the survey
+  Setlists setlists_;
+  std::string setlists_chosen_;            // the row: "f:<path>", "i:<path>", "s:<crc>", "reload"
+  std::set<std::string> setlists_folded_;  // the folders folded by the player
+  uint32_t setlists_preset_ = SetlistPresets().front().crc;  // the game chosen in the panel
+  std::string setlists_notice_;            // what the last change did, or why it could not
+  bool setlists_failed_ = false;
+  int setlists_frame_ = -2;  // the last frame the page was drawn in
+  int setlists_hint_ = 0;    // the focused row: 1 a folder, 2 a source
 
   void CharactersCategory(const ImRect& rect);
   void PollCharacters();

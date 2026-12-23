@@ -80,6 +80,7 @@ void ResetHighwayOptions(GuitarHeroOptions& o) {
   o.highway_image = defaults.highway_image;
   o.highway_random_favorites = defaults.highway_random_favorites;
   o.highway_dim = defaults.highway_dim;
+  o.gem_colors = defaults.gem_colors;
 }
 
 void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
@@ -112,7 +113,12 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
     }
     if (o.highway_recent.size() > kHighwayRecentCount) o.highway_recent.resize(kHighwayRecentCount);
   }
+  if (game::kHighwayScene.colors_cvar) o.gem_colors = GetEscapedString(c, game::kHighwayScene.colors_cvar);
   if (game::kGameVenuesOffCvar) o.game_venues_off = SplitList(GetEscapedString(c, game::kGameVenuesOffCvar), '|');
+  if (game::kDlcCharts) {
+    o.dlc_charts = SplitList(GetEscapedString(c, "launcher_dlc_charts"), '|');
+    o.dlc_charts_later = SplitList(GetEscapedString(c, "launcher_dlc_charts_later"), '|');
+  }
   if (game::kCharacterImport) {
     o.imported_off = SplitList(GetEscapedString(c, "imported_characters_off"), '|');
     o.instruments_off = SplitList(GetEscapedString(c, "imported_instruments_off"), '|');
@@ -163,6 +169,11 @@ void LoadModuleOptions(const Config& c, const std::filesystem::path& exe_dir) {
       }
     }
     o.import_defaults = 2;
+    // Who plays a song's band and guests (game::kAutoAssignCharactersCvar): all, bots or off; kept beside the bands.
+    if (game::kAutoAssignCharactersCvar) {
+      const std::string value = GetString(c, game::kAutoAssignCharactersCvar);
+      o.band_looks[game::kAutoAssignCharactersCvar] = value == "bots" || value == "off" ? value : "all";
+    }
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;
       const int value = GetInt(c, info.venue_brightness_cvar, 100);
@@ -203,9 +214,14 @@ void SaveModuleOptions(std::ostream& f) {
     f << gallery.image_dims_cvar << " = \"" << Escaped(JoinList(dims)) << "\"\n";
     if (gallery.hidden_cvar) f << gallery.hidden_cvar << " = \"" << Escaped(JoinList(o.highways_hidden)) << "\"\n";
   }
+  if (game::kHighwayScene.colors_cvar) f << game::kHighwayScene.colors_cvar << " = \"" << Escaped(o.gem_colors) << "\"\n";
   // Customize > Stage, the game's own venues switched off: the game reads it at its start.
   if (game::kGameVenuesOffCvar) {
     f << game::kGameVenuesOffCvar << " = \"" << Escaped(JoinList(o.game_venues_off)) << "\"\n";
+  }
+  if (game::kDlcCharts) {
+    f << "launcher_dlc_charts = \"" << Escaped(JoinList(o.dlc_charts)) << "\"\n";
+    f << "launcher_dlc_charts_later = \"" << Escaped(JoinList(o.dlc_charts_later)) << "\"\n";
   }
   // The imported characters left out (launcher next, game::kCharacterImport): the game reads it at its start.
   if (game::kCharacterImport) {
@@ -242,6 +258,10 @@ void SaveModuleOptions(std::ostream& f) {
       }
     }
     f << "launcher_import_defaults = " << o.import_defaults << "\n";
+    if (game::kAutoAssignCharactersCvar) {
+      auto it = o.band_looks.find(game::kAutoAssignCharactersCvar);
+      f << game::kAutoAssignCharactersCvar << " = \"" << (it != o.band_looks.end() ? it->second : "all") << "\"\n";
+    }
     // Each source game's imported venues' brightness (Mods > Stage), in percent: the game reads it at its start.
     for (const SourceGameInfo& info : SourceGames()) {
       if (!info.venue_brightness_cvar) continue;

@@ -27,6 +27,9 @@ struct GuitarHeroOptions {
   std::string highway_dim = "off";
   std::vector<std::pair<std::string, std::string>> highway_image_dims;
   std::vector<std::string> highway_recent;
+  // Customize > Highway > Note colors (game::kHighwayScene.colors_cvar): "" the game's, a profile's file name in the user
+  // data's GemColors folder, or one of the disc's sets ("<pink>"; gem_color_profile.h).
+  std::string gem_colors;
   // The Mods tab's Characters section (launcher next, game::kCharacterImport): the imported characters left out of the
   // game, by their id in the definitions (imported_characters_off, '|' between them).
   std::vector<std::string> imported_off;
@@ -50,6 +53,10 @@ struct GuitarHeroOptions {
   std::string ghwtde_folder;
   // Custom > Songs' folders of Clone Hero songs (UTF-8; launcher_clonehero_folders, '|' between them).
   std::vector<std::string> clonehero_folders;
+  // The downloaded World Tour songs' charts (game::kDlcCharts, dlc_charts.h): the songs the player had converted
+  // (launcher_dlc_charts, made again without asking), and those left for later (launcher_dlc_charts_later).
+  std::vector<std::string> dlc_charts;
+  std::vector<std::string> dlc_charts_later;
   // Custom > Characters' lists (GHWoRRecomp 2026-12-10, imported_character_lists): each a name and its characters (the
   // definitions' group, which an import again keeps), in the player's order; a character is in one list at most. Names
   // without | = , (the file's separators).

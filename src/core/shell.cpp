@@ -76,6 +76,7 @@ Page App::TabOf(Page page) {
     case Page::kDlcCustom:
     case Page::kDlcCustomCharacters:
     case Page::kDlcCustomSongs:
+    case Page::kDlcSetlistManager:
       return Page::kDlc;
     case Page::kProfiles:
     case Page::kProfile:
@@ -92,7 +93,7 @@ App::Device App::ConnectedDevice() {
   int count = 0;
   SDL_JoystickID* pads = Gamepads(&count);
   for (int i = 0; pads && i < count; ++i) {
-    SDL_JoystickType type = SDL_GetJoystickTypeForID(pads[i]);
+    SDL_JoystickType type = JoystickTypeFor(pads[i]);  // a PS4 guitar's dongle a guitar
     int kind = type == SDL_JOYSTICK_TYPE_GUITAR ? 1 : type == SDL_JOYSTICK_TYPE_DRUM_KIT ? 2 : 3;
     if (!device.connected || kind < device.kind) {
       device.connected = true;

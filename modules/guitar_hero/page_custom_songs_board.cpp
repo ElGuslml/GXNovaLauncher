@@ -913,7 +913,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
     const float heading = LineHeight(kKicker) + Px(12.0f) +
                           DrawParagraph(kSongTitle, ImVec2(0, 0), inner.GetWidth(), 1.15f, 0, song->title, false) + Px(12.0f);
     const int facts = int(!song->artist.empty()) + int(!song->album.empty() || !song->year.empty()) +
-                      int(!song->charter.empty()) + int(!song->genre.empty()) + int(place.size() > 1) +
+                      int(!song->charter.empty()) + int(!song->genre.empty()) + int(song->wtde) + int(place.size() > 1) +
                       4;  // and the length, the difficulty, the drummer, the singer
     side = std::clamp(inner.Max.y - foot_h - (inner.Min.y - Px(22.0f)) - Px(16.0f) - heading - row_h * float(facts),
                       std::min(side, Px(130.0f)), side);
@@ -965,6 +965,7 @@ void GuitarHero::CustomSongsBoard(const ImRect& window) {
         fact(gt().songs_col_playlist, PlaylistPath(place, 1) + (song->track > 0 ? " \xC2\xB7 " + std::to_string(song->track) : ""));
       }
       fact(gt().songs_col_album, song->album.empty() ? song->year : song->album + (song->year.empty() ? "" : " (" + song->year + ")"));
+      if (song->wtde) fact("Game", "GHWT: Definitive Edition");
       fact(song->package.empty() ? gt().songs_col_charter : "Game", song->charter);
       fact(gt().songs_col_length, Length(song->duration));
       fact(gt().songs_col_genre, song->genre);

@@ -421,6 +421,12 @@ struct GuitarHeroTexts {
   const char* gx_band_zombie_desc;
   const char* gx_guests_row;
   const char* gx_guests_note;
+  // Who plays a song's band and guests (game::kAutoAssignCharactersCvar): the row, its line, its three values.
+  const char* gx_who_plays_row;
+  const char* gx_who_plays_desc;
+  const char* gx_who_all;
+  const char* gx_who_bots;
+  const char* gx_who_off;
   const char* gx_character_kicker;
   const char* gx_look_kicker;
   const char* gx_look_off_note;
@@ -519,6 +525,114 @@ struct GuitarHeroTexts {
   const char* rs_try_again;
   const char* rs_folder_again;
   const char* rs_list_again;
+  // Customize > Highway > Note colors (page_gem_colors.cpp).
+  const char* gc_group;
+  const char* gc_title;
+  const char* gc_sub;
+  const char* gc_help;
+  const char* gc_kicker_edit;
+  const char* gc_foot;
+  const char* gc_group_own;
+  const char* gc_group_disc;
+  const char* gc_kind_game;
+  const char* gc_kind_own;
+  const char* gc_kind_disc;
+  const char* gc_game_text;
+  const char* gc_own_text;
+  const char* gc_disc_text;
+  const char* gc_new;
+  const char* gc_new_sub;
+  const char* gc_default_name;     // a new profile's
+  const char* gc_reading;
+  const char* gc_preset[12];       // gem_colors::kPresets' order
+  const char* gc_edit;
+  const char* gc_edit_copy;
+  const char* gc_duplicate;
+  const char* gc_delete;
+  const char* gc_delete_title;
+  const char* gc_delete_text;      // %s: the profile's name
+  const char* gc_entry[11];        // the lanes, a star's edge, Star Power, the flames, the sparks
+  const char* gc_entry_text[5];    // of those after the lanes
+  const char* gc_part[4];          // a lane's: the note, its rim, its button, the button lit
+  const char* gc_follows;
+  const char* gc_hue;
+  const char* gc_saturation;
+  const char* gc_brightness;
+  const char* gc_game_color;
+  const char* gc_as_note;
+  const char* gc_code;
+  const char* gc_code_text;
+  const char* gc_code_error;
+  const char* gc_save;
+  const char* gc_save_text;
+  const char* gc_name_error;
+  const char* gc_name_used;
+  const char* gc_save_error;
+  const char* gc_hint_part;
+  const char* gc_unsaved;
+  const char* gc_leave_title;
+  const char* gc_leave_text;       // %s: the profile's name
+  const char* gc_leave;
+  const char* gc_stay;
+  const char* gc_to_rows;          // the button back to Customize > Highway: that page's name
+  // The downloaded World Tour songs' charts (page_dlc_charts.cpp).
+  const char* dc_title[2];  // %s songs: the window
+  const char* dc_text;
+  const char* dc_from_activision;  // who made each package
+  const char* dc_from_community;
+  const char* dc_not_there;  // how the player's is
+  const char* dc_is_off;
+  const char* dc_choice;  // %s: the megabytes
+  const char* dc_still;
+  const char* dc_again;
+  const char* dc_turn_on;
+  const char* dc_convert[2];  // %s songs
+  const char* dc_later;
+  const char* dc_looking;
+  const char* dc_ready;
+  const char* dc_ready_text;
+  const char* dc_working;
+  const char* dc_progress;  // %d of %d
+  const char* dc_done[2];  // %s songs
+  const char* dc_done_text;
+  const char* dc_none_made;
+  const char* dc_failed[2];  // %s songs
+  const char* dc_error;  // %s: why
+  const char* dc_card_missing[2];  // the DLC page's notice
+  const char* dc_card_missing_text;
+  const char* dc_card_open;
+  const char* dc_card_made[2];
+  const char* dc_card_made_text;
+  const char* dc_card_made_more;
+  const char* dc_remove;
+  const char* dc_remove_title;
+  const char* dc_remove_text;
+
+  // DLC > Setlist Manager (page_setlists_board.cpp).
+  const char* sl_intro;
+  const char* sl_reload;
+  const char* sl_reading;
+  const char* sl_found[2];  // %s songs
+  const char* sl_none;
+  const char* sl_folders;
+  const char* sl_sources;
+  const char* sl_no_sources;
+  const char* sl_several;
+  const char* sl_present;  // %d of %d
+  const char* sl_assign_kicker;
+  const char* sl_assign_text[2];  // %s songs
+  const char* sl_move;
+  const char* sl_put_back;
+  const char* sl_put_back_done;  // %s: a folder, a package or a source
+  const char* sl_source_kicker;
+  const char* sl_source_text;
+  const char* sl_remove_title;  // %s: a source
+  const char* sl_remove_text;
+  const char* sl_save_failed;  // %s: why
+  const char* sl_help;
+  const char* sl_help_songs;
+  const char* sl_help_off;
+  const char* sl_help_play;
 };
 
 // In the language of the launcher's texts; a text it lacks is the English one.

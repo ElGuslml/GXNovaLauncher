@@ -813,6 +813,10 @@ Bytes LightRecord(const Fields& e, const Fields* node) {
 // A housing (snp_bake.housing_record). The World Tour-era snapshots carry only the cone's density, radii, range and
 // colours: an entry without the kind of cone, projector or smoke takes its node's (any game, as the Python); a flat
 // cone (volume2d) of GH Metallica or GH Van Halen made soft-edged (wt_particles.fix_housing's rule).
+// `wt`: the World Tour era's projectors too. projectorintensity and hotspotintensity are GH5's fields: before it the
+// projector's colour was the whole light, 1.0 (GH5's own value for nearly every one); projectorshadow is the node's. With
+// 0 and no shadow, as they were baked at first, those venues had no light from the spots on the stage and no shadow of
+// the band, which WoR draws with that light.
 Bytes HousingRecord(Fields e, const Fields* node, bool wt) {
   const uint32_t key = e.at(K("housingchecksum")).second->word;
   if (node) {
@@ -820,14 +824,17 @@ Bytes HousingRecord(Fields e, const Fields* node, bool wt) {
       auto it = node->find(K(name));
       if (!e.count(K(name)) && it != node->end()) e[K(name)] = it->second;
     }
-    auto smoke = node->find(K("smokeeffect"));
-    if (!e.count(K("smoke")) && smoke != node->end()) {
-      const uint8_t t = smoke->second.first;
-      const uint32_t v = smoke->second.second->word;
+    auto take_switch = [&](const char* to, const char* from) {
+      auto it = node->find(K(from));
+      if (e.count(K(to)) || it == node->end()) return;
+      const uint8_t t = it->second.first;
+      const uint32_t v = it->second.second->word;
       auto on = std::make_shared<qb::Value>();
       on->word = (t == 13 && v == K("true")) || (t == 1 && v) ? 1 : 0;
-      e[K("smoke")] = {1, on};
-    }
+      e[K(to)] = {1, on};
+    };
+    take_switch("smoke", "smokeeffect");
+    if (wt) take_switch("projectorshadow", "projectorshadow");
   }
   if (wt) {
     auto it = e.find(K("lightvolumetype"));
@@ -878,8 +885,9 @@ Bytes HousingRecord(Fields e, const Fields* node, bool wt) {
     put4(0x30, v[0], v[1], v[2], v[3]);
   }
   PF(p, 0x40, FVal(e, "volumedensity", 0.0));
-  PF(p, 0x44, FVal(e, "hotspotintensity", 0.0));
-  PF(p, 0x48, FVal(e, "projectorintensity", 0.0));
+  const double projector = wt ? 1.0 : 0.0;
+  PF(p, 0x44, FVal(e, "hotspotintensity", projector));
+  PF(p, 0x48, FVal(e, "projectorintensity", projector));
   PF(p, 0x4C, FVal(e, "lightprojectorpatternuvrotation", 0.0));
   PF(p, 0x50, FVal(e, "startradius", 0.0));
   PF(p, 0x54, FVal(e, "endradius", 0.0));

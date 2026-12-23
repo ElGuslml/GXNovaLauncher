@@ -49,8 +49,18 @@ struct Image {
   std::vector<uint8_t> rgba;
   int width = 0;
   int height = 0;
+  bool mips = false;  // the file has smaller copies of it too
 };
 Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key);
+// A volume of one channel of 8 bits from the same dictionary (the engine's noise), by rows and then layers; empty when it
+// is not there or another kind.
+struct Volume {
+  std::vector<uint8_t> values;
+  int width = 0;
+  int height = 0;
+  int depth = 0;
+};
+Volume DecodeVolume(std::span<const uint8_t> texture, uint32_t key);
 // The picture as a PNG file in memory (stb_image_write's), without its alpha when `opaque`; empty if it fails.
 std::vector<uint8_t> EncodePng(const Image& image, bool opaque);
 

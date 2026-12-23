@@ -62,17 +62,25 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/gh_options.cpp"
       "${module}/gh_texts.cpp"
       "${module}/page_highway.cpp"
+      "${module}/page_gem_colors.cpp"
+      "${module}/gem_profiles.cpp"
       "${module}/highway.cpp"
+      "${module}/highway_scene.cpp"
+      "${module}/highway_render.cpp"
       "${module}/page_characters.cpp"
       "${module}/page_custom.cpp"
       "${module}/page_custom_songs.cpp"
       "${module}/page_song_generation.cpp"
       "${module}/page_rescan.cpp"
+      "${module}/page_dlc_charts.cpp"
       "${module}/page_custom_board.cpp"
       "${module}/page_custom_songs_board.cpp"
       "${module}/clonehero_import.cpp"
       "${module}/playlists.cpp"
+      "${module}/dlc_charts.cpp"
       "${module}/dlc_index.cpp"
+      "${module}/setlists.cpp"
+      "${module}/page_setlists_board.cpp"
       "${module}/rockband_import.cpp"
       "${module}/rb_face.cpp"
       "${module}/backing_voices.cpp"
@@ -93,6 +101,7 @@ function(recomp_launcher_add_guitar_hero target)
       "${module}/drum_hits.cpp"
       "${module}/lip_sync.cpp"
       "${module}/song_import.cpp"
+      "${module}/wtde_song.cpp"
       "${module}/stage_show.cpp"
       "${module}/venue_import.cpp"
       "${module}/vocal_chart.cpp"
@@ -105,8 +114,9 @@ function(recomp_launcher_add_guitar_hero target)
       "${dir}/thirdparty/meshoptimizer/simplifier.cpp"
       "${dir}/thirdparty/meshoptimizer/allocator.cpp")
   if(APPLE)
-    target_sources(${target} PRIVATE "${module}/character_preview_mac.mm")
-    set_source_files_properties("${module}/character_preview_mac.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set(objective "${module}/character_preview_mac.mm" "${module}/highway_render_mac.mm")
+    target_sources(${target} PRIVATE ${objective})
+    set_source_files_properties(${objective} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   endif()
   target_include_directories(${target} PRIVATE "${module}" "${dir}/thirdparty/meshoptimizer"
       "${dir}/thirdparty/onnxruntime")

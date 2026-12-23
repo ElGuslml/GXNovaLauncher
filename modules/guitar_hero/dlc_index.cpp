@@ -14,9 +14,11 @@
 #include <unordered_set>
 
 #include "dlc.h"
+#include "game.h"
 #include "gh_formats.h"
 #include "gh_qb_files.h"
 #include "qb_script.h"
+#include "setlists.h"
 
 namespace launcher {
 
@@ -162,9 +164,9 @@ ghqb::Entry MakeEntry(uint32_t kind, uint32_t full, uint32_t name, Bytes data) {
 }
 
 // What the folder was made of: the format, the disc's scripts and each source's index files (size, time).
-std::string Fingerprint(const std::vector<fs::path>& sources, const fs::path& pab) {
+std::string Fingerprint(const std::vector<fs::path>& sources, const fs::path& pab, const fs::path& exe_dir) {
   std::string out = "# The launcher's content index of every package: its sources.\n";
-  out += "format 2\n";  // 2: songlist_sources.txt
+  out += "format 3\n";  // 2: songlist_sources.txt; 3: the player's sources
   auto stamp = [&out](const fs::path& p) {
     std::error_code ec;
     const uintmax_t size = fs::file_size(p, ec);
@@ -172,6 +174,10 @@ std::string Fingerprint(const std::vector<fs::path>& sources, const fs::path& pa
     out += U8(p) + "|" + std::to_string(size) + "|" + std::to_string(time) + "\n";
   };
   stamp(pab);
+  if (game::kSetlistManager) {
+    stamp(SetlistSourcesFile(exe_dir));
+    stamp(SetlistSongsFile(exe_dir));
+  }
   for (const fs::path& source : sources) {
     std::error_code ec;
     if (fs::is_directory(source, ec)) {
@@ -228,7 +234,7 @@ DlcIndexResult BuildDlcIndex(const fs::path& exe_dir, const fs::path& game_data)
   try {
     const fs::path pak_dir = game_data / "data" / "compressed" / "PAK";
     const std::vector<fs::path> sources = GameContentSources(exe_dir);
-    const std::string fingerprint = Fingerprint(sources, pak_dir / "qb.pab.xen");
+    const std::string fingerprint = Fingerprint(sources, pak_dir / "qb.pab.xen", exe_dir);
     {
       std::error_code ec;
       const bool complete = fs::exists(folder / "sources.txt", ec) &&
@@ -268,7 +274,9 @@ DlcIndexResult BuildDlcIndex(const fs::path& exe_dir, const fs::path& game_data)
                                "), not below ours: the game may load it instead");
       }
     }
-    if (indexes.size() < 2) {
+    // One index alone needs merging with nothing, but for the songs the player moved to other sources.
+    const Setlists setlists = game::kSetlistManager ? LoadSetlists(exe_dir) : Setlists{};
+    if (indexes.empty() || (indexes.size() < 2 && setlists.songs.empty())) {
       return finish(DlcIndexResult::State::kNone,
                     std::to_string(indexes.size()) + " package index: nothing to merge (the game loads it)");
     }
@@ -419,6 +427,34 @@ DlcIndexResult BuildDlcIndex(const fs::path& exe_dir, const fs::path& game_data)
                              " song list source(s) of a package's gh_songlist not on the disc: left out");
     }
 
+    // The songs the player moved (setlists.h): out of the downloaded songs' list and props, into their source's.
+    struct Moved {
+      uint32_t crc = 0;
+      List list;
+      Props props;
+    };
+    std::vector<Moved> moved;
+    if (const auto l = lists.find(K(kSetlistsFrom)); l != lists.end() && !setlists.songs.empty()) {
+      if (const auto q = props.find(K(kSetlistsFromProps)); q != props.end()) {
+        for (uint32_t crc : setlists.Used()) {
+          Moved m{.crc = crc};
+          m.list.f3 = l->second.f3;
+          for (uint32_t song : l->second.names) {
+            const auto it = setlists.songs.find(song);
+            const auto props_of = q->second.songs.find(song);
+            if (it == setlists.songs.end() || it->second != crc || props_of == q->second.songs.end()) continue;
+            m.list.names.push_back(song);
+            m.props.order.push_back(song);
+            m.props.songs[song] = props_of->second;
+          }
+          if (m.list.names.empty()) continue;
+          std::erase_if(l->second.names, [&m](uint32_t song) { return m.props.songs.count(song) != 0; });
+          std::erase_if(q->second.order, [&m](uint32_t song) { return m.props.songs.count(song) != 0; });
+          moved.push_back(std::move(m));
+        }
+      }
+    }
+
     // The items: a list or props that comes out as the disc's is not written.
     std::vector<ghqb::OutItem> out;
     int as_disc = 0;
@@ -443,6 +479,15 @@ DlcIndexResult BuildDlcIndex(const fs::path& exe_dir, const fs::path& game_data)
       songs += v->comps.size();
       out.push_back({key, kStruct, v, {}});
     }
+    size_t songs_moved = 0;
+    for (const Moved& m : moved) {
+      auto v = std::make_shared<qb::Value>();
+      for (uint32_t song : m.props.order) v->comps.push_back(m.props.songs.at(song));
+      songs += v->comps.size();
+      songs_moved += v->comps.size();
+      out.push_back({K(SetlistListName(m.crc)), kArray, NamesArray(m.list.f3, m.list.names), {}});
+      out.push_back({K(SetlistPropsName(m.crc)), kStruct, v, {}});
+    }
     for (uint32_t key : item_order) out.push_back(std::move(items[key]));
     std::unordered_set<uint32_t> used;
     for (const ghqb::OutItem& it : out) {
@@ -457,6 +502,19 @@ DlcIndexResult BuildDlcIndex(const fs::path& exe_dir, const fs::path& game_data)
       std::snprintf(line, sizeof line, "%08x frontend_desc=%08x icon=%08x\n", crc, l.desc, l.icon);
       sources_file += line;
       if (l.desc) used.insert(l.desc);
+    }
+    if (!moved.empty()) {
+      sources_file +=
+          "# The player's own (the launcher's Setlist Manager): source <crc> list=<key> props=<key> icon=<key or 0> name=<text>\n";
+      for (const Moved& m : moved) {
+        const Setlists::Source& s = setlists.sources.at(m.crc);
+        char line[96];
+        std::snprintf(line, sizeof line, "source %08x list=%08x props=%08x icon=%08x name=", m.crc, K(SetlistListName(m.crc)),
+                      K(SetlistPropsName(m.crc)), s.icon);
+        sources_file += line + s.name + "\n";
+      }
+      result.notes.push_back(std::to_string(songs_moved) + " downloaded songs in " + std::to_string(moved.size()) +
+                             " sources of the player's");
     }
 
     // The text pak, the index pak and the manifest.
@@ -527,7 +585,7 @@ DlcIndexResult BuildDlcIndex(const fs::path& exe_dir, const fs::path& game_data)
     WriteFile(folder / (stem + ".pak.xen"), index_pak);
     WriteFile(folder / (stem + "_text.pak.xen"), text_pak);
     WriteFile(folder / (std::string(manifest_name) + ".pak.xen"), manifest_pak);
-    if (!look_order.empty()) {
+    if (!look_order.empty() || !moved.empty()) {
       WriteFile(folder / "songlist_sources.txt",
                 Span(reinterpret_cast<const uint8_t*>(sources_file.data()), sources_file.size()));
     }

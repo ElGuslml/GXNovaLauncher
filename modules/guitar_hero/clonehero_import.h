@@ -8,7 +8,8 @@
 //   <user data>\clonehero\ids.txt            every id ever given, by its chart's hash; never removed
 //   <user data>\clonehero\drums\<key>.txt    the drummer's hits heard in a song's audio; never removed
 //   <user data>\clonehero\list_names.txt     the names the player gave lists; never removed
-// Rock Band's songs are read the same way, in the player's own packages or out of them (rockband_import.h).
+// Rock Band's songs are read the same way, in the player's own packages or out of them (rockband_import.h), and those
+// made for Guitar Hero World Tour: Definitive Edition, in their folders (wtde_song.h).
 // <user data>\clonehero\scores.txt is the game's (the songs' scores) and is never touched here.
 //
 // Read again (Scan again), only what changed is converted: each song keeps the stamp of its files. A song keeps its id,
@@ -65,6 +66,7 @@ struct CloneHeroSong {
   std::filesystem::path folder;
   std::filesystem::path package;  // a Rock Band song's: the file its audio is in (its folder: the package or the
                                   // songs.dta, and the song's name in it); empty for the others
+  bool wtde = false;     // a song made for World Tour: Definitive Edition
   std::string search;    // its title, artist, album and charter in lower case, without accents
   std::string drum_note; // why the last attempt to hear its drums failed
   bool female = false;   // its singer: the player's choice (singers.txt), else the song's own, else male
@@ -272,7 +274,8 @@ CloneHeroChanges CountCloneHeroChanges(const std::vector<std::filesystem::path>&
 // Whether the library's lists are the playlists (false: written before 2026-12-15, to be scanned again).
 bool CloneHeroHasPlaylists(const std::filesystem::path& folder);
 // The songs on the game's disc (`game_files`: its data/compressed/SONGS/<name>_song.pak.xen): no new id is given the
-// QBKey of one of their names. Read once a launcher, before the first scan.
+// QBKey of one of their names. Read once a launcher, before the first scan. The songs made for World Tour: Definitive
+// Edition are converted with those files too.
 void ReserveCloneHeroIds(const std::filesystem::path& game_files);
 // Takes the songs out of the game: the library and the converted charts (the player's folders, scores and ids stay).
 void RemoveCloneHero(const std::filesystem::path& folder);

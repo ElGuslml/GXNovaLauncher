@@ -86,6 +86,17 @@ int XboxOneGuitarTilt(SDL_JoystickID id);
 inline constexpr int kXboxOneGuitarTiltRest = 0x00;
 inline constexpr int kXboxOneGuitarTiltFull = 0xD0;
 
+// Before SDL's gamepad subsystem starts: the PS4 Rock Band guitars' USB IDs (the Mad Catz Stratocaster's, PDP Jaguar's
+// and Riffmaster's dongles, CRKD's Gibson SG) named as PS4 controllers in SDL_HINT_GAMECONTROLLERTYPE, as the SDK does.
+// SDL's PS4 driver took another vendor's controller only after Sony's third-party feature report answered; the
+// Stratocaster's dongle did not, and SDL left it to DirectInput without a mapping: the Controls page did not list it
+// (GHWoRRecomp issue #23).
+void UsePlayStationGuitarDongles();
+// One of those SDL reads as a plain PS4 controller (no guitar type): the SDK plays it as a guitar, its whammy bar and
+// tilt from its own reports.
+bool IsPlayStationGuitarDongle(SDL_JoystickID id);
+// SDL's joystick type, a guitar for those.
+SDL_JoystickType JoystickTypeFor(SDL_JoystickID id);
 // A PS4 or PS5 Rock Band guitar SDL reads through its PlayStation drivers, as the SDK's IsPlayStationRockBandGuitar
 // judges it (GHWoRRecomp issue #23): its tilt is the accelerometer's X (its report's byte over 255 times g; SDL also
 // gives it as the right shoulder past 0xF0), and its pickup selector is on the right stick's Y.

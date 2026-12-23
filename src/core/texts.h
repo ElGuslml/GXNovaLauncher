@@ -1069,6 +1069,7 @@ struct Texts {
   const char* gx_dlc_official_intro;
   const char* gx_dlc_import;
   const char* gx_dlc_custom;
+  const char* gx_dlc_setlists;
   const char* gx_dlc_drop_short;
   const char* gx_dlc_grouped;
   const char* gx_dlc_not_this_game;

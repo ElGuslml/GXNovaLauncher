@@ -15,19 +15,70 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - macOS (GHWoRRecomp's docs/technical/macos-launcher.md): the launcher runs there, the same pages and options, as
   `libgxnova.dylib` inside the game's own program (`IN_GAME` required). `platform.h` gives the shared code the few
   Windows calls it uses; the rest is in files of its own: `main_mac.cpp`, `gfx_metal.mm` (Metal), `net_curl.cpp`,
-  `picture_mac.mm` (ImageIO), `character_preview_mac.mm`, `platform_posix.cpp`, `platform_mac.mm`. Its files are in the
+  `picture_mac.mm` (ImageIO), `character_preview_mac.mm`, `highway_render_mac.mm`, `platform_posix.cpp`, `platform_mac.mm`. Its files are in the
   program's folder, or for an .app in ~/Library/Application Support/<game>; the disc's in assets/ beside the .app.
   Defaults there: a window, the game in exclusive fullscreen at 16:9, the keyboard on. Not there: updating the game,
   online play, DLSS and FSR 3.1, GameInput. Drums heard by the AI need `libonnxruntime.dylib` (the CPU only).
   Windows' behavior is meant to be the same; not built there yet.
 - The launcher no longer draws again for SDL's end-of-report events (`SDL_EVENT_JOYSTICK_UPDATE_COMPLETE`,
   `SDL_EVENT_GAMEPAD_UPDATE_COMPLETE`): with a DualSense connected it drew 60 frames a second while idle.
+
+## 4.2.0
+
+- **License: GPL 3.0 only, with additional terms** (`ADDITIONAL-TERMS.md`), instead of MIT, the importers included. A
+  game shared with this launcher has to be open source under GPL 3.0 and keep the credit. Earlier versions stay MIT.
 - The tree is in folders: `include/` (the headers a game includes), `src/core/`, `src/pages/`, `src/services/`,
   `src/ui/` and `modules/guitar_hero/`. A game changes nothing that builds through `RecompLauncher.cmake`; one that
   names a launcher file by its path updates it.
-- A new README, `docs/integrating-a-game.md`, `CONTRIBUTING.md` and GitHub templates. `LICENSE` is the MIT text alone:
-  it carried another project's note.
+- A new README, `docs/integrating-a-game.md`, `CONTRIBUTING.md` and GitHub templates. `LICENSE` no longer carries
+  another project's note.
 - Comments, documents and the files the launcher writes no longer point at private notes of the games' projects.
+- The log says how a failed "Compiling shaders" ended: the process's exit code, how many shaders and pipelines were
+  done, and which of the game's logs has the details.
+- PS4 Rock Band guitars on their USB dongles (the Mad Catz Stratocaster's, PDP Jaguar's and Riffmaster's, CRKD's
+  Gibson SG) are listed in Controls, as guitars: their IDs are named as PS4 controllers for SDL before its gamepads
+  start (`SDL_HINT_GAMECONTROLLERTYPE`, as the SDK does). SDL took another vendor's PS4 controller only after Sony's
+  feature report answered, and the Stratocaster's dongle did not (GHWoRRecomp issue #23). Not tried on the hardware.
+- Guitar Hero: DLC > Import, a game's characters, "In its songs": a "Who plays them" row (Everyone / Bots only / Nobody),
+  the parts a song's band and guest artists take in every imported game, for a game that names its cvar
+  (`game::kAutoAssignCharactersCvar`; GHWoRRecomp issue #30). The game's own menu sets the same value.
+- Guitar Hero: Customize > Highway's preview draws the highway as the game's engine does (`highway_render.h`,
+  `highway_scene.cpp`), for a game whose profile sets `kHighwayScene` (`game_types.h`; Warriors of Rock's). Every
+  sprite of the game's in its place, order and blending, checked against captures of its frames, and a loop of notes
+  that are hit: plain, hammer-ons, taps, open notes, a star phrase and Star Power. The Note effects rows hide their
+  flames, sparks and waves there too. A game without it keeps the approximation, which still says so.
+- Guitar Hero: Customize > Highway > Note colors, for a game whose `kHighwayScene` has a `colors_cvar`: profiles of the
+  notes' colors (`page_gem_colors.cpp`, `gem_profiles.h`), one `.toml` each in `GemColors` in the game's user data
+  folder. The list has the game's own, the player's and the sets of the game's disc (read from the player's files,
+  `HighwayScene::scripts`); the editor has the lanes' notes, rims and buttons, the open note, the star notes, Star Power,
+  the flames and the sparks, with the preview in those colors. Changes are a draft until **Save profile**, which asks
+  the profile's name (with a controller, on the on-screen keyboard). `include/gem_color_profile.h` (what follows from
+  each choice) and `include/gem_color_file.h` (the file) are for the game too, which draws them.
+- Customize > Highway's preview keeps its distance: a highway's scale and length are seen as they are, not enlarged to
+  fill the picture. Star Power's light up the middle follows the scale.
+- A question opened with the mouse takes Enter for its main button, as the button says.
+- Guitar Hero: World Tour's downloaded songs without the official "Guitar Hero World Tour DLC Patch" (or the community's
+  Hendrix package), for a game that sets `kDlcCharts` (`game_types.h`; Warriors of Rock's). Without those packages the
+  game lists the songs, grey, and asks for an update. The launcher looks for them after it reads the DLC folder, and a
+  window says which package is missing and what for: put it in the folder, turn it on when it is there and off, or have
+  the songs converted from the player's own packages (`dlc_charts.h`, `page_dlc_charts.cpp`). They are DLC in the game, in
+  a content folder of the launcher's (`gxnova-dlc-charts`), and their notes are the official package's
+  (`song_official_ghwt_dlc.bin`, numbers only). An official chart that turns up wins, and ours of that song is deleted.
+- Guitar Hero: Custom > Songs reads the songs made for GHWT: Definitive Edition (`wtde_song.h`), in the player's folders
+  beside Clone Hero's and Rock Band's: a folder with its `song.ini` and its `Content`. They have a list of their own in
+  the game, "WT:DE", with their animations, cameras and lights; a song that brings none gets the show made for the
+  other songs. Their audio is read where it is, at the loudness of the game's songs. A `category.ini` names a playlist.
+- Guitar Hero: `gh::DecodeTexture` reads a texture of 16 texels or fewer on a side from its place in the packed mips,
+  and `gh::DecodeVolume` a volume texture.
+- Guitar Hero: the venues of World Tour, GH Metallica, GH Van Halen and GH Smash Hits get the spotlights' light on the stage
+  and the band's shadows in it. Their light snapshots have no projector intensity (a field of GH5's), and it was written as
+  0, without the shadow their light nodes ask for. Import those games' venues again (their importers' version 2).
+  GH Metallica's Meadowlands has yellow paint hidden with an opacity of 0.001, which that light would show: made black.
+- Guitar Hero: **DLC > Setlist Manager**, by Jazzverso, for a game that sets `kSetlistManager` (`game_types.h`; with
+  `kDlcIndex`): the player's downloaded songs told apart in the game's song list by the game they come from. A folder or
+  a package of the DLC folder is given one of 20 games, and its songs move to a source of that game's (`setlists.h`,
+  `page_setlists_board.cpp`). The content index of every package carries each source's list and props, and
+  `songlist_sources.txt` names them for the game to add. Nothing assigned: the index is what it was.
 
 ## 4.1.0
 

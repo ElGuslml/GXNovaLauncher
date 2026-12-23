@@ -238,6 +238,7 @@ extern "C" __attribute__((visibility("default"))) int GXNovaRun(const GXNovaStar
 
   SDL_SetMainReady();
   launcher::UseGamepadMappingsFile();
+  launcher::UsePlayStationGuitarDongles();
   launcher::ChooseGameInputReports();
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
     ShowError(SDL_GetError());

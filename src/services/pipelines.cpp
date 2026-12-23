@@ -148,6 +148,23 @@ std::vector<std::string> DriverIdentities() {
 }
 #endif
 
+// The name of the newest log the game wrote since then, beside the launcher's own; empty if none.
+std::string GameLogSince(std::filesystem::file_time_type since) {
+  std::string newest;
+  std::filesystem::file_time_type newest_time = since;
+  std::error_code error;
+  for (const auto& entry : std::filesystem::directory_iterator(LogFolder(), error)) {
+    const std::filesystem::path name = entry.path().filename();
+    if (name.extension() != L".log" || name.wstring().rfind(L"launcher_", 0) == 0) continue;
+    const auto time = entry.last_write_time(error);
+    if (!error && time >= newest_time) {
+      newest = LogText(name.wstring());
+      newest_time = time;
+    }
+  }
+  return newest;
+}
+
 }  // namespace
 
 bool PipelinesNeedPreparing(const std::filesystem::path& exe_dir) {
@@ -265,8 +282,10 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
                               L" \"--native_x_renderer_prepare_pipelines=" + progress_file.wstring() + L"\"";
   Log("pipelines: compiling them first: %s", LogText(command_line).c_str());
   const auto start = std::chrono::steady_clock::now();
+  const auto start_time = std::filesystem::file_time_type::clock::now();
   State result = State::kFailed;
   std::string note;
+  std::string failure;  // for the log: how the process ended, how far it got, where it says more
   std::string state;
   // The game's tool replaces the file whole: "<state> <done> <total> [<note>]".
   const auto read_progress = [&] {
@@ -281,6 +300,14 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
   };
   // A preparation that has not finished in 15 minutes has failed.
   const auto deadline = start + std::chrono::minutes(15);
+  const auto describe_failure = [&](unsigned long exit_code) {
+    const Progress reached = Get();
+    char text[96];
+    std::snprintf(text, sizeof(text), " (exit code 0x%08lX, %llu of %llu done)", exit_code,
+                  static_cast<unsigned long long>(reached.done), static_cast<unsigned long long>(reached.total));
+    const std::string game_log = GameLogSince(start_time);
+    failure = text + (game_log.empty() ? std::string() : "; the game's log: " + game_log);
+  };
 #ifdef _WIN32
   // Tied to the launcher: closed with it.
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -313,8 +340,11 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
         break;
       }
     }
+    DWORD exit_code = 0;
+    GetExitCodeProcess(process.hProcess, &exit_code);
     CloseHandle(process.hProcess);
     result = skipped ? State::kSkipped : state == "done" ? State::kDone : State::kFailed;
+    if (result == State::kFailed) describe_failure(exit_code);
   } else {
     note = "CreateProcess " + std::to_string(GetLastError());
   }
@@ -339,6 +369,7 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
       }
     }
     result = skipped ? State::kSkipped : state == "done" ? State::kDone : State::kFailed;
+    if (result == State::kFailed) describe_failure(process.ExitCode());
     // The macOS build they were compiled on (PipelinesNeedPreparing), as the game writes it after its own preparation.
     if (result == State::kDone) std::ofstream(SystemStampPath(exe_dir), std::ios::trunc) << SystemBuild() << '\n';
   } else {
@@ -346,10 +377,10 @@ void PipelinePreparation::Run(std::filesystem::path exe_dir, std::wstring argume
   }
 #endif
   std::filesystem::remove(progress_file, error);
-  Log("pipelines: %s after %.1f s%s%s",
+  Log("pipelines: %s after %.1f s%s%s%s",
       result == State::kDone ? "compiled" : result == State::kSkipped ? "skipped by the player" : "failed",
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), note.empty() ? "" : ": ",
-      note.c_str());
+      note.c_str(), failure.c_str());
   std::lock_guard lock(mutex_);
   progress_.state = result;
   progress_.note = note;

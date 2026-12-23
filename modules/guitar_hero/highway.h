@@ -174,7 +174,22 @@ struct Look {
   bool dark = false;         // the community's black highway: the texture's multiplier black
   float opacity = 1.0f;      // the highway's alpha (the venue through it)
   float brightness = 1.0f;   // the picture's darkening, 1 = as it is
+  bool close = false;        // seen as near as it fits, for its notes (highway_render.h); else its size shows
 };
+
+// The game's projection (its src/mods.cpp): rows linear in time whose heights grow as h[i] = (h[i-1] f)^e, normalised
+// over the rows; the perspective times the compression, the length k the same projection continued (e^k).
+struct Shape {
+  std::vector<double> place;  // place[r]: from the far end (0) to the strike line (1) at row r, rows + 1 of them
+  std::vector<double> below;  // the same with a quarter more rows, past the strike line
+  double height = 0.0;
+  double top_width = 0.0;
+  double length = 1.0;        // the length that fits
+  double strike_speed = 1.0;  // the notes' speed at the strike line against the console's (the perspective's)
+};
+// A look's (kept until another is asked for), and a row's place in one of its tables.
+const Shape& ShapeFor(const Look& look);
+double PlaceAt(const std::vector<double>& place, double row);
 
 // The brightness of a darkening's value ("off", "auto", a percent) for a picture of `luminance`, as NativeXRenderer's
 // D177 computes it.

@@ -42,12 +42,12 @@ enum class Page : int {
   kProfiles, kProfile, kProfileGame, kProfileEdit,
   // GXNova's DLC tab (Gustavo's 2026-12-11 design, WoR-DLC-*): kDlc the official DLC, then the module's Import (its
   // source games), a source game's page (what its import brought, switched on and off) and Custom (coming soon); under
-  // the DLC tab, in GXNova's board.
-  kDlcImport, kDlcImportGame, kDlcCustom, kDlcCustomCharacters, kDlcCustomSongs, kCount
+  // the DLC tab, in GXNova's board. kDlcSetlistManager: the downloaded songs told apart by their game (by Jazzverso).
+  kDlcImport, kDlcImportGame, kDlcCustom, kDlcCustomCharacters, kDlcCustomSongs, kDlcSetlistManager, kCount
 };
 // The DLC tab's sections (GXNova): the official DLC and the module's.
 inline constexpr bool IsDlcPage(Page page) {
-  return page == Page::kDlc || (page >= Page::kDlcImport && page <= Page::kDlcCustomSongs);
+  return page == Page::kDlc || (page >= Page::kDlcImport && page <= Page::kDlcSetlistManager);
 }
 // The Settings tab's categories, kDisplay to kSaves.
 inline constexpr bool IsSettingsPage(Page page) { return page >= Page::kDisplay && page <= Page::kSaves; }
@@ -73,6 +73,15 @@ struct SectionLayout {
   float top;         // its first row
   float foot_top;    // the line at its foot, 52 dp high
   float intro_y;     // the intro's line
+};
+
+// A module's notice on the official DLC's page (GXNova's): a card under the folder's, its button, and what its panel says.
+struct DlcNotice {
+  std::string title;
+  std::string text;
+  std::string action;  // empty: no button
+  std::string more;    // the panel's text; empty: `text`
+  bool warning = false;
 };
 
 class App;
@@ -119,7 +128,7 @@ class Module {
   virtual void DrawPanel(Page, const ImRect&) {}
   // Reset (X) on a section: its own options to their defaults, after the game's switches of the section.
   virtual void ResetPage(Page) {}
-  // GXNova's DLC tab (Page::kDlcImport .. kDlcCustom): the page drawn in `window` (the board's, between its two bars;
+  // GXNova's DLC tab (Page::kDlcImport .. kDlcSetlistManager): the page drawn in `window` (the board's, between its two bars;
   // the DLC tab's sections at the left are the common code's, but on kDlcImportGame, whose own column it draws). False:
   // nothing of its own there.
   virtual bool DrawBoard(Page, const ImRect& window) {
@@ -143,6 +152,11 @@ class Module {
     (void)folder;
     return {};
   }
+  // The player's downloadable content was read (dlc.h), or a package switched on or off: called from the UI thread.
+  virtual void DlcRead() {}
+  // Its notice on the official DLC's page, and its button pressed.
+  virtual std::optional<DlcNotice> DlcPageNotice() const { return {}; }
+  virtual void DlcPageNoticePressed() {}
 };
 
 // The launcher's module, its pages on `app`; never null.

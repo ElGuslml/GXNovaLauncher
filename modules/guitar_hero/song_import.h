@@ -18,13 +18,18 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "lip_sync.h"
@@ -63,10 +68,11 @@ struct OfficialSong {
     std::vector<uint8_t> data;  // its elements, encoded as the .note writes them
   };
   struct Notes {
-    std::string section;     // <part><difficulty>instrument
-    std::vector<uint8_t> remove, add;  // 8-byte elements (time, length, bits, accent)
+    std::string section;     // <part><difficulty>instrument, or another of numbers alone
+    std::vector<uint8_t> remove, add;  // its elements (an instrument's: 8 bytes, time, length, bits, accent)
   };
-  // [start, end) of the text of the disc's element `index`: source 'l' its lyric syllables, 'm' its vocal markers.
+  // [start, end) of the text of the disc's element `index`: source 'l' its lyric syllables, 'm' its vocal markers; 'L'
+  // and 'M' the same with the piece's first letter's case changed; 'p' the punctuation mark `index`, no letter.
   struct Piece {
     char source;
     uint16_t index, start, end;
@@ -74,6 +80,7 @@ struct OfficialSong {
   struct TextRow {
     uint32_t time;
     std::vector<Piece> pieces;
+    uint16_t from = 0, copies = 0;  // copies > 0: the section's own elements [from, from + copies) as they are instead
   };
   struct Text {
     std::string section;     // vocallyrics, vocalsmarkers: the whole section
@@ -114,14 +121,68 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
                              const std::function<void(int done, int total)>& progress = {},
                              const std::atomic<bool>* cancel = nullptr);
 
-// --- a song of the player's own (Clone Hero's, clonehero_import.h) ---
+// The manifest of a content folder of songs (format gh6_dlc): its file's name (cmanifest_<the folder's key>.pak.xen) and
+// the file. `display`: the folder's name in the game; `stem`: its content index's ("cdl0": none); `numbers`: its songs'.
+std::pair<std::string, std::vector<uint8_t>> SongFolderManifest(std::string_view display, std::string_view stem,
+                                                                const std::vector<uint32_t>& numbers);
 
+// --- a song in World Tour's format from outside its disc ---
+// (its downloaded songs, dlc_charts.h; GH World Tour: Definitive Edition's custom songs, wtde_songs.h)
+
+// Guitar Hero World Tour's downloaded songs' (song_official_ghwt_dlc.bin): what the official "Guitar Hero World Tour
+// DLC Patch" has otherwise, numbers only, so each song's .note comes out as that package's byte for byte.
+const OfficialTable& GhwtDlcOfficialTable();
+
+struct WtSong {
+  std::string key;   // its name inside the pak, in lower case (songs\<key>.mid.qb)
+  std::string name;  // its name in the game
+  // Its section names (songs/<key>.mid_text.qs) in English, French, Italian, German and Spanish; empty: none.
+  std::array<std::vector<uint8_t>, 5> section_names;
+  const OfficialSong* official = nullptr;
+  bool custom = false;  // a song made by the community: what its compiler left as a stand-in is taken out
+};
 // A section of the .note: its elements' type and size, and the elements.
 struct CustomSection {
   std::string type;
   uint32_t size = 0;
   std::vector<uint8_t> data;
 };
+struct WtSongPak {
+  std::vector<uint8_t> pak;     // <name>_song.pak.xen (b<name>_song.pak.xen in a package)
+  int anims = 0;                // the animations it carries
+  int lost_anims = 0;           // of a community song: those that cannot be converted, left out
+  int clips = 0, lost_clips = 0;  // the clips it plays, and those left out: neither in the song nor in the game
+  std::map<std::string, uint32_t> counts;  // its .note's sections: how many elements each has
+  size_t notes_cut = 0;         // of a community song: notes past kMaxTrackNotes left out
+  bool second_pedal = false;    // its expert drums have the second pedal's notes
+  uint32_t last_ms = 0;         // its last note's end
+  std::vector<uint32_t> own_events;  // its own scripts its events call that the game's list of events lacks
+  // A song made by the community: the events that play one of the band's loops the game has, and those of another
+  // (they play one of the game's); its .note's sections; its note tracks by name (anim, drums, crowd, lightshow,
+  // cameras), empty those it lacks; its section names with their times (ms).
+  int loops = 0, other_loops = 0;
+  std::map<std::string, CustomSection> sections;
+  std::map<std::string, std::vector<uint32_t>> tracks;
+  std::vector<std::pair<uint32_t, std::u16string>> section_names;
+};
+class WtSongConverter {
+ public:
+  // `wor_data`: WoR's own DATA folder. Throws std::runtime_error when the game's files cannot be read.
+  explicit WtSongConverter(const std::filesystem::path& wor_data);
+  ~WtSongConverter();
+  // The song's pak (its own, as it is in the package or the folder) made the game's. Throws std::runtime_error. Several
+  // threads may convert at once.
+  WtSongPak Convert(std::span<const uint8_t> pak, const WtSong& song) const;
+  // Whether the pak has the song of that name.
+  static bool HasSong(std::span<const uint8_t> pak, const std::string& key);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+// --- a song of the player's own (Clone Hero's, clonehero_import.h) ---
+
 struct CustomSong {
   std::string id;  // the song's name in the game: its checksum and the stem of its files
   // The .note's sections by name (<part><difficulty>instrument, fretbar, timesig, guitarmarkers, ...); those left out
@@ -132,6 +193,18 @@ struct CustomSong {
   // The faces' own animations, in order (lip_sync.h): the guitarist's, the bassist's, the drummer's, the singer's.
   std::array<std::vector<FaceClip>, 4> faces;
 };
+// The game keeps the notes of the part a player plays in arrays of 8,192 floats inside its note track (the object
+// sub_8218BF88 works on: arrays at +0x80C4 and +0x100C4, then the track's own fields, +0x180FC an array pointer). A song
+// with more crashed the game as it loaded (a 15-minute solo medley's 9,252 notes). So a
+// section keeps the first kMaxTrackNotes (one under, in case the game adds an entry of its own), and the star power
+// phrases and tap spans that start after the last note kept are left out with them. Every section's entries start with
+// their time in ms (big-endian). `key`: the part and its difficulty ("guitarexpert"). The notes left out.
+constexpr size_t kMaxTrackNotes = 8191;
+size_t CapNotes(std::map<std::string, CustomSection>& sections, const std::string& key);
+
+// The key of a song's bank named `name` ("<song>_1"): GH5's and Warriors of Rock's banks are encrypted with their name's.
+std::vector<uint8_t> SongBankKey(std::string_view name);
+
 // The key a guitar marker names its section by: its text's, as the pak's .qs files write it.
 uint32_t CustomMarkerKey(const std::u16string& name);
 // The song's pak (<id>_song.pak.xen) as the imported songs' are laid out: the .note, the .mid.qb's empty arrays, the

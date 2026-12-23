@@ -70,6 +70,8 @@ void GuitarHero::Poll() {
   PollRescan();
   PollSongGeneration();
   PollDlcIndex();
+  PollDlcCharts();
+  PollSetlists();
 }
 
 void GuitarHero::PollDlcIndex() {
@@ -85,6 +87,8 @@ void GuitarHero::PollDlcIndex() {
 std::vector<const char*> GuitarHero::BusyWith() const {
   std::vector<const char*> busy;
   if (dlc_index_job_.valid()) busy.push_back("the DLC index of every package");
+  if (charts_looking_.valid() || charts_job_) busy.push_back("the downloaded songs' charts");
+  if (setlists_looking_.valid()) busy.push_back("the Setlist Manager's songs");
   if (character_scan_.valid() || character_import_) busy.push_back("the imported characters");
   if (songs_art_loading_.valid()) busy.push_back("an album picture");
   if (game::kHighwayPreview && page_ == Page::kModsHighway) busy.push_back("the highway's preview");
@@ -94,12 +98,12 @@ std::vector<const char*> GuitarHero::BusyWith() const {
 
 bool GuitarHero::Progressing() const {
   return songs_analysis_ || drum_speed_ || generation_job_ || songs_job_ || songs_rescan_ || songs_changes_job_ ||
-         songs_rescan_job_;
+         songs_rescan_job_ || charts_job_;
 }
 
 bool GuitarHero::HoldsPlay() const {
   return character_import_ || songs_job_ || generation_job_ || songs_analysis_ || drum_speed_ || dlc_index_job_.valid() ||
-         songs_rescan_job_;
+         songs_rescan_job_ || charts_looking_.valid() || charts_job_;
 }
 
 void GuitarHero::PreparePlay() {
@@ -124,6 +128,7 @@ void GuitarHero::PreparePlay() {
 void GuitarHero::DrawOverlay() {
   DrawSongAnalysis();
   DrawRescan();
+  DrawDlcCharts();
   if (page_ == Page::kPlay && generation_job_ && !app_.GameRunning()) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 at = viewport->Pos + ImVec2(viewport->Size.x - Px(315), viewport->Size.y - Px(79));
@@ -152,6 +157,13 @@ void GuitarHero::WaitForTasks() {
   FinishSongGeneration();
   WaitLogged(character_scan_, "the imported characters' reading");
   WaitLogged(dlc_index_job_, "the DLC index of every package");
+  WaitLogged(charts_looking_, "the look for the downloaded songs' charts");
+  WaitLogged(setlists_looking_, "the Setlist Manager's look at the packages");
+  // The songs converted until then are kept.
+  if (charts_job_) {
+    charts_job_->cancel = true;
+    WaitLogged(charts_job_->result, "the downloaded songs' charts");
+  }
   // An import stops between two looks, nothing of it left in the Mods folder.
   if (character_import_) {
     Log("closing: the characters' import cancelled");
@@ -171,6 +183,7 @@ void GuitarHero::ReleaseTextures() {
   if (songs_art_ != ImTextureID_Invalid) ui::gfx::DestroyTexture(songs_art_);
   songs_art_ = ImTextureID_Invalid;
   songs_art_shown_ = "-";
+  if (highway_scene_) highway_scene_->Release();
 }
 
 bool GuitarHero::HasPage(Page page) const {
@@ -194,6 +207,8 @@ bool GuitarHero::HasPage(Page page) const {
     case Page::kDlcCustomCharacters:
     case Page::kDlcCustomSongs:
       return kImports;
+    case Page::kDlcSetlistManager:
+      return game::kDlcIndex && game::kSetlistManager;
     default:
       return false;
   }
@@ -202,6 +217,8 @@ bool GuitarHero::HasPage(Page page) const {
 // DLC > Import: how many games an older importer brought (import_versions.h). The first question starts the sources'
 // reading, so the DLC tab says so from any page.
 int GuitarHero::PageBadge(Page page) {
+  // The official DLC: the World Tour songs without their charts.
+  if (page == Page::kDlc) return charts_ && !charts_job_ ? int(charts_->missing.size()) : 0;
   if (!game::kHasModPacks || !game::kCharacterImport || page != Page::kDlcImport) return 0;
   if (!character_sources_) {
     if (!character_scan_.valid()) ReadCharacterSources();
@@ -357,6 +374,19 @@ void GuitarHero::HighwayRows(SettingsRows& rows) {
       rows.Push(std::move(row));
     }
   }
+  // The notes' colours: A opens the profiles (page_gem_colors.cpp).
+  if (game::kHighwayScene.colors_cvar && !app_.old_pages_) {
+    rows.Group(gt().gc_group);
+    OptionRow row;
+    row.id = "gem_colors";
+    row.title = gt().gc_title;
+    row.sub = gt().gc_sub;
+    row.help = gt().gc_help;
+    row.values = {GemColorsName(own_.gem_colors)};
+    row.icon = Icon::kChevronRight;
+    row.activate = [this] { OpenGemColors(); };
+    rows.Push(std::move(row));
+  }
   rows.Group(t_.group_highway_shape);
   rows.Toggles(game::ToggleGroup::kModsHighway);
   rows.Group(t_.group_highway_look);
@@ -495,6 +525,16 @@ std::optional<Hints> GuitarHero::WindowHints() const {
   if (folder_menu_.open) {
     return Hints{{HintKey::kA, t_.hint_select}, {HintKey::kB, t_.cancel}};
   }
+  // Customize > Highway > Note colors: the profiles, or one being edited.
+  if (gems_.open && app_.text_sheet_.open) return std::nullopt;  // the sheet's own, over them
+  if (gems_.open && gems_.editing) {
+    return Hints{{HintKey::kBumpers, gt().gc_hint_part}, {HintKey::kArrows, t_.hint_change}, {HintKey::kX, gt().gc_game_color},
+                 {HintKey::kY, gt().gc_save}, {HintKey::kB, t_.hint_back}};
+  }
+  if (gems_.open) {
+    return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, gt().hint_use}, {HintKey::kX, gt().gc_edit},
+                 {HintKey::kB, t_.close}};
+  }
   // Launcher 3.30: the Highway gallery's (Mods > Highway): five, its own list on LB / RB.
   if (gallery_.open) {
     return Hints{{HintKey::kA, gt().hint_use}, {HintKey::kX, gt().hint_favorite}, {HintKey::kY, gt().hint_dim},
@@ -537,6 +577,14 @@ std::optional<Hints> GuitarHero::PageHints(Page page) const {
     }
   }
   if (page == Page::kDlcCustom) return Hints{{HintKey::kA, gt().gx_open}, {HintKey::kB, t_.hint_back}};
+  if (page == Page::kDlcSetlistManager) {
+    if (setlists_hint_ == 2) {
+      return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, t_.hint_select}, {HintKey::kX, gt().dc_remove},
+                   {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+    }
+    return Hints{{HintKey::kUpDown, t_.hint_navigate}, {HintKey::kA, setlists_hint_ == 1 ? gt().gx_open : t_.hint_select},
+                 {HintKey::kY, t_.more_info}, {HintKey::kB, t_.hint_back}};
+  }
   switch (page) {
     case Page::kModsHighway:
     case Page::kModsStage:
