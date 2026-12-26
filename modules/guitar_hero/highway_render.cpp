@@ -11,9 +11,13 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#else
+#include "posix/gpu_upload.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -46,6 +50,7 @@ constexpr const char* kNoiseName = "noise_32x32x32";
 
 uint32_t TextureKey(const char* name) { return gh::Key(std::string("tex\\models\\highway\\") + name + ".dds"); }
 
+#ifdef _WIN32
 constexpr char kShader[] = R"(
 cbuffer Draw : register(b0) {
   float4 c0, c1, c2;
@@ -105,9 +110,11 @@ void SafeRelease(T*& p) {
     p = nullptr;
   }
 }
+#endif
 
 }  // namespace
 
+#ifdef _WIN32
 struct Renderer::Gpu {
   bool failed = false;
   ID3D11VertexShader* vs = nullptr;
@@ -271,6 +278,13 @@ struct Renderer::Gpu {
            SUCCEEDED(device->CreateShaderResourceView(picture, nullptr, &view));
   }
 };
+#else
+namespace shaders {
+#include "shaders/preview_shaders.inc"
+}  // namespace shaders
+
+#include "highway_render_gpu.inc"
+#endif
 
 Renderer::Renderer() = default;
 
@@ -324,6 +338,7 @@ bool Renderer::Failed() const {
   return (done_ && !ok_) || (gpu_ && gpu_->failed);
 }
 
+#ifdef _WIN32
 bool Renderer::Prepare(ID3D11Device* device, ID3D11DeviceContext* context) {
   if (gpu_) return !gpu_->failed;
   gpu_ = std::make_unique<Gpu>();
@@ -344,6 +359,7 @@ bool Renderer::Prepare(ID3D11Device* device, ID3D11DeviceContext* context) {
   if (!ok) Log("highway preview: not made on this graphics card");
   return ok;
 }
+#endif
 
 ID3D11ShaderResourceView* Renderer::Draw(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height,
                                          const Look& look, const Colors& colors, const Effects& effects,
@@ -378,6 +394,7 @@ ID3D11ShaderResourceView* Renderer::Draw(ID3D11Device* device, ID3D11DeviceConte
   return DrawScene(device, context, width, height, scene_, picture, back);
 }
 
+#ifdef _WIN32
 ID3D11ShaderResourceView* Renderer::DrawScene(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height,
                                               const Scene& scene, ID3D11ShaderResourceView* picture,
                                               const std::array<float, 3>& back, ID3D11ShaderResourceView* under) {
@@ -454,5 +471,8 @@ ID3D11ShaderResourceView* Renderer::DrawScene(ID3D11Device* device, ID3D11Device
   context->OMSetRenderTargets(0, nullptr, nullptr);
   return g.view;
 }
+#else
+#include "highway_render_draw_gpu.inc"
+#endif
 
 }  // namespace launcher::highway
