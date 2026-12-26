@@ -3,6 +3,10 @@
 GXNova Launcher's versions (`include/launcher_version.h`), newest first. Each game shows its own version beside it.
 Versions up to 3.46.0 were released as RecompLauncher. The paths in older entries are of the tree as it was then.
 
+## Unreleased
+
+- Fixed: the graphics settings changed in the game's own menu were undone at the next start from a launcher left open.
+
 ## 4.2.0
 
 - **License: GPL 3.0 only, with additional terms** (`ADDITIONAL-TERMS.md`), instead of MIT, the importers included. A
