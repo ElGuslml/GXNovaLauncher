@@ -11,7 +11,9 @@
 
 // stb_image's zlib decoder: only the PNG path is compiled, which brings it.
 #define STB_IMAGE_IMPLEMENTATION
+#ifdef _WIN32  // elsewhere it also reads the pictures WIC reads there (posix/picture.cpp)
 #define STBI_ONLY_PNG
+#endif
 #define STBI_NO_STDIO
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR

@@ -17,7 +17,9 @@
 #       the game executable reads which profile it runs with (profile_store.h's ForGame): the store's code compiled
 #       into it, without the launcher's UI
 #
-# Windows only: SDL3 and Dear ImGui linked statically, drawn with Direct3D 11, nanosvg for the icons and art.
+# On Windows drawn with Direct3D 11. On POSIX systems <target> is the launcher itself, one program without gxnova.dll,
+# drawn with SDL's GPU API (src/posix, whose windows.h has the part of Win32 the shared code uses); RC and IN_GAME are
+# not used there, and it needs libcurl. SDL3 and Dear ImGui come from the SDK tree, nanosvg draws the icons and art.
 
 set(RECOMP_LAUNCHER_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -81,6 +83,13 @@ function(recomp_launcher_add_import_tool target)
       "${dir}/thirdparty/meshoptimizer" "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/stb" ${ARG_INCLUDE_DIRS})
   recomp_launcher_audio()
   target_link_libraries(${target} PRIVATE recomp_launcher_audio)
+endfunction()
+
+# On POSIX systems: a file of src/posix in place of one that is Windows' (Direct3D, WIC).
+function(recomp_launcher_replace_source target source with)
+  get_target_property(sources ${target} SOURCES)
+  list(TRANSFORM sources REPLACE "^${source}$" "${with}")
+  set_target_properties(${target} PROPERTIES SOURCES "${sources}")
 endfunction()
 
 # The Guitar Hero module (modules/guitar_hero/): the note highway's preview and pictures, the imports from other Guitar Hero
@@ -147,7 +156,12 @@ function(recomp_launcher_add_guitar_hero target)
   target_include_directories(${target} PRIVATE "${module}" "${dir}/thirdparty/meshoptimizer"
       "${dir}/thirdparty/onnxruntime")
   recomp_launcher_audio()
-  target_link_libraries(${target} PRIVATE recomp_launcher_audio dxgi)
+  target_link_libraries(${target} PRIVATE recomp_launcher_audio)
+  if(NOT WIN32)
+    recomp_launcher_replace_source(${target} "${module}/drum_ai.cpp" "${dir}/src/posix/drum_ai.cpp")
+    return()
+  endif()
+  target_link_libraries(${target} PRIVATE dxgi)
 
   set(RECOMP_LAUNCHER_DRUM_AI_DIR "" CACHE PATH "Directory containing the optional drum AI redistributables")
   if(RECOMP_LAUNCHER_DRUM_AI_DIR)
@@ -176,8 +190,14 @@ function(recomp_launcher_add target)
   set(dir "${RECOMP_LAUNCHER_DIR}")
 
   # The launcher: gxnova.dll (gxnova.h).
-  set(dll ${target}_dll)
-  add_library(${dll} SHARED
+  if(WIN32)
+    set(dll ${target}_dll)
+    add_library(${dll} SHARED)
+  else()
+    set(dll ${target})
+    add_executable(${dll})
+  endif()
+  target_sources(${dll} PRIVATE
       "${dir}/src/core/main.cpp"
       "${dir}/src/core/launcher_log.cpp"
       "${dir}/src/core/app.cpp"
@@ -230,9 +250,26 @@ function(recomp_launcher_add target)
       "${dir}/src/ui/keyboard.cpp"
       "${ARG_GAME_DIR}/game.cpp"
       "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_sdl3.cpp"
-      "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp"
-      "${ARG_RC}")
-  set_target_properties(${dll} PROPERTIES OUTPUT_NAME "gxnova" PREFIX "" DEBUG_POSTFIX "" RELWITHDEBINFO_POSTFIX "")
+)
+  if(WIN32)
+    target_sources(${dll} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_dx11.cpp" "${ARG_RC}")
+    set_target_properties(${dll} PROPERTIES OUTPUT_NAME "gxnova" PREFIX "" DEBUG_POSTFIX "" RELWITHDEBINFO_POSTFIX "")
+  else()
+    target_sources(${dll} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui/backends/imgui_impl_sdlgpu3.cpp"
+        "${dir}/src/posix/main_posix.cpp" "${dir}/src/posix/resources.cpp" "${dir}/src/posix/win32.cpp")
+    recomp_launcher_replace_source(${dll} "${dir}/src/ui/gfx.cpp" "${dir}/src/posix/gfx.cpp")
+    recomp_launcher_replace_source(${dll} "${dir}/src/services/picture.cpp" "${dir}/src/posix/picture.cpp")
+    set_target_properties(${dll} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
+    target_include_directories(${dll} PRIVATE "${dir}/src/posix")
+    target_compile_features(${dll} PRIVATE cxx_std_23)
+    target_compile_definitions(${dll} PRIVATE RECOMP_LAUNCHER_POSIX=1 LAUNCHER_FONTS_DIR="${dir}/fonts"
+        LAUNCHER_ART_DIR="${ARG_GAME_DIR}/art")
+    if(EXISTS "${ARG_GAME_DIR}/art/background.jpg")
+      target_compile_definitions(${dll} PRIVATE LAUNCHER_HAS_PICTURE=1)
+    endif()
+    file(GLOB embedded CONFIGURE_DEPENDS "${dir}/fonts/*.ttf" "${ARG_GAME_DIR}/art/*.svg" "${ARG_GAME_DIR}/art/*.jpg")
+    set_source_files_properties("${dir}/src/posix/resources.cpp" PROPERTIES OBJECT_DEPENDS "${embedded}")
+  endif()
   # The module (module.h): one at most, its files in a folder of its own.
   if(NOT ARG_MODULES)
     target_sources(${dll} PRIVATE "${dir}/src/core/module_none.cpp")
@@ -260,7 +297,13 @@ function(recomp_launcher_add target)
     target_include_directories(${dll} PRIVATE "${ARG_SDK_DIR}/thirdparty/imgui")
   endif()
   # SDL3: static before SDK 0.13, its DLL with 0.13 (SDL3.dll, beside the game's executable already).
-  target_link_libraries(${dll} PRIVATE SDL3::SDL3 d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
+  target_link_libraries(${dll} PRIVATE SDL3::SDL3)
+  if(NOT WIN32)
+    find_package(CURL REQUIRED)
+    target_link_libraries(${dll} PRIVATE CURL::libcurl ${CMAKE_DL_LIBS})
+    return()
+  endif()
+  target_link_libraries(${dll} PRIVATE d3d11 dxgi d3dcompiler shcore windowscodecs ole32 winhttp
       bcrypt shell32 secur32 iphlpapi ws2_32 normaliz)
   # Xbox One guitars' tilt through GameInput, as the SDK's SDL driver reads it (an SDK with its GameInput header and
   # reader, the ghmetal line's change 110: src/input/sdl before SDK 0.13, src/hid/sdl3 with it; without them the
@@ -309,5 +352,13 @@ function(recomp_launcher_add_profiles target)
   endif()
   target_sources(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}/src/services/profile_store.cpp")
   target_include_directories(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}/include" "${ARG_SDK_DIR}/thirdparty/tomlplusplus")
-  target_link_libraries(${target} PRIVATE shell32 ole32)
+  if(WIN32)
+    target_link_libraries(${target} PRIVATE shell32 ole32)
+  else()
+    # The part of Win32 the store uses (src/posix), seen by these two files only.
+    target_sources(${target} PRIVATE "${RECOMP_LAUNCHER_DIR}/src/posix/win32.cpp")
+    set_property(SOURCE "${RECOMP_LAUNCHER_DIR}/src/services/profile_store.cpp"
+        "${RECOMP_LAUNCHER_DIR}/src/posix/win32.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES
+        "${RECOMP_LAUNCHER_DIR}/src/posix")
+  endif()
 endfunction()

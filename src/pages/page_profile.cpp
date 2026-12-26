@@ -9,8 +9,13 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 #define SECURITY_WIN32
 #include <security.h>
+#else
+#include <pwd.h>
+#include <unistd.h>
+#endif
 
 #include <SDL3/SDL_dialog.h>
 
@@ -52,6 +57,7 @@ std::string PathUtf8(const std::filesystem::path& path) {
 }
 
 // The Windows user's name for the first profile: the display name ("Gustavo Garcia"), else the account's.
+#ifdef _WIN32
 std::string WindowsUserName() {
   wchar_t name[256];
   ULONG size = ULONG(std::size(name));
@@ -64,6 +70,15 @@ std::string WindowsUserName() {
   }
   return {};
 }
+#else
+std::string WindowsUserName() {
+  const passwd* user = getpwuid(getuid());
+  if (!user) return {};
+  // The whole name, before the first comma (the rest is an address), or else the account's.
+  const std::string name = user->pw_gecos ? std::string(user->pw_gecos).substr(0, std::string(user->pw_gecos).find(',')) : "";
+  return !name.empty() ? name : user->pw_name ? user->pw_name : "";
+}
+#endif
 
 // A dialog's card, `height` pixels high, 150 dp from the window's top (or centred, when it is too tall for that).
 ImRect DialogCard(const ImRect& window, float width_dp, float height, float top_dp) {

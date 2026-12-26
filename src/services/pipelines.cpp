@@ -3,6 +3,9 @@
 #include "pipelines.h"
 
 #include <windows.h>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -52,7 +55,13 @@ std::vector<std::string> DriverIdentities() {
   static bool read = false;
   if (read) return identities;
   read = true;
+#ifdef _WIN32
   HMODULE loader = LoadLibraryW(L"vulkan-1.dll");
+#else
+#define __stdcall
+  void* loader = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+  const auto GetProcAddress = [](void* library, const char* name) { return dlsym(library, name); };
+#endif
   if (!loader) return identities;
   struct ApplicationInfo {
     uint32_t type;  // VK_STRUCTURE_TYPE_APPLICATION_INFO = 0

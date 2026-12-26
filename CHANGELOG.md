@@ -5,6 +5,12 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 
 ## Unreleased
 
+- **Linux.** The launcher builds and runs on Linux as one program, without `gxnova.dll`. The pages and services are the
+  same files; `src/posix/` has the part of Win32 they use (its `windows.h` is among the include directories only outside
+  Windows), and SDL's GPU API, stb_image and libcurl take the place of Direct3D 11, WIC and WinHTTP. A game includes
+  `RecompLauncher.cmake` and calls `recomp_launcher_add` on every system, and gives `kLauncherExecutable` without `.exe`
+  there. It needs libcurl's development files. Not there yet: updates from the launcher (the releases are for Windows),
+  the drum charts' AI (the songs get the charts made without it) and crash dumps (the system's core dump instead).
 - Guitar Hero: `gh_import` (`tools/gh_import.cpp`, `recomp_launcher_add_import_tool`), the import of the other games and
   of the DLC folder from the command line, with the launcher's own importers.
 - The controllers a game ignores (`hid.sdl.gamepad_ignore` in its base settings file) are left out in the launcher too,

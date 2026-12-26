@@ -5,8 +5,12 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #include <windows.h>
 #include <wincodec.h>
+#else
+#include "posix/picture_scale.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -54,6 +58,7 @@ Slot g_blurred;
 // WaitForBackdrop had it ready before the window was shown: no fading in.
 bool g_ready_at_start = false;
 
+#ifdef _WIN32
 template <typename T>
 void Free(T*& object) {
   if (object) object->Release();
@@ -107,6 +112,27 @@ Pixels Read(std::string_view file, int width, int height, bool whole) {
   if (com) CoUninitialize();
   return out;
 }
+#else
+// The picture cut to the shape of `width` x `height` and scaled to it; with `whole`, in a window too wide for it, whole
+// at that height.
+Pixels Read(std::string_view file, int width, int height, bool whole) {
+  Pixels out;
+  const std::optional<launcher::Rgba> picture = launcher::DecodeAnyPicture(file);
+  if (!picture) return out;
+  const int w = picture->width, h = picture->height;
+  out.aspect = float(w) / float(h);
+  if (whole && float(width) / float(height) > kWidest) width = int(float(height) * out.aspect + 0.5f);
+  const double scale = std::max(double(width) / double(w), double(height) / double(h));
+  const int cut_w = std::min(w, int(double(width) / scale + 0.5));
+  const int cut_h = std::min(h, int(double(height) / scale + 0.5));
+  launcher::Rgba scaled = launcher::ScalePart(*picture, int(float(w - cut_w) * kAnchorX), int(float(h - cut_h) * kAnchorY),
+                                              cut_w, cut_h, width, height);
+  out.rgba = std::move(scaled.pixels);
+  out.width = width;
+  out.height = height;
+  return out;
+}
+#endif
 
 // CSS "blur(30px) brightness(0.3) saturate(1.2)", then half of the window's color over it.
 Pixels ReadBlurred(std::string_view file, int width) {

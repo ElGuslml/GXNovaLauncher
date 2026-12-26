@@ -771,8 +771,13 @@ void App::SettingsRowsOf(Page page, Options& o, std::vector<OptionRow>& rows) {
       row.apply = [&o](int index) { o.native = index == 0; };
       push(std::move(row));
     }
-    // Xenos draws through the SDK's Direct3D 12 or Vulkan backend.
-    if (!o.native) {
+    // Xenos draws through the SDK's Direct3D 12 or Vulkan backend (only Vulkan outside Windows).
+#ifdef _WIN32
+    constexpr bool kTwoBackends = true;
+#else
+    constexpr bool kTwoBackends = false;
+#endif
+    if (kTwoBackends && !o.native) {
       OptionRow row;
       row.id = "api";
       row.title = t_.graphics_api;

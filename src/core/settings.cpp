@@ -10,8 +10,13 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 #include <dxgi.h>
 #include <shellscalingapi.h>
+#else
+#include <SDL3/SDL.h>
+#include <dlfcn.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -228,6 +233,7 @@ std::string OnlineEndpoint(std::string_view text, int default_port) {
          std::to_string(parts[3]) + ":" + std::to_string(port);
 }
 
+#ifdef _WIN32
 std::vector<GpuAdapter> EnumerateGpus() {
   std::vector<GpuAdapter> gpus;
   IDXGIFactory1* factory = nullptr;
@@ -252,6 +258,47 @@ std::vector<GpuAdapter> EnumerateGpus() {
   factory->Release();
   return gpus;
 }
+#else
+// A PCI device's name in the system's list (hwdata), its marketing one in brackets where it has it.
+std::string PciName(const std::string& vendor, const std::string& device) {
+  std::ifstream list("/usr/share/hwdata/pci.ids");
+  if (!list) list.open("/usr/share/misc/pci.ids");
+  bool inside = false;
+  for (std::string line; std::getline(list, line);) {
+    if (line.empty() || line[0] == '#') continue;
+    if (line[0] != '\t') {
+      if (inside) break;
+      inside = line.compare(0, 4, vendor) == 0;
+    } else if (inside && line.size() > 7 && line[1] != '\t' && line.compare(1, 4, device) == 0) {
+      std::string name = line.substr(7);
+      const size_t open = name.find('['), close = name.rfind(']');
+      return open != std::string::npos && close != std::string::npos && close > open ? name.substr(open + 1, close - open - 1)
+                                                                                     : name;
+    }
+  }
+  return {};
+}
+
+std::vector<GpuAdapter> EnumerateGpus() {
+  std::vector<GpuAdapter> gpus;
+  for (int i = 0; i < 16; ++i) {
+    const std::string card = "/sys/class/drm/card" + std::to_string(i) + "/device/";
+    std::string vendor, device;
+    std::ifstream(card + "vendor") >> vendor;  // "0x1002"
+    std::ifstream(card + "device") >> device;
+    if (vendor.size() != 6 || device.size() != 6) continue;
+    vendor.erase(0, 2);
+    device.erase(0, 2);
+    std::string name = PciName(vendor, device);
+    std::string id = vendor + ":" + device;
+    std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+    if (std::none_of(gpus.begin(), gpus.end(), [&](const GpuAdapter& g) { return g.id == id; })) {
+      gpus.push_back({name.empty() ? id : name, id});
+    }
+  }
+  return gpus;
+}
+#endif
 
 std::vector<game::FrameRate> FrameRates([[maybe_unused]] const Monitor& monitor, [[maybe_unused]] bool any) {
   return std::vector<game::FrameRate>(game::kFrameRates.begin(), game::kFrameRates.end());
@@ -635,7 +682,11 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   if (window_width > 0 && window_height > 0) {
     o.window = {MulDiv(window_width, int(primary_dpi), 96), MulDiv(window_height, int(primary_dpi), 96)};
   }
+#ifdef _WIN32
   o.vulkan = GetString(c, "gpu_backend") == "vulkan";
+#else
+  o.vulkan = true;  // the only one there is
+#endif
   o.vsync = game::kHasNativeXRenderer ? GetString(c, "native_x_renderer_present_mode") != "immediate"
                                       : !GetBool(c, "d3d12_allow_variable_refresh_rate_and_tearing", false);
   if (*game::kFrameRateCvar) {
@@ -878,6 +929,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
 
 namespace {
 
+#ifdef _WIN32
 // Name of each monitor by GDI device (\\.\DISPLAYn), obtained the same way as SDL.
 std::map<std::wstring, std::wstring> MonitorNames() {
   std::map<std::wstring, std::wstring> names;
@@ -910,9 +962,11 @@ std::map<std::wstring, std::wstring> MonitorNames() {
   }
   return names;
 }
+#endif
 
 }  // namespace
 
+#ifdef _WIN32
 std::vector<Monitor> EnumerateMonitors() {
   std::vector<HMONITOR> handles;
   EnumDisplayMonitors(
@@ -979,10 +1033,67 @@ std::vector<Monitor> EnumerateMonitors() {
   }
   return monitors;
 }
+#else
+std::vector<Monitor> EnumerateMonitors() {
+  std::vector<Monitor> monitors;
+  // Asked before the launcher's own SDL_Init (its options come first); the subsystem counts its users.
+  if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+    const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    for (int i = 0; displays && i < count; ++i) {
+      Monitor m;
+      m.primary = displays[i] == primary;
+      const char* name = SDL_GetDisplayName(displays[i]);
+      m.name = name ? name : "";
+      if (SDL_Rect work; SDL_GetDisplayUsableBounds(displays[i], &work)) {
+        m.work_left = work.x;
+        m.work_top = work.y;
+        m.work_right = work.x + work.w;
+        m.work_bottom = work.y + work.h;
+      }
+      const auto size = [](const SDL_DisplayMode& mode) {
+        return Size{int(std::lround(float(mode.w) * mode.pixel_density)), int(std::lround(float(mode.h) * mode.pixel_density))};
+      };
+      if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(displays[i])) {
+        m.size = size(*mode);
+        if (mode->refresh_rate > 1.0f) m.refresh = int(std::lround(mode->refresh_rate));
+        m.modes.push_back(m.size);
+      }
+      int modes = 0;
+      SDL_DisplayMode** list = SDL_GetFullscreenDisplayModes(displays[i], &modes);
+      for (int k = 0; list && k < modes; ++k) {
+        if (std::find(m.modes.begin(), m.modes.end(), size(*list[k])) == m.modes.end()) m.modes.push_back(size(*list[k]));
+      }
+      SDL_free(list);
+      std::sort(m.modes.begin(), m.modes.end(), std::greater<>());
+      monitors.push_back(std::move(m));
+    }
+    SDL_free(displays);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+  }
+  std::stable_partition(monitors.begin(), monitors.end(), [](const Monitor& m) { return m.primary; });
+  if (monitors.empty()) {
+    Monitor m;
+    m.primary = true;
+    m.size = {1280, 720};
+    m.work_right = m.size.first;
+    m.work_bottom = m.size.second;
+    monitors.push_back(m);
+  }
+  return monitors;
+}
+#endif
 
 std::vector<Size> WindowSizes(const Monitor& m, Size keep) {
+#ifdef _WIN32
   RECT frame = {0, 0, 0, 0};
   AdjustWindowRectExForDpi(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0, m.dpi);
+#else
+  constexpr struct {
+    int left = 0, top = 0, right = 0, bottom = 0;
+  } frame;  // the compositor's own
+#endif
   int max_width = (m.work_right - m.work_left) - (frame.right - frame.left);
   int max_height = (m.work_bottom - m.work_top) - (frame.bottom - frame.top);
   std::vector<Size> sizes;
@@ -1218,10 +1329,17 @@ Settings LoadSettings(const std::filesystem::path& exe_dir) {
   // A monitor that is not connected now (a TV) stays chosen: the page shows the primary for it
   // (CurrentMonitor), and the file keeps it unless another one is picked.
   s.window_sizes = WindowSizes(s.CurrentMonitor(), s.o.window);
+#ifdef _WIN32
   if (HMODULE vulkan = LoadLibraryW(L"vulkan-1.dll")) {
     s.has_vulkan = true;
     FreeLibrary(vulkan);
   }
+#else
+  if (void* vulkan = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL)) {
+    s.has_vulkan = true;
+    dlclose(vulkan);
+  }
+#endif
   s.o.vulkan = s.o.vulkan && s.has_vulkan;
   s.o.native = s.o.native && s.has_vulkan;
   s.FitFrameRate();

@@ -2,10 +2,15 @@
 
 #include "texts.h"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cstdlib>
+#include <string_view>
+#endif
 
 namespace launcher {
 namespace {
@@ -5809,6 +5814,7 @@ const Texts kItalian = {
 }  // namespace
 
 uint32_t SystemLanguage() {
+#ifdef _WIN32
   switch (PRIMARYLANGID(GetUserDefaultUILanguage())) {
     case LANG_GERMAN:
       return 3;
@@ -5821,6 +5827,21 @@ uint32_t SystemLanguage() {
     default:
       return 1;
   }
+#else
+  // The messages' locale ("es_CO.UTF-8"): the first of these that is set decides, as in POSIX.
+  for (const char* name : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+    const char* value = std::getenv(name);
+    if (!value || !*value) continue;
+    const std::string_view locale(value);
+    const std::string_view language = locale.substr(0, locale.find_first_of("_.@"));
+    if (language == "de") return 3;
+    if (language == "fr") return 4;
+    if (language == "es") return 5;
+    if (language == "it") return 6;
+    return 1;
+  }
+  return 1;
+#endif
 }
 
 uint32_t TextsLanguage(uint32_t chosen) {
