@@ -5,6 +5,8 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 
 ## Unreleased
 
+- Guitar Hero: `gh_import` (`tools/gh_import.cpp`, `recomp_launcher_add_import_tool`), the import of the other games and
+  of the DLC folder from the command line, with the launcher's own importers.
 - The controllers a game ignores (`hid.sdl.gamepad_ignore` in its base settings file) are left out in the launcher too,
   and the game's `hid.sdl.mappings_file` is read. An adapter whose empty port reads as a stick held all the way over
   kept the pages from answering anything else. A game that sets neither sees no change.

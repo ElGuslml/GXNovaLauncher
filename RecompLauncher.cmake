@@ -48,6 +48,41 @@ function(recomp_launcher_audio)
   target_link_libraries(recomp_launcher_audio PRIVATE recomp_launcher_opus)
 endfunction()
 
+# gh_import: DLC > Import from the command line (tools/gh_import.cpp), for the systems without the launcher's window.
+function(recomp_launcher_add_import_tool target)
+  cmake_parse_arguments(ARG "" "SDK_DIR" "INCLUDE_DIRS" ${ARGN})
+  set(dir "${RECOMP_LAUNCHER_DIR}")
+  set(module "${dir}/modules/guitar_hero")
+  add_executable(${target}
+      "${dir}/tools/gh_import.cpp"
+      "${dir}/src/services/dlc.cpp"
+      "${dir}/src/services/iso.cpp"
+      "${module}/character_import.cpp"
+      "${module}/dlc_index.cpp"
+      "${module}/gh_formats.cpp"
+      "${module}/gh_models.cpp"
+      "${module}/gh_qb_files.cpp"
+      "${module}/hair_cloth.cpp"
+      "${module}/highway_import.cpp"
+      "${module}/import_versions.cpp"
+      "${module}/qb_script.cpp"
+      "${module}/setlists.cpp"
+      "${module}/ska_v0.cpp"
+      "${module}/song_import.cpp"
+      "${module}/venue_import.cpp"
+      "${module}/venue_wt_anims.cpp"
+      "${module}/venue_wt_models.cpp"
+      "${module}/wtde_skin.cpp"
+      "${module}/xenos_tex.cpp"
+      "${dir}/thirdparty/meshoptimizer/simplifier.cpp"
+      "${dir}/thirdparty/meshoptimizer/allocator.cpp")
+  target_compile_features(${target} PRIVATE cxx_std_23)
+  target_include_directories(${target} PRIVATE "${module}" ${RECOMP_LAUNCHER_INCLUDE_DIRS}
+      "${dir}/thirdparty/meshoptimizer" "${dir}/thirdparty/stb" "${ARG_SDK_DIR}/thirdparty/stb" ${ARG_INCLUDE_DIRS})
+  recomp_launcher_audio()
+  target_link_libraries(${target} PRIVATE recomp_launcher_audio)
+endfunction()
+
 # The Guitar Hero module (modules/guitar_hero/): the note highway's preview and pictures, the imports from other Guitar Hero
 # games, the Custom tab.
 function(recomp_launcher_add_guitar_hero target)

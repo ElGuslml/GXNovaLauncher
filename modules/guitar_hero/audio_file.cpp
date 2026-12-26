@@ -28,6 +28,20 @@
 #endif
 
 namespace launcher {
+namespace {
+
+// Files over 2 GB, by the system's own names.
+#ifdef _WIN32
+std::FILE* OpenFile(const std::filesystem::path& path) { return _wfopen(path.c_str(), L"rb"); }
+int SeekFile(std::FILE* file, int64_t offset, int whence) { return _fseeki64(file, offset, whence); }
+int64_t TellFile(std::FILE* file) { return _ftelli64(file); }
+#else
+std::FILE* OpenFile(const std::filesystem::path& path) { return std::fopen(path.c_str(), "rb"); }
+int SeekFile(std::FILE* file, int64_t offset, int whence) { return fseeko(file, off_t(offset), whence); }
+int64_t TellFile(std::FILE* file) { return ftello(file); }
+#endif
+
+}  // namespace
 
 // vorbis.cpp: its decoder of a file (which it closes); null when it is not one.
 stb_vorbis* OpenVorbis(std::unique_ptr<SpanFile> file);
@@ -35,15 +49,15 @@ stb_vorbis* OpenVorbis(std::unique_ptr<SpanFile> file);
 // --- SpanFile ------------------------------------------------------------------------------------------------------------
 
 std::unique_ptr<SpanFile> SpanFile::Open(const FileSpan& span) {
-  std::FILE* file = _wfopen(span.path.c_str(), L"rb");
+  std::FILE* file = OpenFile(span.path);
   if (!file) return nullptr;
   setvbuf(file, nullptr, _IONBF, 0);
   return std::unique_ptr<SpanFile>(new SpanFile(file, span));
 }
 
 SpanFile::SpanFile(std::FILE* file, const FileSpan& span) : file_(file), parts_(span.parts), mask_(span.mask) {
-  if (parts_.empty() && _fseeki64(file_, 0, SEEK_END) == 0) {
-    parts_.push_back({0, uint64_t(std::max<int64_t>(_ftelli64(file_), 0))});
+  if (parts_.empty() && SeekFile(file_, 0, SEEK_END) == 0) {
+    parts_.push_back({0, uint64_t(std::max<int64_t>(TellFile(file_), 0))});
   }
   for (const FilePart& p : parts_) {
     starts_.push_back(size_);
@@ -59,7 +73,7 @@ bool SpanFile::Fill() {
   const size_t i = size_t(std::upper_bound(starts_.begin(), starts_.end(), at_) - starts_.begin()) - 1;
   const uint64_t in = at_ - starts_[i];
   const size_t want = size_t(std::min<uint64_t>(sizeof buffer_, parts_[i].size - in));
-  if (_fseeki64(file_, int64_t(parts_[i].offset + in), SEEK_SET) != 0) return false;
+  if (SeekFile(file_, int64_t(parts_[i].offset + in), SEEK_SET) != 0) return false;
   const size_t got = std::fread(buffer_, 1, want, file_);
   buffer_start_ = at_;
   buffer_end_ = at_ + got;
