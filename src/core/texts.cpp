@@ -2,6 +2,11 @@
 
 #include "texts.h"
 
+#include <deque>
+#include <span>
+#include <string>
+#include <string_view>
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -9,7 +14,6 @@
 #include <windows.h>
 #else
 #include <cstdlib>
-#include <string_view>
 #endif
 
 namespace launcher {
@@ -5811,6 +5815,89 @@ const Texts kItalian = {
     .gx_data_failed_title = "Non è stato possibile spostare tutti i tuoi dati",
 };
 
+#ifndef _WIN32
+// The texts are written for Windows, where most players are; elsewhere what they say of it is the system's. The
+// longer phrases come first; the last ones catch what a new text says.
+struct Phrase {
+  std::string_view windows, here;
+};
+constexpr Phrase kEnglishPhrases[] = {
+    {"Windows default", "System default"},
+    {"the Windows display language", "the system's language"},
+    {"on top of Windows'", "on top of the system's"},
+    {"Windows shows that", "the system may show that"},
+    {"Windows menus", "Arrows + Enter"},
+    {"Windows' ", "the system's "},
+    {"Windows", "the system"},
+    {" With FSR 3.1 or DLSS the upscaler does the antialiasing, and that row is locked.", ""},
+    {"Direct3D 11", "Vulkan"},
+};
+constexpr Phrase kGermanPhrases[] = {
+    {"Windows-Standard", "Systemstandard"},
+    {"Windows-Menüs", "Pfeile + Enter"},
+    {"der Anzeigesprache von Windows", "der Systemsprache"},
+    {"zeigt Windows an", "kann das System anzeigen"},
+    {"in Windows", "im System"},
+    {"von Windows", "des Systems"},
+    {"Windows", "das System"},
+    {" Mit FSR 3.1 oder DLSS übernimmt sie die Kantenglättung, deren Zeile gesperrt wird.", ""},
+    {"Direct3D 11", "Vulkan"},
+};
+constexpr Phrase kFrenchPhrases[] = {
+    {"Par défaut de Windows", "Par défaut du système"},
+    {"celui de Windows par défaut", "celui du système par défaut"},
+    {"Windows par défaut", "Système par défaut"},
+    {"Menus Windows", "Flèches + Entrée"},
+    {"la langue d'affichage de Windows", "la langue du système"},
+    {"Windows indique", "le système peut indiquer"},
+    {"dans Windows", "dans le système"},
+    {"de Windows", "du système"},
+    {"Windows", "le système"},
+    {" Avec FSR 3.1 ou DLSS, elle fait l'anticrénelage, dont la ligne est verrouillée.", ""},
+    {"Direct3D 11", "Vulkan"},
+};
+constexpr Phrase kSpanishPhrases[] = {
+    {"Menús de Windows", "Flechas + Enter"},
+    {"idioma de pantalla de Windows", "idioma del sistema"},
+    {"Windows muestra", "el sistema puede mostrar"},
+    {"en Windows", "en el sistema"},
+    {"de Windows", "del sistema"},
+    {"Windows", "el sistema"},
+    {" Con FSR 3.1 o DLSS, el antialiasing queda a cargo del escalado y se bloquea.", ""},
+    {"Direct3D 11", "Vulkan"},
+};
+constexpr Phrase kItalianPhrases[] = {
+    {"Menu di Windows", "Frecce + Invio"},
+    {"la lingua di visualizzazione di Windows", "la lingua del sistema"},
+    {"Predefinito di Windows", "Predefinito di sistema"},
+    {"predefinito di Windows", "predefinito di sistema"},
+    {"Windows indica", "il sistema può indicare"},
+    {"in Windows", "nel sistema"},
+    {"di Windows", "del sistema"},
+    {"Windows", "il sistema"},
+    {" Con FSR 3.1 o DLSS è l'upscaling a fare l'antialiasing, e la sua riga si blocca.", ""},
+    {"Direct3D 11", "Vulkan"},
+};
+
+Texts ForThisSystem(Texts texts, std::span<const Phrase> phrases) {
+  static std::deque<std::string> kept;  // the changed texts, for as long as the launcher runs
+  auto* entries = reinterpret_cast<const char**>(&texts);
+  for (size_t i = 0; i < sizeof(Texts) / sizeof(const char*); ++i) {
+    if (!entries[i]) continue;
+    std::string text = entries[i];
+    bool changed = false;
+    for (const Phrase& phrase : phrases) {
+      for (size_t at = 0; (at = text.find(phrase.windows, at)) != std::string::npos; at += phrase.here.size()) {
+        text.replace(at, phrase.windows.size(), phrase.here);
+        changed = true;
+      }
+    }
+    if (changed) entries[i] = kept.emplace_back(std::move(text)).c_str();
+  }
+  return texts;
+}
+#endif
+
 }  // namespace
 
 uint32_t SystemLanguage() {
@@ -5859,10 +5946,17 @@ const char* LauncherLanguageName(uint32_t id) {
 }
 
 const Texts& TextsFor(uint32_t language) {
-  static const Texts kGermanComplete = CompleteTexts(kGerman, kEnglish);
-  static const Texts kFrenchComplete = CompleteTexts(kFrench, kEnglish);
-  static const Texts kSpanishComplete = CompleteTexts(kSpanish, kEnglish);
-  static const Texts kItalianComplete = CompleteTexts(kItalian, kEnglish);
+#ifdef _WIN32
+#define SYSTEM_TEXTS(language, texts) texts
+#else
+#define SYSTEM_TEXTS(language, texts) ForThisSystem(texts, k##language##Phrases)
+#endif
+  static const Texts kEnglishComplete = SYSTEM_TEXTS(English, kEnglish);
+  static const Texts kGermanComplete = SYSTEM_TEXTS(German, CompleteTexts(kGerman, kEnglish));
+  static const Texts kFrenchComplete = SYSTEM_TEXTS(French, CompleteTexts(kFrench, kEnglish));
+  static const Texts kSpanishComplete = SYSTEM_TEXTS(Spanish, CompleteTexts(kSpanish, kEnglish));
+  static const Texts kItalianComplete = SYSTEM_TEXTS(Italian, CompleteTexts(kItalian, kEnglish));
+#undef SYSTEM_TEXTS
   switch (language) {
     case 3:
       return kGermanComplete;
@@ -5873,7 +5967,7 @@ const Texts& TextsFor(uint32_t language) {
     case 6:
       return kItalianComplete;
     default:
-      return kEnglish;
+      return kEnglishComplete;
   }
 }
 

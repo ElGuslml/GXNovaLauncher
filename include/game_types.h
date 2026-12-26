@@ -325,7 +325,12 @@ inline constexpr DlcMode kDlcMode = DlcMode::kInstall;
 // Off, FSR 1 and NIS only, and FSR 3.1 or DLSS stays an option of the options file (native_x_renderer_antialiasing =
 // fsr_native, dlaa, fsr_quality, dlss_quality...): the row shows it while it is the one in use, the launcher writes it
 // back as it is, and it goes once the player chooses another.
+// Outside Windows NativeXRenderer has neither.
+#ifdef _WIN32
 inline constexpr bool kOffersTemporalUpscalers = true;
+#else
+inline constexpr bool kOffersTemporalUpscalers = false;
+#endif
 // Read by no launcher since 3.35, kept so that a game.h that sets them still builds: the art's corner that 3.18 to 3.34
 // drew under the pages other than Play (a part of the art, in its own units, at half its size and faint, its top
 // kArtCornerRise dp above the window's bottom). 3.35 draws the whole art there instead, at 9 %.

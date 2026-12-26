@@ -1379,7 +1379,7 @@ bool SaveOptions(const Settings& s) {
        "# window). launcher_window_*: the chosen window size, kept even when playing fullscreen\n"
        "# (window_width/height are not written then: they are the console video mode).\n"
        "# launcher_ui_*: the launcher's own window. launcher_language: its texts' language (1 English,\n"
-       "# 3 German, 4 French, 5 Spanish, 6 Italian; 0 = the Windows display language's).\n";
+       "# 3 German, 4 French, 5 Spanish, 6 Italian; 0 = the system's display language).\n";
   f << "monitor = " << o.monitor << "\n";
   f << "fullscreen = " << boolean(o.display != kWindow) << "\n";
   f << "fullscreen_exclusive = " << boolean(o.display == kFullscreen) << "\n";

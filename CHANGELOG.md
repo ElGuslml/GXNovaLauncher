@@ -16,6 +16,8 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - The controllers a game ignores (`hid.sdl.gamepad_ignore` in its base settings file) are left out in the launcher too,
   and the game's `hid.sdl.mappings_file` is read. An adapter whose empty port reads as a stick held all the way over
   kept the pages from answering anything else. A game that sets neither sees no change.
+- On Linux the texts no longer speak of Windows (its default device, its volume, its language), and Upscaling does not
+  offer FSR 3.1 and DLSS, which NativeXRenderer does not have there.
 
 ## 4.2.0
 
