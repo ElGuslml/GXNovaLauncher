@@ -27,13 +27,21 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 #include <shellscalingapi.h>
+#else
+#include <sys/utsname.h>
+#endif
 
 #include <SDL3/SDL.h>
 #define SDL_MAIN_HANDLED  // wWinMain is this file's; SDL is told with SDL_SetMainReady()
 #include <SDL3/SDL_main.h>
 #include <imgui.h>
+#ifdef _WIN32
 #include <imgui_impl_dx11.h>
+#else
+#include <imgui_impl_sdlgpu3.h>
+#endif
 #include <imgui_impl_sdl3.h>
 
 #include <algorithm>
@@ -192,6 +200,9 @@ class GameProcess {
       job_ = nullptr;
     }
     ResumeThread(process.hThread);
+#ifndef _WIN32
+    started_ = SDL_GetTicks();
+#endif
     CloseHandle(process.hThread);
     process_ = process.hProcess;
     id_ = process.dwProcessId;
@@ -219,6 +230,7 @@ class GameProcess {
 
   // A window of the game is on screen: its own, or a message box it shows before it (a different version of
   // default.xex).
+#ifdef _WIN32
   bool WindowShown() const {
     struct Search {
       DWORD id;
@@ -239,6 +251,14 @@ class GameProcess {
         LPARAM(&search));
     return search.found;
   }
+#else
+  // No program can ask a Wayland compositor for another's windows: the game's is there once it took the keyboard from
+  // the launcher's, or at the latest after a while (a compositor that does not give it to new windows).
+  bool WindowShown() const {
+    const uint64_t since = SDL_GetTicks() - started_;
+    return since > 15'000 || (since > 1'500 && !SDL_GetKeyboardFocus());
+  }
+#endif
 
   void Close() {
     if (process_) CloseHandle(process_);
@@ -253,11 +273,15 @@ class GameProcess {
   HANDLE job_ = nullptr;
   DWORD id_ = 0;
   DWORD error_ = 0;
+#ifndef _WIN32
+  uint64_t started_ = 0;
+#endif
 };
 
 // The launcher's window in front again after the game: Windows lets only the foreground window's thread give the
 // foreground away, so this one joins its input for the moment (the game's window is gone; Big Picture or the
 // desktop has it).
+#ifdef _WIN32
 void BringToFront(HWND hwnd) {
   HWND foreground = GetForegroundWindow();
   DWORD foreground_thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
@@ -283,6 +307,25 @@ std::string WindowsVersion() {
   return std::to_string(version.dwMajorVersion) + "." + std::to_string(version.dwMinorVersion) + "." +
          std::to_string(version.dwBuildNumber);
 }
+#else
+void BringToFront(HWND window) { SDL_RaiseWindow(static_cast<SDL_Window*>(window)); }
+
+std::string WindowsVersion() {
+  utsname system{};
+  return uname(&system) == 0 ? std::string(system.release) : "?";
+}
+#endif
+
+#ifdef _WIN32
+#define LAUNCHER_SYSTEM "Windows"
+constexpr SDL_WindowFlags kWindowPixels = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+bool InFront(HWND hwnd) { return GetForegroundWindow() == hwnd; }
+#else
+#define LAUNCHER_SYSTEM "Linux"
+// The window in the compositor's units, which it scales: the mouse and the pages are then in the same ones.
+constexpr SDL_WindowFlags kWindowPixels = 0;
+bool InFront(HWND window) { return SDL_GetKeyboardFocus() == window; }
+#endif
 
 // The controllers SDL has, in its order.
 void LogGamepads(const char* when) { launcher::Log("controllers %s: %s", when, launcher::ControllersText().c_str()); }
@@ -303,6 +346,7 @@ const char* InputKind(uint32_t type) {
   }
 }
 
+#ifdef _WIN32
 // The window that has the foreground, for the log: its program and class.
 std::string ForegroundText() {
   HWND foreground = GetForegroundWindow();
@@ -324,6 +368,9 @@ std::string ForegroundText() {
   GetClassNameW(foreground, class_name, 128);
   return launcher::LogText(program) + " (" + launcher::LogText(class_name) + ")";
 }
+#else
+std::string ForegroundText() { return SDL_GetKeyboardFocus() ? "the launcher" : "another program's window"; }
+#endif
 
 // Whether an event can change what the launcher shows. A controller's stick or trigger moving inside ImGui's dead zone
 // (8000; a DualSense's sticks move by a few units at rest, all the time) and its sensors and touchpad do not: counted as
@@ -377,14 +424,18 @@ const char* FocusText(SDL_Window* window) {
 
 }  // namespace
 
+#ifdef _WIN32
 extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start) {
   // Physical pixels everywhere (monitors, modes, window) and sharp with display scaling.
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+#else
+extern "C" int GXNovaRun(const GXNovaStart* start) {
+#endif
 
   const std::filesystem::path program = Executable();
   const std::filesystem::path exe_dir = program.parent_path();
   launcher::OpenLog(exe_dir);
-  launcher::Log("%s %s, %s %s, Windows %s", launcher::game::kLauncherName, RECOMP_LAUNCHER_VERSION_STR,
+  launcher::Log("%s %s, %s %s, " LAUNCHER_SYSTEM " %s", launcher::game::kLauncherName, RECOMP_LAUNCHER_VERSION_STR,
                 launcher::game::kRecompExecutable, launcher::game::kVersion, WindowsVersion().c_str());
   launcher::Log("folder: %s", launcher::LogText(exe_dir.wstring()).c_str());
   launcher::Log("opened by %s%s", launcher::LogText(program.filename().wstring()).c_str(),
@@ -414,6 +465,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
 
   // On the monitor of the active window (Big Picture, Explorer...), centered, at the size it had (or the
   // mockup's) times the monitor's scale, and no larger than its work area.
+#ifdef _WIN32
   HMONITOR monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
   MONITORINFO monitor_info = {sizeof(monitor_info)};
   GetMonitorInfoW(monitor, &monitor_info);
@@ -424,6 +476,20 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   if (UINT dpi = 0; SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &dpi))) {
     dpi_scale = float(dpi) / 96.0f;
   }
+#else
+  // The primary monitor's: where a window opens is the compositor's choice.
+  struct {
+    struct {
+      int left = 0, top = 0, right = 0, bottom = 0;
+    } rcMonitor, rcWork;
+  } monitor_info;
+  const auto& work = monitor_info.rcWork;
+  if (SDL_Rect r; SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &r)) monitor_info.rcMonitor = {r.x, r.y, r.x + r.w, r.y + r.h};
+  if (SDL_Rect r; SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &r)) monitor_info.rcWork = {r.x, r.y, r.x + r.w, r.y + r.h};
+  const int work_width = work.right - work.left;
+  const int work_height = work.bottom - work.top;
+  const float dpi_scale = 1.0f;  // the compositor scales the window
+#endif
   launcher::Size logical = settings.o.ui_size.first > 0 && settings.o.ui_size.second > 0
                                ? settings.o.ui_size
                                : launcher::Size{int(kDesignWidth), int(kDesignHeight)};
@@ -438,7 +504,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   window_height = std::max(window_height, min_height);
 
   SDL_Window* window = SDL_CreateWindow(launcher::game::kLauncherName, window_width, window_height,
-                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | kWindowPixels);
   if (!window) {
     ShowError(SDL_GetError());
     SDL_Quit();
@@ -470,7 +536,11 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
     ui::PrefetchBackdrop(width, height);
   }
 
+#ifdef _WIN32
   HWND hwnd = HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+#else
+  HWND hwnd = window;
+#endif
   launcher::Log("window %dx%d on a %dx%d work area at %.0f %%%s%s", window_width, window_height, work_width,
                 work_height, dpi_scale * 100.0f, fullscreen ? ", fullscreen" : "",
                 settings.o.ui_maximized ? ", maximized" : "");
@@ -493,8 +563,16 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   ImGui::GetStyle().FontSizeBase = 16.0f;
   // The widgets draw their own focus ring (ui::FocusRing).
   ImGui::GetStyle().Colors[ImGuiCol_NavCursor] = ImVec4(0, 0, 0, 0);
+#ifdef _WIN32
   ImGui_ImplSDL3_InitForD3D(window);
   ImGui_ImplDX11_Init(ui::gfx::Device(), ui::gfx::Context());
+#else
+  ImGui_ImplSDL3_InitForSDLGPU(window);
+  ImGui_ImplSDLGPU3_InitInfo gpu;
+  gpu.Device = reinterpret_cast<SDL_GPUDevice*>(ui::gfx::Device());
+  gpu.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(gpu.Device, window);
+  ImGui_ImplSDLGPU3_Init(&gpu);
+#endif
   if (!ui::LoadFonts()) {
     ShowError((std::string(launcher::game::kLauncherName) + ": the fonts are missing from the executable.").c_str());
     return 1;
@@ -631,7 +709,7 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
         // The screen as the game left it: a new swap chain (its flips stuck for minutes after the game's exclusive
         // fullscreen, every Present waiting 3 s; launcher 3.11.4).
         ui::gfx::RecreateSwapChain("back from the game");
-        launcher::Log("back: %s, %s", GetForegroundWindow() == hwnd ? "in front" : "NOT in front (another window has it)",
+        launcher::Log("back: %s, %s", InFront(hwnd) ? "in front" : "NOT in front (another window has it)",
                       FocusText(window));
         LogGamepads("after the game");
         returned_at = SDL_GetTicks();
@@ -649,7 +727,11 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
         // Nothing to draw: sleep until the game exits, answering Windows' messages meanwhile, and wake each minute
         // to write the playtime so far (App::GameTick).
         HANDLE process = game.handle();
+#ifdef _WIN32
         MsgWaitForMultipleObjects(1, &process, FALSE, 60'000, QS_ALLINPUT);
+#else
+        WaitForSingleObject(process, 250);
+#endif
         SDL_PumpEvents();
         SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
         continue;
@@ -683,9 +765,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       }
       if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED) {
         const char* name = SDL_GetGamepadNameForID(event.gdevice.which);
-        const bool twin = event.type == SDL_EVENT_GAMEPAD_ADDED && launcher::IsGameInputTwin(event.gdevice.which);
+        const bool left_out = event.type == SDL_EVENT_GAMEPAD_ADDED && launcher::IsLeftOut(event.gdevice.which);
         launcher::Log("controller %s: %s%s", event.type == SDL_EVENT_GAMEPAD_ADDED ? "connected" : "disconnected",
-                      name ? name : "?", twin ? " (GameInput's twin of another: left out)" : "");
+                      name ? name : "?", left_out ? " (left out: ignored in the game's settings, or GameInput's twin of another)" : "");
       }
       if (log_first_input && !app.GameRunning()) {
         if (const char* kind = InputKind(event.type)) {
@@ -805,13 +887,19 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     }
 
+#ifdef _WIN32
     ImGui_ImplDX11_NewFrame();
+#else
+    ImGui_ImplSDLGPU3_NewFrame();
+#endif
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     app.Frame(ImVec2(float(pixel_width), float(pixel_height)));
     ImGui::Render();
     ui::gfx::BeginFrame(ui::col::kBackground);
+#ifdef _WIN32
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+#endif
     ui::gfx::Present();
     last_drawn = SDL_GetTicks();
     // Drawing all the time for 10 s (more than 30 frames a second): which events kept it so.
@@ -863,7 +951,11 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
   app.WaitForTasks();
   app.ReleaseTextures();
   ui::ReleasePictures();
+#ifdef _WIN32
   ImGui_ImplDX11_Shutdown();
+#else
+  ImGui_ImplSDLGPU3_Shutdown();
+#endif
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
   ui::gfx::Shutdown();

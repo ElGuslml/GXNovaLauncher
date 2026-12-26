@@ -174,7 +174,7 @@ int CopyFolder(const fs::path& from, const fs::path& assets) {
   }
   const std::wstring xex = fs::path(game::kDiscExecutable).wstring();
   std::stable_partition(files.begin(), files.end(), [&from, &xex](const fs::path& f) {
-    return !SameFolder(f.parent_path(), from) || _wcsicmp(f.filename().c_str(), xex.c_str()) != 0;
+    return !SameFolder(f.parent_path(), from) || _wcsicmp(f.filename().wstring().c_str(), xex.c_str()) != 0;
   });
   Reporter reporter(0.05f, 0.8f);
   uint64_t done = 0;

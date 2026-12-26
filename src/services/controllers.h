@@ -21,6 +21,8 @@ namespace launcher {
 // the SDK's sdl_input_driver.cpp (EnumerateDevices). As SDL_GetGamepads: an array to SDL_free, `count` set.
 SDL_JoystickID* Gamepads(int* count);
 bool IsGameInputTwin(SDL_JoystickID id);
+// Not in the list: such a twin, or one the game's settings ignore (hid.sdl.gamepad_ignore).
+bool IsLeftOut(SDL_JoystickID id);
 
 // Opens each controller not open yet and closes the ones gone. Call it at the start, back from the game and when one
 // connects or disconnects.
@@ -67,8 +69,8 @@ void RestartGameInput();
 // Xbox One guitar or drum kit is connected (the SDK's CountRawInstruments): with them on, SDL's GameInput driver also
 // takes Xbox 360 instruments and controllers, as gamepads or as well as XInput.
 void ChooseGameInputReports();
-// Before SDL's gamepad subsystem first starts: gamecontrollerdb.txt beside the launcher (the file the game reads, the
-// SDK's hid.sdl.mappings_file default; a release ships one with the raphnet adapters' entries). A controller SDL has
+// Before SDL's gamepad subsystem first starts: the game's settings for its controllers, those it ignores
+// (hid.sdl.gamepad_ignore) and its mappings file (hid.sdl.mappings_file, gamecontrollerdb.txt beside it by default; a release ships one with the raphnet adapters' entries). A controller SDL has
 // no mapping for, such as a Wii guitar through a raphnet USB adapter, is no gamepad without it, and the Controls page
 // did not list it (GHWoRRecomp issue #19; AletheiaXeno's patch). SDL reads the file again each time the subsystem
 // starts; SDL_GAMECONTROLLERCONFIG_FILE in the environment wins.

@@ -3,6 +3,9 @@
 // preferences (backing up at Play, Back up now, the folder), the backups, and the chosen one in the panel with Restore,
 // Pin and Delete. A backup's row: A restores it, X pins or unpins it, Y deletes it. The backups are save_backups.h's.
 
+#ifndef _WIN32
+#include <windows.h>  // localtime_s (posix/)
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

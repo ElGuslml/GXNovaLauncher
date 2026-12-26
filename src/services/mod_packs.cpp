@@ -43,7 +43,7 @@ std::string Utf8(const std::wstring& wide) {
   return text;
 }
 
-std::string Utf8(const fs::path& path) { return Utf8(path.native()); }
+std::string Utf8(const fs::path& path) { return Utf8(path.wstring()); }
 
 fs::path FromUtf8(const std::string& text) {
   if (text.empty()) return {};
@@ -268,7 +268,7 @@ std::vector<std::string> ListFiles(const fs::path& folder, bool* complete = null
   for (; !ec && it != end; it.increment(ec)) {
     const bool regular = it->is_regular_file(ec);
     if (ec) break;
-    if (!regular || IsPartFile(it->path().filename().native())) continue;
+    if (!regular || IsPartFile(it->path().filename().wstring())) continue;
     if (bytes) {
       std::error_code size_ec;
       const uint64_t size = it->file_size(size_ec);
@@ -816,7 +816,7 @@ ModPacks ScanModPacks(const fs::path& exe_dir) {
   std::error_code ec;
   for (fs::directory_iterator it(result.folder, ec), end; !ec && it != end; it.increment(ec)) {
     // The launcher's own folders (a pack being added or replaced) start with a '.'.
-    if (!it->is_directory(ec) || it->path().filename().native().starts_with(L".")) continue;
+    if (!it->is_directory(ec) || it->path().filename().wstring().starts_with(L".")) continue;
     try {
       result.packs.push_back(ReadPack(it->path(), root));
     } catch (...) {
@@ -880,13 +880,13 @@ ModPackRemove RemoveModPack(const fs::path& exe_dir, ModPacks& packs, size_t ind
   std::error_code ec;
   // What an earlier removal left (the launcher's own folders): deleted first, so that this one's name is free.
   for (fs::directory_iterator it(packs.folder, ec), end; !ec && it != end; it.increment(ec)) {
-    if (it->path().filename().native().starts_with(L".removing ")) {
+    if (it->path().filename().wstring().starts_with(L".removing ")) {
       fs::path ignored;
       DeleteTree(it->path(), &ignored);
     }
   }
   const fs::path folder = packs.folder / name;
-  const fs::path removing = packs.folder / (L".removing " + name.native());
+  const fs::path removing = packs.folder / (L".removing " + name.wstring());
   if (!MoveFileExW(folder.c_str(), removing.c_str(), 0)) {
     const DWORD code = GetLastError();
     remove.error = "cannot move " + Utf8(folder) + " (" + std::to_string(code) + ")";
@@ -1113,7 +1113,7 @@ void ModPackPreparation::Run(fs::path exe_dir, std::string folder) {
     std::error_code ec;
     for (fs::recursive_directory_iterator it(files, fs::directory_options::none, ec), end; !ec && it != end;
          it.increment(ec)) {
-      if (it->is_regular_file(ec) && IsPartFile(it->path().filename().native())) fs::remove(it->path(), ec);
+      if (it->is_regular_file(ec) && IsPartFile(it->path().filename().wstring())) fs::remove(it->path(), ec);
     }
     ec.clear();
     // What is left to prepare: each base and each result counted in the progress.

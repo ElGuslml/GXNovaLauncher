@@ -6,8 +6,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 #include <dbghelp.h>
 #include <share.h>
+#endif
 #include <shlobj.h>
 
 #include <algorithm>
@@ -40,10 +42,12 @@ FILE* g_file = nullptr;
 std::filesystem::path g_folder;
 int g_run = 0;
 
+#ifdef _WIN32
 using MiniDumpWriteDumpFunction = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
                                                 PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
 MiniDumpWriteDumpFunction g_write_dump = nullptr;  // loaded with the log: not in a crashed process
 LPTOP_LEVEL_EXCEPTION_FILTER g_previous_filter = nullptr;
+#endif
 
 // "launcher_NNN.log" and "launcher_NNN_<kind>.dmp": NNN, else -1.
 int RunOf(const std::wstring& name) {
@@ -65,6 +69,7 @@ int RunOf(const std::wstring& name) {
   return run;
 }
 
+#ifdef _WIN32
 std::filesystem::path DumpPath(const char* kind) {
   wchar_t name[64];
   std::swprintf(name, std::size(name), L"launcher_%03d_%hs.dmp", g_run, kind);
@@ -113,6 +118,10 @@ LONG WINAPI OnCrash(EXCEPTION_POINTERS* exception) {
   }
   return g_previous_filter ? g_previous_filter(exception) : EXCEPTION_CONTINUE_SEARCH;
 }
+#else
+// No dumps: a crash leaves the system's own core dump (coredumpctl), and the log says what the watchdog saw.
+bool WriteDump(const char*, void*) { return false; }
+#endif
 
 std::atomic<int64_t> g_beat{0};  // steady_clock nanoseconds of the main loop's last pass
 std::atomic<bool> g_waiting{false};
@@ -181,7 +190,12 @@ void WatchdogRun(WatchdogState* state) {
     }
     // Windows' own test: the window's thread has not taken its messages for 5 seconds (and is not waiting for
     // them). A message box, the window being moved or the wait while the game runs take them.
+#ifdef _WIN32
     bool now_hung = hwnd && IsHungAppWindow(hwnd);
+#else
+    bool now_hung = false;  // the heartbeat above says it
+    static_cast<void>(hwnd);
+#endif
     if (now_hung && !hung) {
       hung = true;
       hung_since = now;
@@ -223,7 +237,11 @@ FILE* OpenIn(const std::filesystem::path& folder, int& run_out) {
   std::swprintf(name, std::size(name), L"launcher_%03d.log", run);
   run_out = run;
   // Others may read it while the launcher runs.
+#ifdef _WIN32
   return _wfsopen((folder / name).c_str(), L"wb", _SH_DENYWR);
+#else
+  return std::fopen((folder / name).c_str(), "wbe");
+#endif
 }
 
 }  // namespace
@@ -257,10 +275,12 @@ void OpenLog(const std::filesystem::path& exe_dir) {
     g_folder = folder;
     g_run = run;
   }
+#ifdef _WIN32
   if (HMODULE dbghelp = LoadLibraryW(L"dbghelp.dll")) {
     g_write_dump = reinterpret_cast<MiniDumpWriteDumpFunction>(GetProcAddress(dbghelp, "MiniDumpWriteDump"));
   }
   g_previous_filter = SetUnhandledExceptionFilter(OnCrash);
+#endif
 }
 
 void Log(const char* format, ...) {

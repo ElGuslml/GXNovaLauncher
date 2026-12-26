@@ -4,7 +4,13 @@
 #include "clonehero_import.h"
 
 #include <windows.h>
+#ifdef _WIN32
 #include <winioctl.h>
+#else
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -3061,9 +3067,20 @@ namespace {
 
 unsigned DrumWorkers() {
   const unsigned typical = std::clamp(HardwareThreads() / 2, 1u, 6u);
+#ifdef _WIN32
   MEMORYSTATUSEX memory{};
   memory.dwLength = sizeof memory;
   if (!GlobalMemoryStatusEx(&memory)) return 1;
+#else
+  struct {
+    unsigned long long ullAvailPhys = 0;
+  } memory;
+  std::ifstream info("/proc/meminfo");
+  for (std::string line; std::getline(info, line);) {
+    if (line.starts_with("MemAvailable:")) memory.ullAvailPhys = std::strtoull(line.c_str() + 13, nullptr, 10) << 10;
+  }
+  if (!memory.ullAvailPhys) return 1;
+#endif
   return std::min(typical, unsigned(std::clamp(memory.ullAvailPhys / (300ull << 20), 1ull, 6ull)));
 }
 
@@ -3150,15 +3167,29 @@ void SummarizeSongs(const std::vector<Work>& works, const std::vector<const Bloc
   analysis.samples = std::move(kept);
 }
 
+#ifndef _WIN32
+std::string ProcessorName() {
+  std::ifstream info("/proc/cpuinfo");
+  for (std::string line; std::getline(info, line);) {
+    if (line.starts_with("model name")) return std::string(Trim(std::string_view(line).substr(line.find(':') + 1)));
+  }
+  return {};
+}
+#endif
+
 // What the kept rates are of: the processor, the graphics card the AI runs on and the detectors.
 std::string DrumRatesKey() {
   std::string processor;
+#ifdef _WIN32
   wchar_t name[128] = {};
   DWORD size = sizeof name;
   if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
                    RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS) {
     processor = Plain(NarrowOf(name));
   }
+#else
+  processor = Plain(ProcessorName());
+#endif
   return OneLine(processor + ", " + std::to_string(HardwareThreads()) + " threads; " + DrumAiAdapter() + "; plain " +
                  std::to_string(kDrumHitsVersion) + ", ai " + std::to_string(kDrumHitsAiVersion));
 }
@@ -3276,6 +3307,7 @@ struct Drive {
   bool spinning = false;
 };
 
+#ifdef _WIN32
 Drive DriveOf(const fs::path& dir) {
   Drive d;
   wchar_t volume[MAX_PATH] = {};
@@ -3301,16 +3333,39 @@ Drive DriveOf(const fs::path& dir) {
   }
   return d;
 }
+#else
+Drive DriveOf(const fs::path& dir) {
+  Drive d;
+  struct stat info{};
+  if (stat(dir.c_str(), &info) != 0) return d;
+  const std::string number = std::to_string(major(info.st_dev)) + ":" + std::to_string(minor(info.st_dev));
+  d.key = "dev " + number;
+  // A partition has it in its disk's folder; a file system without a block device of its own (Btrfs) says nothing.
+  const fs::path device = "/sys/dev/block/" + number;
+  for (const char* place : {"queue/rotational", "../queue/rotational"}) {
+    int spinning = 0;
+    if (std::ifstream(fs::weakly_canonical(device) / place) >> spinning) {
+      d.spinning = spinning == 1;
+      break;
+    }
+  }
+  return d;
+}
+#endif
 
 // What the kept rates are of: the processor and its threads.
 std::string ScanRatesKey() {
   std::string processor;
+#ifdef _WIN32
   wchar_t name[128] = {};
   DWORD size = sizeof name;
   if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
                    RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS) {
     processor = Plain(NarrowOf(name));
   }
+#else
+  processor = Plain(ProcessorName());
+#endif
   return OneLine(processor + ", " + std::to_string(HardwareThreads()) + " threads");
 }
 

@@ -97,7 +97,9 @@ std::vector<App::SettingsSection> App::SettingsSections() const {
   if (has_effects) sections.push_back({Page::kEffects, t_.nav_effects, Icon::kSparkles});
   sections.push_back({Page::kAudio, t_.nav_audio, Icon::kSpeaker});
   sections.push_back({Page::kSaves, t_.nav_saves, Icon::kDrive});
+#ifdef _WIN32  // the releases the launcher updates to are for Windows
   sections.push_back({Page::kUpdates, t_.nav_updates, Icon::kDownload});
+#endif
   return sections;
 }
 

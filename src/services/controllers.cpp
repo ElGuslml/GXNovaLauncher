@@ -21,6 +21,7 @@
 
 #include "game.h"
 #include "launcher_log.h"
+#include "settings.h"
 
 #if defined(LAUNCHER_HAS_GAMEINPUT)
 #include "gameinput_instruments.h"
@@ -156,7 +157,31 @@ std::vector<SDL_JoystickID> Twins(const SDL_JoystickID* pads, int count) {
   return twins;
 }
 
+// The game's hid.sdl.gamepad_ignore, its entries in lower case: the controllers the game leaves out, by GUID or serial
+// number (the SDK's IsIgnored). An adapter's empty port can read as a stick held all the way over, which kept the menus
+// from answering anything else.
+std::vector<std::string> g_ignored;
+
+std::string LowerText(std::string text) {
+  for (char& c : text) c = char(SDL_tolower(static_cast<unsigned char>(c)));
+  return text;
+}
+
+bool IsIgnored(SDL_JoystickID id) {
+  if (g_ignored.empty()) return false;
+  char guid[33] = {};
+  SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof(guid));
+  if (std::find(g_ignored.begin(), g_ignored.end(), LowerText(guid)) != g_ignored.end()) return true;
+  SDL_Joystick* joystick = SDL_OpenJoystick(id);  // SDL gives the serial number of an open one only
+  const char* serial = joystick ? SDL_GetJoystickSerial(joystick) : nullptr;
+  const bool ignored = serial && *serial && std::find(g_ignored.begin(), g_ignored.end(), LowerText(serial)) != g_ignored.end();
+  if (joystick) SDL_CloseJoystick(joystick);
+  return ignored;
+}
+
 }  // namespace
+
+bool IsLeftOut(SDL_JoystickID id) { return IsIgnored(id) || IsGameInputTwin(id); }
 
 bool IsGameInputTwin(SDL_JoystickID id) {
   int count = 0;
@@ -172,7 +197,7 @@ SDL_JoystickID* Gamepads(int* count) {
   const std::vector<SDL_JoystickID> twins = Twins(pads, all);
   int kept = 0;
   for (int i = 0; pads && i < all; ++i) {
-    if (std::find(twins.begin(), twins.end(), pads[i]) == twins.end()) pads[kept++] = pads[i];
+    if (std::find(twins.begin(), twins.end(), pads[i]) == twins.end() && !IsIgnored(pads[i])) pads[kept++] = pads[i];
   }
   if (pads) pads[kept] = 0;  // SDL's array ends with a 0
   if (count) *count = kept;
@@ -270,7 +295,8 @@ std::string ControllersText() {
     list += std::string(i ? ", " : "") + std::to_string(i + 1) + ". " + (name ? name : "?") + " (" +
             (SDL_IsGamepad(ids[i]) ? (type ? type : "?") : "no gamepad mapping") + ", " +
             KindText(SDL_GetJoystickTypeForID(ids[i])) + ", " + usb + ", " + GuidText(ids[i]) +
-            (SDL_IsGamepad(ids[i]) && IsGameInputTwin(ids[i]) ? ", GameInput's twin: left out" : "") + ")";
+            (SDL_IsGamepad(ids[i]) && IsGameInputTwin(ids[i]) ? ", GameInput's twin: left out" : "") +
+            (IsIgnored(ids[i]) ? ", ignored in the game's settings" : "") + ")";
   }
   SDL_free(ids);
   return list.empty() ? "none" : list;
@@ -296,6 +322,7 @@ bool InstallGameInput() {
   if (!gxnova::ModuleOn(game::kModules, gxnova::Module::kGameInputInstall)) return false;  // gxnova_mode.h
   // msiexec with its progress bar only (/passive): the package installs for the whole PC, so Windows asks for an
   // administrator's consent itself.
+#ifdef _WIN32
   std::wstring parameters = L"/i \"" + (LauncherDir() / L"GameInputRedist.msi").wstring() + L"\" /passive /norestart";
   SHELLEXECUTEINFOW info = {};
   info.cbSize = sizeof(info);
@@ -311,6 +338,9 @@ bool InstallGameInput() {
   g_gameinput_installer = info.hProcess;
   Log("GameInput's installer started");
   return true;
+#else
+  return false;
+#endif
 }
 
 bool GameInputInstallEnded(bool* installed) {
@@ -369,12 +399,29 @@ bool IsXboxOneGuitar(SDL_JoystickID id) {
 }
 
 void UseGamepadMappingsFile() {
-  const std::filesystem::path file = LauncherDir() / L"gamecontrollerdb.txt";
+  // The game's own settings for its controllers (its base settings file), so that the launcher has the same ones.
+  Config config;
+  const std::filesystem::path& data = gxnova::DataFolder();
+  ReadToml((data.empty() ? LauncherDir() : data) / game::kConfigFile, config);
+  g_ignored.clear();
+  const std::string ignored = config["hid.sdl_gamepad_ignore"];
+  for (size_t at = 0; at < ignored.size();) {
+    const size_t end = std::min(ignored.find(',', at), ignored.size());
+    std::string entry = ignored.substr(at, end - at);
+    while (!entry.empty() && entry.front() == ' ') entry.erase(0, 1);
+    while (!entry.empty() && entry.back() == ' ') entry.pop_back();
+    if (!entry.empty()) g_ignored.push_back(LowerText(entry));
+    at = end + 1;
+  }
+  std::filesystem::path file = LauncherDir() / L"gamecontrollerdb.txt";
+  if (const std::string& chosen = config["hid.sdl_mappings_file"]; !chosen.empty()) {
+    file = LauncherDir() / std::filesystem::path(std::u8string(chosen.begin(), chosen.end()));  // an absolute one stays
+  }
   std::error_code error;
   if (!std::filesystem::is_regular_file(file, error)) return;
   const std::u8string path = file.u8string();
   const bool set = SDL_SetHint(SDL_HINT_GAMECONTROLLERCONFIG_FILE, reinterpret_cast<const char*>(path.c_str()));
-  Log("gamecontrollerdb.txt beside the launcher: %s",
+  Log("%s: %s", reinterpret_cast<const char*>(path.c_str()),
       set ? "its controller mappings are used" : "left alone (SDL_GAMECONTROLLERCONFIG_FILE is set)");
 }
 

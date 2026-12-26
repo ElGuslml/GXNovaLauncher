@@ -7,7 +7,9 @@
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#ifdef _WIN32
 #include <wincodec.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -36,6 +38,7 @@ const char* LanguageKey(uint32_t language) {
 }
 
 
+#ifdef _WIN32
 // A PNG (or any image WIC reads) as RGBA pixels.
 bool DecodeImage(IWICImagingFactory* factory, const std::filesystem::path& path, Achievement& out) {
   IWICBitmapDecoder* decoder = nullptr;
@@ -63,6 +66,16 @@ bool DecodeImage(IWICImagingFactory* factory, const std::filesystem::path& path,
   decoder->Release();
   return ok;
 }
+#else
+bool DecodeImage(const std::filesystem::path& path, Achievement& out) {
+  std::optional<Rgba> picture = LoadPicture(path);
+  if (!picture) return false;
+  out.icon = std::move(picture->pixels);
+  out.icon_width = picture->width;
+  out.icon_height = picture->height;
+  return true;
+}
+#endif
 
 // A TOML file, or nullopt when it is missing or cannot be parsed (being written).
 std::optional<toml::table> ReadToml(const std::filesystem::path& path) {
@@ -161,9 +174,13 @@ std::optional<Achievements> LoadAchievementsFrom(const std::filesystem::path& fo
   toml::table unlocks = ReadToml(unlocks_file).value_or(toml::table{});  // none yet
   const toml::table* unlocked = unlocks["unlocked"].as_table();
 
+#ifdef _WIN32
   HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   IWICImagingFactory* factory = nullptr;
   CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+#else
+  constexpr bool factory = true;
+#endif
 
   Achievements result;
   for (const toml::node& node : *list) {
@@ -191,7 +208,11 @@ std::optional<Achievements> LoadAchievementsFrom(const std::filesystem::path& fo
       // Only inside the achievements folder.
       std::filesystem::path relative = path.lexically_normal().lexically_relative(folder.lexically_normal());
       if (!relative.empty() && *relative.begin() != L"..") {
+#ifdef _WIN32
         DecodeImage(factory, path, a);
+#else
+        DecodeImage(path, a);
+#endif
       }
     }
     result.total_gamerscore += a.gamerscore;
@@ -201,12 +222,14 @@ std::optional<Achievements> LoadAchievementsFrom(const std::filesystem::path& fo
     }
     result.items.push_back(std::move(a));
   }
+#ifdef _WIN32
   if (factory) {
     factory->Release();
   }
   if (SUCCEEDED(com)) {
     CoUninitialize();
   }
+#endif
   return result;
 }
 

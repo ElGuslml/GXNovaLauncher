@@ -5,9 +5,13 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#else
+#include "posix/gpu_upload.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -264,6 +268,43 @@ Mat Perspective(float fov_y, float aspect, float zn, float zf) {
   return p;
 }
 
+// What the shaders are given: the view, the light, and each mesh's cutoff and blending.
+struct Constants {
+  float view_projection[16];
+  float light[4];
+  float material[4];
+};
+
+// The look whose corners are `lo` and `hi` in a picture of `width` x `height`, turned by `yaw` and seen from `pitch`.
+Constants ViewOf(const float (&lo)[3], const float (&hi)[3], int width, int height, float yaw, float pitch) {
+  // The camera: around the look's upright axis (y), its whole height in view.
+  const float centre[3] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f,
+                           (lo[2] + hi[2]) * 0.5f};
+  const float tall = std::max(0.1f, hi[1] - lo[1]);
+  const float wide = 0.5f * std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) +
+                                      (hi[2] - lo[2]) * (hi[2] - lo[2]));
+  const float fov = 0.52f;  // about 30 degrees
+  const float aspect = float(width) / float(height);
+  const float distance =
+      std::max(tall * 0.54f / std::tan(fov * 0.5f), wide / (std::tan(fov * 0.5f) * aspect)) + wide;
+  const float eye[3] = {centre[0] + std::sin(yaw) * std::cos(pitch) * distance, centre[1] + std::sin(pitch) * distance,
+                        centre[2] + std::cos(yaw) * std::cos(pitch) * distance};
+  const float up[3] = {0, 1, 0};
+  const Mat view_projection = Mul(LookAt(eye, centre, up), Perspective(fov, aspect, distance * 0.05f, distance * 4.0f));
+  // The light from the viewer's side, above and to the left.
+  float to_eye[3] = {eye[0] - centre[0], 0.0f, eye[2] - centre[2]};
+  Normalize(to_eye);
+  float left[3];
+  Cross(up, to_eye, left);
+  float light[3] = {to_eye[0] - left[0] * 0.45f, 0.65f, to_eye[2] - left[2] * 0.45f};
+  Normalize(light);
+  Constants constants = {};
+  std::memcpy(constants.view_projection, view_projection.m, sizeof(constants.view_projection));
+  constants.light[0] = light[0], constants.light[1] = light[1], constants.light[2] = light[2];
+  return constants;
+}
+
+#ifdef _WIN32
 constexpr char kShader[] = R"(
 #pragma pack_matrix(row_major)
 cbuffer Frame : register(b0) {
@@ -299,6 +340,7 @@ void SafeRelease(T*& p) {
     p = nullptr;
   }
 }
+#endif
 
 }  // namespace
 
@@ -324,6 +366,7 @@ PreviewModel LoadPreviewModel(const std::filesystem::path& pak, const std::files
   return model;
 }
 
+#ifdef _WIN32
 struct CharacterPreview::Gpu {
   struct Mesh {
     ID3D11Buffer* vertices = nullptr;
@@ -468,6 +511,13 @@ struct CharacterPreview::Pipeline {
     return ok;
   }
 };
+#else
+namespace shaders {
+#include "shaders/preview_shaders.inc"
+}  // namespace shaders
+
+#include "character_preview_gpu.inc"
+#endif
 
 CharacterPreview::CharacterPreview() = default;
 CharacterPreview::~CharacterPreview() {
@@ -490,6 +540,7 @@ void CharacterPreview::Show(const std::string& key, const std::filesystem::path&
   loading_ = std::async(std::launch::async, [pak, pab, mesh] { return LoadPreviewModel(pak, pab, mesh); });
 }
 
+#ifdef _WIN32
 void CharacterPreview::Upload(ID3D11Device* device, PreviewModel model) {
   if (!model.error.empty()) {
     error_ = model.error;
@@ -611,28 +662,6 @@ ID3D11ShaderResourceView* CharacterPreview::Draw(ID3D11Device* device, ID3D11Dev
   D3D11_VIEWPORT viewport = {0, 0, float(width), float(height), 0.0f, 1.0f};
   context->RSSetViewports(1, &viewport);
 
-  // The camera: around the look's upright axis (y), its whole height in view.
-  const float centre[3] = {(gpu_->lo[0] + gpu_->hi[0]) * 0.5f, (gpu_->lo[1] + gpu_->hi[1]) * 0.5f,
-                           (gpu_->lo[2] + gpu_->hi[2]) * 0.5f};
-  const float tall = std::max(0.1f, gpu_->hi[1] - gpu_->lo[1]);
-  const float wide = 0.5f * std::sqrt((gpu_->hi[0] - gpu_->lo[0]) * (gpu_->hi[0] - gpu_->lo[0]) +
-                                      (gpu_->hi[2] - gpu_->lo[2]) * (gpu_->hi[2] - gpu_->lo[2]));
-  const float fov = 0.52f;  // about 30 degrees
-  const float aspect = float(width) / float(height);
-  const float distance =
-      std::max(tall * 0.54f / std::tan(fov * 0.5f), wide / (std::tan(fov * 0.5f) * aspect)) + wide;
-  const float eye[3] = {centre[0] + std::sin(yaw) * std::cos(pitch) * distance, centre[1] + std::sin(pitch) * distance,
-                        centre[2] + std::cos(yaw) * std::cos(pitch) * distance};
-  const float up[3] = {0, 1, 0};
-  const Mat view_projection = Mul(LookAt(eye, centre, up), Perspective(fov, aspect, distance * 0.05f, distance * 4.0f));
-  // The light from the viewer's side, above and to the left.
-  float to_eye[3] = {eye[0] - centre[0], 0.0f, eye[2] - centre[2]};
-  Normalize(to_eye);
-  float left[3];
-  Cross(up, to_eye, left);
-  float light[3] = {to_eye[0] - left[0] * 0.45f, 0.65f, to_eye[2] - left[2] * 0.45f};
-  Normalize(light);
-
   Pipeline& p = *pipeline_;
   context->IASetInputLayout(p.layout);
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -643,13 +672,7 @@ ID3D11ShaderResourceView* CharacterPreview::Draw(ID3D11Device* device, ID3D11Dev
   context->PSSetSamplers(0, 1, &p.sampler);
   context->OMSetDepthStencilState(p.depth, 0);
   context->RSSetState(p.raster);
-  struct Constants {
-    float view_projection[16];
-    float light[4];
-    float material[4];
-  } constants;
-  std::memcpy(constants.view_projection, view_projection.m, sizeof(constants.view_projection));
-  constants.light[0] = light[0], constants.light[1] = light[1], constants.light[2] = light[2], constants.light[3] = 0;
+  Constants constants = ViewOf(gpu_->lo, gpu_->hi, width, height, yaw, pitch);
   // In the file's order, as the game draws a skin (the converter puts translucent meshes last).
   for (const Gpu::Mesh& m : gpu_->meshes) {
     constants.material[0] = m.cutoff;
@@ -672,6 +695,7 @@ ID3D11ShaderResourceView* CharacterPreview::Draw(ID3D11Device* device, ID3D11Dev
   if (t.samples > 1) context->ResolveSubresource(t.picture, 0, t.colour, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
   return t.picture_view;
 }
+#endif
 
 void CharacterPreview::Release() {
   gpu_.reset();

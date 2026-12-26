@@ -35,11 +35,16 @@ std::string Utf8(const fs::path& path) {
 
 // A test store (ELGUSLML_RECOMPS_DIR) is used in every mode: nothing to bring then.
 bool TestStore() {
+#ifdef _WIN32
   wchar_t* value = nullptr;
   size_t length = 0;
   const bool set = _wdupenv_s(&value, &length, L"ELGUSLML_RECOMPS_DIR") == 0 && value && *value;
   std::free(value);
   return set;
+#else
+  const char* value = std::getenv("ELGUSLML_RECOMPS_DIR");
+  return value && *value;
+#endif
 }
 
 // The launchers' own write tests leave nothing worth moving.
