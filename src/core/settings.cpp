@@ -1238,6 +1238,13 @@ void ReloadGameRows(Settings& s) {
   const Options read = OptionsFromConfig(config, s.primary_dpi);
   s.o.toggles = read.toggles;
   s.o.choices = read.choices;
+  // The launcher's own rows that a game's menu has too (GH Warriors of Rock's Graphics section).
+  // With DLSS or FSR 3.1 the file has their mode there, and the choice without them stays the launcher's.
+  if (!IsTemporal(s.o.upscaler)) s.o.native_aa = read.native_aa;
+  s.o.anisotropic = read.anisotropic;
+  s.o.shadow_quality = read.shadow_quality;
+  s.o.ambient_occlusion = read.ambient_occlusion;
+  s.o.texture_detail = read.texture_detail;
   // The module's own (Guitar Hero: the highway's picture and its darkening, which GH Warriors of Rock's menu changes).
   LoadModuleOptions(config, s.exe_dir);
 }
