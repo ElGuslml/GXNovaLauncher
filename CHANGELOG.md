@@ -3,6 +3,12 @@
 GXNova Launcher's versions (`include/launcher_version.h`), newest first. Each game shows its own version beside it.
 Versions up to 3.46.0 were released as RecompLauncher. The paths in older entries are of the tree as it was then.
 
+## Unreleased
+
+- The controllers a game ignores (`hid.sdl.gamepad_ignore` in its base settings file) are left out in the launcher too,
+  and the game's `hid.sdl.mappings_file` is read. An adapter whose empty port reads as a stick held all the way over
+  kept the pages from answering anything else. A game that sets neither sees no change.
+
 ## 4.2.0
 
 - **License: GPL 3.0 only, with additional terms** (`ADDITIONAL-TERMS.md`), instead of MIT, the importers included. A

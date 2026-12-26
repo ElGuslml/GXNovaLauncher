@@ -683,9 +683,9 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       }
       if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED) {
         const char* name = SDL_GetGamepadNameForID(event.gdevice.which);
-        const bool twin = event.type == SDL_EVENT_GAMEPAD_ADDED && launcher::IsGameInputTwin(event.gdevice.which);
+        const bool left_out = event.type == SDL_EVENT_GAMEPAD_ADDED && launcher::IsLeftOut(event.gdevice.which);
         launcher::Log("controller %s: %s%s", event.type == SDL_EVENT_GAMEPAD_ADDED ? "connected" : "disconnected",
-                      name ? name : "?", twin ? " (GameInput's twin of another: left out)" : "");
+                      name ? name : "?", left_out ? " (left out: ignored in the game's settings, or GameInput's twin of another)" : "");
       }
       if (log_first_input && !app.GameRunning()) {
         if (const char* kind = InputKind(event.type)) {
