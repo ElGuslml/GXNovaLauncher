@@ -4,7 +4,8 @@
 // - A pack: Mods\<folder>\ with a mod.toml of flat `key = value` lines (format = 1, id, name, version, author,
 //   description, title_id; name_<language> and description_<language> optional), and files\ (whole files at the game
 //   data's relative paths), patches\ (the same paths with .delta, each turning one of the player's own game files into
-//   the pack's), or both.
+//   the pack's), textures\ (game::kModPackTextures: images drawn in place of the game's textures, each named by a
+//   texture's hash, 16 hexadecimal digits and then anything; subfolders too), or several of them.
 // - Preparing a pack applies each patch to the player's file (GameDataRoot) and writes the result into files\.
 //   prepared.txt beside files\ records each one (the patch's size and time, the result's size and SHA-256): a pack
 //   updated is prepared again, one prepared is not read again at every start. A patch refused leaves the results made
@@ -41,7 +42,7 @@ struct ModPack {
     kNone,
     kModToml,     // no readable mod.toml, or one without its format, id or title_id
     kFormat,      // a format other than 1 (`detail`)
-    kEmpty,       // neither files\ nor patches\ holds a file
+    kEmpty,       // neither files\ nor patches\ holds a file, nor textures\ an image
     kPatch,       // a patch that is not one (`detail`: its path)
     kTooLarge,    // a patch whose result would be over kMaxModPatchResult (`detail`: its path)
     kFolderName,  // a folder enabled.txt cannot name: starting with '#' or '.', or starting or ending with a space or
@@ -57,8 +58,9 @@ struct ModPack {
   // The game data's paths it replaces (its files and patches), lower case with '/' separators: two packs on that
   // replace the same file.
   std::vector<std::string> files;
+  std::vector<uint64_t> textures;  // the hashes its textures\ names, sorted: two packs on that replace the same one
   uint64_t prepare_bytes = 0;  // the results still to write (saturating)
-  uint64_t bytes = 0;          // its files\ (GXNova's panel)
+  uint64_t bytes = 0;          // its files\ and textures\ (GXNova's panel)
   bool on = false;             // in enabled.txt
 };
 
@@ -71,6 +73,9 @@ struct ModPacks {
   // In enabled.txt although it cannot be mounted as it is (to be prepared, made for other files or another game,
   // broken, gone): taken out of it by this reading.
   std::vector<std::string> turned_off;
+  // By pack: another one on that replaces a file or a texture it replaces too (the later one's is used), or SIZE_MAX.
+  // Kept by the functions below.
+  std::vector<size_t> clash;
   size_t On() const;
 };
 

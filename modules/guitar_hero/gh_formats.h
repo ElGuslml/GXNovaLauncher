@@ -81,6 +81,8 @@ class ArchiveReader {
  public:
   bool Open(const std::filesystem::path& index, const std::filesystem::path& data);
   std::optional<std::vector<uint8_t>> Read(std::string_view path) const;
+  // The same by its path's key (anim_loops' files: the animation's name's).
+  std::optional<std::vector<uint8_t>> ReadKey(uint32_t full) const;
 
  private:
   std::vector<uint8_t> index_;

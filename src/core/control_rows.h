@@ -1,6 +1,6 @@
 // GXNova's Controls (Gustavo's 2026-12-11 design, WoR-Controles-*): a device's rows as data, built by the pages that
 // know each device (page_controls.cpp a controller's, page_keyboard.cpp the keyboard's, page_microphone.cpp the
-// microphone's) and drawn by page_controls_board.cpp: the rows in the middle, the chosen one's panel at the right.
+// microphone's, page_midi.cpp a MIDI drum kit's) and drawn by page_controls_board.cpp: the rows in the middle, the chosen one's panel at the right.
 
 #pragma once
 
@@ -43,6 +43,8 @@ struct ControlRow {
   std::string affects;  // what it changes elsewhere (the panel's note)
   ImU32 dot = 0;        // a fret's color before the label
   bool child = false;   // under the row above
+  bool reveal = false;  // chosen now (its pad was hit), and brought into view
+  float flash = 0.0f;   // 1 as its pad is hit, down to 0
 
   // kBind: its slots (one, or two: primary and secondary), the slot waiting for a button or a key (-1: none), what
   // the defaults are, and what assigning and clearing a slot do.
@@ -91,7 +93,7 @@ struct ControlRow {
 
 // A device in the Controls tab's list.
 struct ControlDevice {
-  enum class Kind { kPad, kKeyboard, kMicrophone, kGameInput };
+  enum class Kind { kPad, kMidi, kKeyboard, kMicrophone, kGameInput };
   Kind kind = Kind::kPad;
   SDL_JoystickID id = 0;
   SDL_JoystickType joystick = SDL_JOYSTICK_TYPE_GAMEPAD;

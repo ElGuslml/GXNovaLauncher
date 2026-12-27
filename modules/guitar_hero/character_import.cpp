@@ -1460,11 +1460,12 @@ constexpr WtSong kGhmSongs[] = {
     {"theunforgiveniii", 0xA66E82F5, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_Midnight_Eclipse", "MetallicaSacredBlue", "ESP_Explorer_Ken_Lawrence"},
     {"whereverimayroam", 0xC4C7CE24, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH2_Vintage", "MetallicaBlackPBass", "ESP_Explorer_Rusty"},
     {"whiplash", 0x0982AE19, 0x4B58F1D4, "band_metallica", "GHM_Kirk_1", "GHM_Rob_1", "GHM_Lars_1", "GHM_James_1", "", "ESP_KH_Wavecaster", "MetallicaBlueInfection", "ESP_V_Kill_Em_All"},
-    // Songs of other games by the same artists, by WoR's name only: Lemmy sings
-    // Motorhead's with his bass, as Ace of Spades (World Tour's Overkill, its downloadable Jailbait, Iron Fist, Love Me
-    // Like A Reptile); Metallica plays World Tour's Trapped Under Ice (its clips hold the microphone: James without a
-    // guitar) and Death Magnetic's The End Of The Line (no clips of its own: James with his).
-    {"dlc301", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc301", 2},
+    // Songs of other games by the same artists, by WoR's name only: Lemmy sings Motorhead's with his bass, as Ace of
+    // Spades (World Tour's downloadable Jailbait, Iron Fist, Love Me Like A Reptile), but its Overkill without it (its
+    // clips hold the microphone, and the bass floated beside him); Metallica plays World Tour's Trapped Under Ice (its
+    // clips hold the microphone too: James without a guitar) and Death Magnetic's The End Of The Line (no clips of its
+    // own: James with his).
+    {"dlc301", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc301", 0},
     {"dlc107", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc107", 2},
     {"dlc108", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc108", 2},
     {"dlc109", 0, 0, "Band_Lemmy", "", "", "", "GHM_Lemmy_1", "", "", "", "", true, "dlc109", 2},
@@ -2125,10 +2126,10 @@ constexpr Gh5Look kBhLooks[] = {
 };
 // What a look's CAS_Full_Body entry in its own game says that WoR's like body may say otherwise (GH5's and Band
 // Hero's scripts\create_a_rocker\car_rocker_full_body.qb): large hands (Axel, Lars) and the heels' difference
-// animation (diff_anim, GH_Rocker_<diff_anim>: WoR has every one these name). Written for every look, so the like's
-// own never stays (Pandora's heels on Band Hero's Luna Bleue, none on Shirley Manson's). Not GH5's left-handed Kurt
-// (KurtCobainLefty, lefty = 1): WoR plays a left-handed guitarist with strums it does not have (GH_Male_GL_*), and the
-// character was not drawn (2026-12-02).
+// animation (diff_anim, GH_Rocker_<diff_anim>: WoR has every one, the highest as plat where these games say highplat).
+// Written for every look, so the like's own never stays (Pandora's heels on Band Hero's Luna Bleue, none on Shirley
+// Manson's). Not GH5's left-handed Kurt (KurtCobainLefty, lefty = 1): WoR plays a left-handed guitarist with strums it
+// does not have (GH_Male_GL_*), and the character was not drawn (2026-12-02).
 struct Gh5BodyFields {
   bool large_hands = false;
   const char* diff_anim = nullptr;
@@ -2140,7 +2141,7 @@ Gh5BodyFields BodyFields(bool bh, std::string_view desc) {
   };
   static constexpr Row kGh5[] = {
       {"Lars_1", {true, nullptr}},  {"Lars_2", {true, nullptr}},
-      {"Casey_1", {false, "female_heels_high_d"}}, {"Casey_2", {false, "female_heels_highplat_d"}},
+      {"Casey_1", {false, "female_heels_high_d"}}, {"Casey_2", {false, "female_heels_plat_d"}},
       {"Pandora_1", {false, "female_heels_high_d"}}, {"Pandora_2", {false, "female_heels_high_d"}},
       {"Axel_1", {true, nullptr}},  {"Axel_2", {true, nullptr}},
       {"ShirleyManson", {false, "female_heels_high_d"}},
@@ -3049,6 +3050,47 @@ std::map<std::string, std::vector<std::pair<std::string, std::string>>> ReadIni(
   return secs;
 }
 
+// Scale= (GHWT:DE adds it to the size: -0.5 is half, 0.25 a quarter larger; one value, or three when the axes differ,
+// of which the first counts) as the game's `scale=`, 1.0 the model's own size. Nothing for none, or for that size;
+// `bad` for a value that is no number or out of what the game takes (0.1 to 4).
+std::string WtdeScale(const std::string& value, bool& bad) {
+  bad = false;
+  if (value.empty()) return {};
+  char* end = nullptr;
+  const double scale = 1.0 + std::strtod(value.c_str(), &end);
+  if (end == value.c_str() || !std::isfinite(scale) || scale < 0.1 || scale > 4.0) {
+    bad = true;
+    return {};
+  }
+  char text[32];
+  std::snprintf(text, sizeof text, "%.4f", scale);
+  return std::string(text) == "1.0000" ? std::string() : std::string(text);
+}
+
+// DiffAnim= (World Tour's animations that raise a character on its heels or platforms: Male_Shoes_Med_D, _High_D,
+// _HighPlat_D and Female_Heels_Med_D, _High_D, _HighPlat_D; GHWT:DE's guide writes the last Female_Shoes_HighPlat_D) as
+// the game's `diff_anim=`, by WoR's names: highplat is plat there. "none" without one, so that the like body's heels
+// (Pandora's) are not taken; `bad` for a name WoR has no animation for.
+std::string WtdeHeels(const std::string& value, bool& bad) {
+  bad = false;
+  std::string name = LowerAscii(value);
+  for (const char* prefix : {"gh_rocker_", "gh_drummer_"}) {
+    if (name.rfind(prefix, 0) == 0) name.erase(0, std::strlen(prefix));
+  }
+  if (name.empty() || name == "none") return "none";
+  for (const char* height : {"med", "high", "plat"}) {
+    for (const char* kind : {"heels", "shoes"}) {
+      for (const char* who : {"female", "male"}) {
+        const std::string stem = std::string(who) + "_" + kind + "_";
+        if (name != stem + height + "_d" && !(height[0] == 'p' && name == stem + "highplat_d")) continue;
+        return std::string(who) + (who[0] == 'f' ? "_heels_" : "_shoes_") + height + "_d";
+      }
+    }
+  }
+  bad = true;
+  return "none";
+}
+
 // A file the ini names (a game path, any slashes and case), by its base name anywhere in the mod's folder: the one
 // nearest the mod's folder, then the first by name.
 std::optional<std::string> FindModFile(const std::vector<std::string>& list, const std::string& mod_dir,
@@ -3355,7 +3397,20 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
       pack.archive().Add(mesh + ".tex", gh::XenosDictionary(textures));
       pack.archive().Add(rocker + ".ske", guitar);
       pack.archive().Add(drum + ".ske", drummer);
-      pack.Define({{"id", "GHWTDE_" + base},
+      // Its size: the game scales the whole member (its appearance's Model_Scale).
+      const std::string scale_line = info.count("scale") ? info["scale"][0] : std::string();
+      bool bad_scale = false;
+      const std::string scale = WtdeScale(scale_line, bad_scale);
+      if (bad_scale) result.notes.push_back(name + ": Scale=" + scale_line + " not understood: its model's own size");
+      if (!scale.empty()) result.notes.push_back(name + ": size x" + scale + " (Scale=" + scale_line + ")");
+      // Its heels, or none: never the like body's.
+      const std::string heels_line = info.count("diffanim") ? info["diffanim"][0] : std::string();
+      bool bad_heels = false;
+      const std::string heels = WtdeHeels(heels_line, bad_heels);
+      if (bad_heels) result.notes.push_back(name + ": DiffAnim=" + heels_line + " not one of the game's: no heels");
+      if (heels != "none") result.notes.push_back(name + ": heels " + heels + " (DiffAnim=" + heels_line + ")");
+      std::vector<std::pair<std::string, std::string>> fields =
+                  {{"id", "GHWTDE_" + base},
                    {"name", name + " (GHWT:DE)"},
                    {"mesh", mesh},
                    {"body_skeleton", rocker},
@@ -3366,7 +3421,10 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
                    {"like", like},
                    {"game", "ghwtde"},
                    {"group", LowerAscii(who)},
-                   {"group_name", name}});
+                   {"group_name", name},
+                   {"diff_anim", heels}};
+      if (!scale.empty()) fields.push_back({"scale", scale});
+      pack.Define(fields);
       used.insert(who);
       // The folder it sits in under the chosen one (Custom > Characters' lists): a mod straight in it has none.
       if (const size_t first_slash = mod.find('/'); first_slash != std::string::npos) {

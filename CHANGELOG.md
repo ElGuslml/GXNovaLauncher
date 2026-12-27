@@ -23,6 +23,65 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - The launcher no longer draws again for SDL's end-of-report events (`SDL_EVENT_JOYSTICK_UPDATE_COMPLETE`,
   `SDL_EVENT_GAMEPAD_UPDATE_COMPLETE`): with a DualSense connected it drew 60 frames a second while idle.
 
+## 4.3.0
+
+- Controls: MIDI drum kits (games with `game::kHasDrums`, and an SDK with `src/hid/sdl3/midi_input.cpp`, which the launcher
+  compiles too). Each MIDI input is a device of the list; its page has a switch to play drums with it (off by default; it
+  turns the keyboard on, which does the menus), the color of each of the kit's pieces, and the least strength that counts.
+  Hitting a pad goes to its row and lights it, and a note of no known piece gets a row of its own. Written as `midi_drums`.
+- Mods > Packs: a pack may have a `textures` folder, images drawn in place of the game's textures, alone or with `files`
+  and `patches` (`game::kModPackTextures`, false in `game_types.h`: a game that gives them to NativeXRenderer's
+  `SetTexturePacks` sets it). The pack's panel says how many textures it replaces, and two packs on that replace the same
+  one say so. The packs that replace the same thing are looked for when a switch changes, not at every frame.
+- Guitar Hero: the songs imported from a disc bring the band's animations as their own game plays them; the six games'
+  songs ask to be imported again (version 2 of the songs' importer).
+  - GH Metallica's guest songs: their motion capture clips are among the game's globals and were left out, so their
+    cameras showed members playing something else (Hell Bent for Leather, Mother of Mercy).
+  - The drummers' captures that a song starts with an event of their own (GH Metallica's guests, World Tour), and
+    animations the songs name that are in another pak of the disc.
+  - The drummers' hands follow every capture of World Tour's: they stayed where the capture began, because its hands stand
+    still on their sticks and the later games move the hands and not the sticks. The same in parts of a few of GH
+    Metallica's (Turn The Page, Seek & Destroy, Orion, ...).
+  - Every game's body loops, in an archive of the songs' folder (`loops/data/pak/archive/anim_loops_<game>`), each under
+    a name of its own (`_ghm`, `_ghwt`, ...): the game has other versions of many under the same name, and played those.
+    A game that takes these songs puts each `loops` folder over its files, registers the archive and adds the lists of
+    `loops.txt` (a line with one key on the left) to `g_gh5_anim_sets`; it also loads the song's `rhythm` list for a
+    singer it gives an instrument (a characters' block with `vocalist_guitar`). GHWoRRecomp does.
+  - A moment camera whose animation is on no file of the disc is written as `none`, for the game not to cut to it.
+  - The cut to a clip's camera is at the clip's own time, as on the disc: it was up to 33 ms before it, and began with a
+    flash of where that camera was before.
+  - The songs' events for the band that were left out: back to the idle animation (which ends a clip before its file
+    does), the animations' tempo, the microphone's stand, the automatic strums and a few more.
+  - GH Metallica's singers who play (James, Lemmy): the poses of the left hand on the neck, which that game adds to the
+    capture at each note of their part and the later ones do not, are in the animations, and their clips have `chord` off
+    for the singer. The thumb came out through the neck.
+  - GH Metallica's songs in the round (Battery, Master of Puppets and four more; version 3 of its songs' importer): the
+    cuts to its sides' cameras, a numbering of that game's alone, have notes of our own, 128 to 147 (five shots of each
+    side: singer, guitarist, bassist, the stage, the audience). A game that takes these songs gives them to the round
+    stage's `cameras_Side_A` to `_D`, or to a fixed shot in a venue without them (GHWoRRecomp does). As the member's
+    close-up of every venue, which they were for a while, the camera ended on the member.
+- Guitar Hero: Lemmy sings World Tour's Overkill without his bass, which floated beside him: that song's captures hold the
+  microphone. GH Metallica's characters ask to be imported again (version 4).
+- Guitar Hero: GHWT:DE's custom characters at the size their mod gives them (`Scale=` in `character.ini`), written as
+  `scale=` in the definitions; on aleximberdata's idea. They ask to be imported again (version 2 of their importer), and
+  Custom > Characters now says when an import is of an older version, which it never did.
+- Guitar Hero: GHWT:DE's custom characters take the heels or platforms their mod asks for (`DiffAnim=`), and none without
+  it: one based on Pandora had hers. With the same new import.
+- Guitar Hero: GH5's Casey Lynch in her second outfit is written with the platforms' name in Warriors of Rock
+  (`female_heels_plat_d`); by GH5's name the game found no animation. GHWoRRecomp also takes the old name, so she is not
+  to be imported again.
+- Guitar Hero: GH Metallica's Meadowlands and The Forum are written with `in_the_round=1`, for a game to set their stage
+  in the round in its six songs. GHWoRRecomp knows the two by name as well, so they are not to be imported again.
+- Guitar Hero: the lights in the venues of World Tour, GH Metallica, GH Van Halen and GH Smash Hits; these venues ask to be
+  imported again (version 4 of the venues' importer).
+  - The spotlights no longer burn a light-colored floor (Heilm's Keep's white tiles). Those games add a light's color to the
+    floor as it is, and the game these venues go to adds 4 times it, multiplied by the floor's texture: the same over a
+    dark floor, up to 4 times as much over a white one. The importer measures each stage's floor and lowers the light by it.
+  - A spotlight whose snapshot has no range or no radius no longer lights the stage: it covered all of it, and three at
+    a time turned the floor white in The Forum's strobe (GH Metallica). Since 4.2.0, which lit these venues' spotlights.
+  - A light with a pattern in its beam or on the floor that names no scale for it gets 1, as in its own game: the beam
+    was as good as black (The Forum's three turning green lights in the encore).
+
 ## 4.2.0
 
 - **License: GPL 3.0 only, with additional terms** (`ADDITIONAL-TERMS.md`), instead of MIT, the importers included. A

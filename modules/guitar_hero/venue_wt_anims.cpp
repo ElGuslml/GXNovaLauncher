@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -145,6 +146,33 @@ Ska ReadSka(Span d) {
     at += a.tsz[i];
   }
   return a;
+}
+
+// A rotation key's quaternion (x, y, z, w): w is not in the file, and never negative.
+std::array<double, 4> RotKey(Span d, size_t at) {
+  std::array<double, 4> q;
+  for (int c = 0; c < 3; ++c) q[c] = S16(d, at + 2 + 2 * c) / 32767.0;
+  q[3] = std::sqrt(std::max(0.0, 1.0 - q[0] * q[0] - q[1] * q[1] - q[2] * q[2]));
+  return q;
+}
+// A track's rotation at a time, between its two keys.
+std::array<double, 4> RotAt(const std::vector<std::pair<int, std::array<double, 4>>>& keys, int t) {
+  if (t <= keys.front().first) return keys.front().second;
+  if (t >= keys.back().first) return keys.back().second;
+  const auto hi = std::upper_bound(keys.begin(), keys.end(), t, [](int v, const auto& k) { return v < k.first; });
+  const auto lo = hi - 1;
+  const double f = double(t - lo->first) / double(hi->first - lo->first);
+  double dot = 0, length = 0;
+  for (int c = 0; c < 4; ++c) dot += lo->second[c] * hi->second[c];
+  std::array<double, 4> q;
+  for (int c = 0; c < 4; ++c) {
+    q[c] = lo->second[c] * (1 - f) + (dot < 0 ? -1.0 : 1.0) * hi->second[c] * f;
+    length += q[c] * q[c];
+  }
+  length = std::sqrt(length);
+  if (length < 1e-6) return lo->second;
+  for (double& v : q) v /= length;
+  return q;
 }
 
 // d[from:to] as Python slices it (clamped to the bytes there are).
@@ -336,6 +364,180 @@ std::optional<Bytes> EncoreMicShift(Span d, const MicRotations& rotations, const
   std::optional<Bytes> with_chain = MicTracks(d, rotations);
   if (tracks) *tracks = with_chain.has_value();
   return ShiftMicChain(with_chain ? Span(*with_chain) : d, shift);
+}
+
+// The left hand's index, middle, ring and little fingers and the thumb: three bones each (every rocker's skeleton has
+// the same 128 bones).
+constexpr int kLeftFingers[] = {33, 34, 35, 39, 40, 41, 45, 46, 47, 51, 52, 53, 57, 58, 59};
+
+FingerPose LeftFingerPose(Span d) {
+  const Ska a = ReadSka(d);
+  if (a.bones != 128) Fail("a hand's pose without 128 bones");
+  FingerPose out;
+  for (int b : kLeftFingers) {
+    std::array<double, 4> q;
+    if (a.duration == 0) {
+      for (int c = 0; c < 4; ++c) q[c] = double(F32(d, size_t(a.q0) + 16 * size_t(b) + 4 * c));
+    } else {
+      if (!a.HasRot(b)) Fail("a hand's anim without a finger's track");
+      q = RotKey(d, a.qoff[b]);
+    }
+    const double length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (std::fabs(length - 1.0) > 0.01) Fail("a pose's rotation that is not one");
+    out[b] = q;
+  }
+  return out;
+}
+
+Bytes WithTracks(Span d, const std::map<int, Bytes>& rot, const std::map<int, Bytes>& trans) {
+  const Ska a = ReadSka(d);
+  const int nb = a.bones;
+  for (const auto& [b, t] : rot)
+    if (!a.HasRot(b) || t.empty() || t.size() > 0xFFFF) Fail("a rotation track that cannot take the other's place");
+  for (const auto& [b, t] : trans)
+    if (!a.HasTrans(b) || t.empty() || t.size() > 0xFFFF) Fail("a translation track that cannot take the other's place");
+  int64_t key_delta = 0, trans_delta = 0;
+
+  // As MicTracks writes it: the rotations, the translations and the tail one behind the other, the sizes and the seek
+  // tables (they are the rotations'; a new track's: its key at or before the table's time).
+  Bytes rot_block;
+  std::vector<int64_t> new_rel(nb, -1), old_rel(nb, -1);
+  std::vector<uint16_t> qsz = a.qsz;
+  for (int b = 0; b < nb; ++b) {
+    if (!a.qsz[b]) continue;
+    old_rel[b] = int64_t(a.qoff[b]) - int64_t(a.q0);
+    new_rel[b] = int64_t(rot_block.size());
+    if (const auto t = rot.find(b); t != rot.end()) {
+      rot_block.insert(rot_block.end(), t->second.begin(), t->second.end());
+      key_delta += int64_t(t->second.size() / 8) - int64_t(a.qsz[b] / 8u);
+      qsz[b] = uint16_t(t->second.size());
+    } else {
+      AppendSlice(rot_block, d, a.qoff[b], size_t(a.qoff[b]) + a.qsz[b]);
+    }
+    rot_block.resize(gh::Align(rot_block.size(), 16), 0);
+  }
+  const size_t t0 = gh::Align(size_t(a.q0) + rot_block.size(), 0x80);
+  Bytes trans_block;
+  std::vector<uint16_t> tsz = a.tsz;
+  for (int b = 0; b < nb; ++b) {
+    if (!a.tsz[b]) continue;
+    if (const auto t = trans.find(b); t != trans.end()) {
+      trans_block.insert(trans_block.end(), t->second.begin(), t->second.end());
+      trans_delta += int64_t(t->second.size() / 16) - int64_t(a.tsz[b] / 16u);
+      tsz[b] = uint16_t(t->second.size());
+    } else {
+      AppendSlice(trans_block, d, a.toff[b], size_t(a.toff[b]) + a.tsz[b]);
+    }
+  }
+  const size_t qs = gh::Align(t0 + trans_block.size(), 0x100);
+  const uint32_t h3 = U32(d, 0x0C), h6 = U32(d, 0x18);
+  const int64_t shift = int64_t(qs) - int64_t(a.qs);
+  Bytes tail;
+  AppendSlice(tail, d, a.qs, d.size());
+  for (int b = 0; b < nb; ++b) Put16(tail, 2 * size_t(b), qsz[b]);
+  if (a.ts < a.qs) Fail("translation sizes before the rotation sizes");
+  for (int b = 0; b < nb; ++b) Put16(tail, size_t(a.ts - a.qs) + 2 * size_t(b), tsz[b]);
+  if (h3 != 0xFFFFFFFFu) {
+    const int64_t start = int64_t(h3) - int64_t(a.qs);
+    if (start < 0) Fail("the seek tables before the tail");
+    std::vector<uint32_t> lst;
+    int64_t at = start;
+    const int64_t first_table = U32(tail, size_t(at));
+    while (at < start + first_table && U32(tail, size_t(at)) != 0xFFFFFFFFu) {
+      lst.push_back(U32(tail, size_t(at)));
+      at += 4;
+    }
+    for (size_t i = 0; i < lst.size(); ++i) {
+      const size_t base = size_t(start) + lst[i];
+      const double cut = a.duration * 60.0 * double(i) / double(lst.size());
+      for (int b = 0; b < nb; ++b) {
+        const uint32_t ent = U32(tail, base + 4 * size_t(b));
+        if (old_rel[b] < 0 || ent == 0xFFFFFFFFu) continue;
+        int64_t to = int64_t(ent) - old_rel[b] + new_rel[b];
+        if (const auto t = rot.find(b); t != rot.end()) {
+          size_t k = 0;
+          while ((k + 1) * 8 < t->second.size() && double(U16(t->second, (k + 1) * 8)) <= cut) ++k;
+          to = new_rel[b] + 8 * int64_t(k);
+        }
+        Put32(tail, base + 4 * size_t(b), to);
+      }
+    }
+  }
+  Bytes out;
+  AppendSlice(out, d, 0, a.q0);
+  out.insert(out.end(), rot_block.begin(), rot_block.end());
+  out.resize(t0, 0);
+  out.insert(out.end(), trans_block.begin(), trans_block.end());
+  out.resize(qs, 0);
+  out.insert(out.end(), tail.begin(), tail.end());
+  Put32(out, 0x00, int64_t(out.size()));
+  if (h3 != 0xFFFFFFFFu) Put32(out, 0x0C, int64_t(h3) + shift);
+  Put32(out, 0x18, int64_t(h6) + shift);
+  Put16(out, 0x2E, (a.nq + key_delta) & 0xFFFF);
+  Put16(out, 0x70, (a.nt + trans_delta) & 0xFFFF);
+  Put32(out, 0x7C, int64_t(t0));
+  Put32(out, 0x80, int64_t(qs));
+  Put32(out, 0x84, int64_t(a.ts) + shift);
+  return out;
+}
+
+std::optional<Bytes> AddFingerPoses(Span d, const FingerPose& first, const std::vector<FingerChange>& changes) {
+  if (U32(d, 8) != 0x19A || U16(d, 0x2C) != 128) return std::nullopt;
+  const Ska a = ReadSka(d);
+  for (int b : kLeftFingers)
+    if (!a.HasRot(b)) return std::nullopt;
+
+  // The fingers' new tracks: the anim's key times and the poses', each key the anim's rotation with the pose's added.
+  constexpr int kBlend = 3;  // GH Metallica's chord_blend_time, 0.05 s
+  using Keys = std::vector<std::pair<int, std::array<double, 4>>>;
+  std::map<int, Bytes> tracks;
+  for (int b : kLeftFingers) {
+    Keys base;
+    for (size_t j = 0; j < a.qsz[b] / 8u; ++j) {
+      const size_t at = size_t(a.qoff[b]) + 8 * j;
+      base.emplace_back(U16(d, at), RotKey(d, at));
+    }
+    const int end = base.back().first;
+    Keys pose = {{0, first.at(b)}};
+    for (const FingerChange& c : changes) {
+      if (c.tick >= end) break;
+      const int tick = std::max(c.tick, 0);
+      const std::array<double, 4> now = RotAt(pose, tick);
+      while (!pose.empty() && pose.back().first >= tick) pose.pop_back();
+      pose.emplace_back(tick, now);
+      pose.emplace_back(tick + kBlend, c.pose->at(b));
+    }
+    std::set<int> ticks;
+    for (const auto& [t, q] : base) ticks.insert(t);
+    for (const auto& [t, q] : pose)
+      if (t < end) ticks.insert(t);
+    std::vector<std::pair<int, std::array<int16_t, 3>>> keys;
+    for (int t : ticks) {
+      const std::array<double, 4> r = RotAt(base, t), q = RotAt(pose, t);
+      const double x = r[3] * q[0] + r[0] * q[3] + r[1] * q[2] - r[2] * q[1];
+      const double y = r[3] * q[1] - r[0] * q[2] + r[1] * q[3] + r[2] * q[0];
+      const double z = r[3] * q[2] + r[0] * q[1] - r[1] * q[0] + r[2] * q[3];
+      const double w = r[3] * q[3] - r[0] * q[0] - r[1] * q[1] - r[2] * q[2];
+      // A key has no w: the file's is never negative.
+      const double s = (w < 0 ? -1.0 : 1.0) / std::sqrt(x * x + y * y + z * z + w * w);
+      const auto pack = [&](double v) { return int16_t(std::lround(v * s * 32767.0)); };
+      const std::array<int16_t, 3> v = {pack(x), pack(y), pack(z)};
+      // Inside a stretch that does not move, only its two ends.
+      if (keys.size() >= 2 && keys.back().second == v && keys[keys.size() - 2].second == v) {
+        keys.back().first = t;
+      } else {
+        keys.emplace_back(t, v);
+      }
+    }
+    if (keys.size() * 8 > 0xFFFF) return std::nullopt;
+    Bytes& track = tracks[b];
+    for (const auto& [t, v] : keys) {
+      AppendU16(track, t);
+      for (int16_t c : v) AppendS16(track, c);
+    }
+  }
+
+  return WithTracks(d, tracks, {});
 }
 
 }  // namespace launcher::venue_wt

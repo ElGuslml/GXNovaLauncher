@@ -1766,7 +1766,10 @@ std::vector<ControlDevice> App::ControlDevices() {
     chosen = std::min_element(pads.begin(), pads.end(), [&](const Pad& a, const Pad& b) { return rank(a) < rank(b); });
   }
   const bool microphone = game::kHasMicrophones && microphone_selected_;
-  const Pad* pad = microphone || keyboard_selected_ || pads.empty() ? nullptr : &*chosen;
+  std::vector<ControlDevice> midi;
+  MidiDevices(midi);
+  const bool kit = std::any_of(midi.begin(), midi.end(), [](const ControlDevice& d) { return d.chosen; });
+  const Pad* pad = microphone || kit || keyboard_selected_ || pads.empty() ? nullptr : &*chosen;
   std::vector<ControlDevice> devices;
   for (const Pad& p : pads) {
     ControlDevice d;
@@ -1796,6 +1799,7 @@ std::vector<ControlDevice> App::ControlDevices() {
     d.chosen = pad == &p;
     devices.push_back(std::move(d));
   }
+  for (ControlDevice& d : midi) devices.push_back(std::move(d));
   {
     ControlDevice d;
     d.kind = ControlDevice::Kind::kKeyboard;
@@ -1803,7 +1807,7 @@ std::vector<ControlDevice> App::ControlDevices() {
     d.icon = Icon::kKeyboard;
     d.status = settings_.o.mnk ? t_.keyboard_status_on : t_.keyboard_status_off;
     d.dot = settings_.o.mnk ? col::kSuccess : 0;
-    d.chosen = !pad && !microphone;
+    d.chosen = !pad && !microphone && !kit;
     devices.push_back(std::move(d));
   }
   if (game::kHasMicrophones) {
@@ -1842,11 +1846,14 @@ void App::ChooseControlDevice(const ControlDevice& device) {
   }
   const bool mic = device.kind == ControlDevice::Kind::kMicrophone;
   const bool keyboard = device.kind == ControlDevice::Kind::kKeyboard;
-  if (mic != microphone_selected_ || keyboard != keyboard_selected_ || (!mic && !keyboard && device.id != selected_device_)) {
+  const std::string midi = device.kind == ControlDevice::Kind::kMidi ? device.name : std::string();
+  if (mic != microphone_selected_ || keyboard != keyboard_selected_ || midi != midi_selected_ ||
+      (!mic && !keyboard && midi.empty() && device.id != selected_device_)) {
     StopListening();
     microphone_selected_ = mic;
     keyboard_selected_ = keyboard;
-    if (!mic && !keyboard) selected_device_ = device.id;
+    midi_selected_ = midi;
+    if (!mic && !keyboard && midi.empty()) selected_device_ = device.id;
   }
 }
 
@@ -2214,6 +2221,8 @@ void App::ResetControlDevice(const ControlDevice& device) {
     } else {
       ResetKeyboard(o);
     }
+  } else if (device.kind == ControlDevice::Kind::kMidi) {
+    ResetMidiKit(device.name);
   } else {
     return;
   }
@@ -2224,6 +2233,11 @@ void App::OpenControlTips(const ControlDevice& device) {
   const bool microphone = device.kind == ControlDevice::Kind::kMicrophone;
   const bool has_pad = device.kind == ControlDevice::Kind::kPad;
   if (device.kind == ControlDevice::Kind::kGameInput) return;
+  if (device.kind == ControlDevice::Kind::kMidi) {
+    OpenInfo(t_.help_drums_kicker, t_.midi_help_title, t_.midi_help_text,
+             {t_.midi_help_tip_menus, t_.midi_help_tip_pads, t_.midi_help_tip_other_program});
+    return;
+  }
   SDL_JoystickType kind = has_pad ? device.joystick : SDL_JOYSTICK_TYPE_GAMEPAD;
   bool guitar = kind == SDL_JOYSTICK_TYPE_GUITAR;
   bool drums = kind == SDL_JOYSTICK_TYPE_DRUM_KIT || (has_pad && PlaysDrums(PadKey(device.id)));

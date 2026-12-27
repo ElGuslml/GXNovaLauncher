@@ -238,7 +238,7 @@ bool App::Busy() const {
          profile_games_loading_.valid() ||
          game_running_ || update_check_.valid() || updating || dlc_scan_.valid() || dlc_listing_.valid() ||
          dlc_freeing_.valid() || dlc_free_confirm_ || dlc_search_.valid() ||
-         dlc_install_.Get().state == DlcInstall::State::kRunning || mic_meter_.stream || preparing_ ||
+         dlc_install_.Get().state == DlcInstall::State::kRunning || mic_meter_.stream || midi_ || preparing_ ||
          mod_packs_scan_.valid() || mod_pack_adding_.valid() ||
          mod_pack_preparation_.Get().state == ModPackPreparation::State::kRunning ||
          !module_->BusyWith().empty() ||
@@ -278,6 +278,7 @@ std::string App::BusyReasons() const {
       "the mod packs");
   for (const char* name : module_->BusyWith()) add(true, name);
   add(mic_meter_.stream != nullptr, "the microphone's meter");
+  add(midi_ != nullptr, "a MIDI kit's page");
   add(preparing_, "compiling shaders");
   add(launcher::GameInputStatus() == launcher::GameInputState::kInstalling, "GameInput's installer");
   add(installing_ && (iso_check_.valid() || extraction_.Get().state == Extraction::State::kRunning), "the install");
@@ -816,6 +817,9 @@ void App::FrameContents(ImVec2 size) {
   // The microphone's level meter records only while its rows show.
   if (mic_meter_frame_ != ImGui::GetFrameCount()) {
     CloseMicMeter();
+  }
+  if (midi_ && midi_frame_ != ImGui::GetFrameCount()) {
+    CloseMidi();
   }
   // The control a controller enters the page on: the page's choice (PLAY), or its first.
   ImGuiID first = CapturedFirstItem();

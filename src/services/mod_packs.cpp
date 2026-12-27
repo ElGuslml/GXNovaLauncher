@@ -14,6 +14,7 @@
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <unordered_map>
 
 #include "dlc.h"
 #include "game.h"
@@ -281,6 +282,24 @@ std::vector<std::string> ListFiles(const fs::path& folder, bool* complete = null
   }
   if (ec && complete) *complete = false;
   return files;
+}
+
+// The hashes that the images of a pack's textures\ are named by, sorted, each once: the names NativeXRenderer takes.
+std::vector<uint64_t> ListTextures(const fs::path& pack, bool* complete, uint64_t* bytes) {
+  constexpr const char* kImages[] = {".dds", ".png", ".jpg", ".jpeg", ".bmp", ".tga"};
+  std::vector<uint64_t> textures;
+  if (!game::kModPackTextures) return textures;
+  for (const std::string& file : ListFiles(pack / L"textures", complete, bytes)) {
+    const std::string name = Lower(file.substr(file.rfind('/') + 1));  // npos + 1: the whole name
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos || dot < 16) continue;
+    if (std::find(std::begin(kImages), std::end(kImages), name.substr(dot)) == std::end(kImages)) continue;
+    const size_t digits = std::min(name.find_first_not_of("0123456789abcdef"), dot);
+    if (digits == 16) textures.push_back(std::strtoull(name.substr(0, 16).c_str(), nullptr, 16));
+  }
+  std::sort(textures.begin(), textures.end());
+  textures.erase(std::unique(textures.begin(), textures.end()), textures.end());
+  return textures;
 }
 
 // The paths of patches\ (without .delta) a pack has.
@@ -584,14 +603,15 @@ ModPack ReadPack(const fs::path& dir, const fs::path& root) {
   }
   // A folder of it that cannot be read now: left as it was, as a mod.toml another program holds (a pack switched on
   // with some of its patches never applied, or a file of it missing, would not be the pack).
-  bool files_complete = true, patches_complete = true;
+  bool files_complete = true, patches_complete = true, textures_complete = true;
   const std::vector<std::string> files = ListFiles(dir / L"files", &files_complete, &pack.bytes);
   const std::vector<std::string> patches = ListPatches(dir, &patches_complete);
-  if (!files_complete || !patches_complete) {
+  pack.textures = ListTextures(dir, &textures_complete, &pack.bytes);
+  if (!files_complete || !patches_complete || !textures_complete) {
     pack.state = ModPack::State::kUnavailable;
     return pack;
   }
-  if (files.empty() && patches.empty()) {
+  if (files.empty() && patches.empty() && pack.textures.empty()) {
     pack.broken = ModPack::Broken::kEmpty;
     return pack;
   }
@@ -653,6 +673,23 @@ bool WriteEnabled(const ModPacks& packs) {
   std::error_code ec;
   fs::create_directories(packs.folder, ec);
   return WriteWhole(packs.folder / kEnabledFile, content);
+}
+
+void FindClashes(ModPacks& packs) {
+  packs.clash.assign(packs.packs.size(), SIZE_MAX);
+  std::map<std::string, size_t> files;
+  std::unordered_map<uint64_t, size_t> textures;
+  auto note = [&](size_t other, size_t i) {
+    if (other == i) return;
+    if (packs.clash[i] == SIZE_MAX) packs.clash[i] = other;
+    if (packs.clash[other] == SIZE_MAX) packs.clash[other] = i;
+  };
+  for (size_t i = 0; i < packs.packs.size(); ++i) {
+    const ModPack& pack = packs.packs[i];
+    if (!pack.on) continue;
+    for (const std::string& file : pack.files) note(files.emplace(file, i).first->second, i);
+    for (uint64_t texture : pack.textures) note(textures.emplace(texture, i).first->second, i);
+  }
 }
 
 // Where a pack's mod.toml is: `root` itself, or its one subfolder that has one (a zip's top folder).
@@ -889,6 +926,7 @@ ModPacks ScanModPacks(const fs::path& exe_dir) {
                                       [&](const ModPack& pack) { return pack.folder == folder; });
   }
   if (rewrite) WriteEnabled(result);
+  FindClashes(result);
   return result;
 }
 
@@ -901,6 +939,7 @@ bool SetModPackOn(const fs::path& exe_dir, ModPacks& packs, size_t index, bool o
     packs.packs[index].on = was;
     return false;
   }
+  FindClashes(packs);
   return true;
 }
 
@@ -945,6 +984,7 @@ ModPackRemove RemoveModPack(const fs::path& exe_dir, ModPacks& packs, size_t ind
     }
   }
   packs.packs.erase(packs.packs.begin() + std::ptrdiff_t(index));
+  FindClashes(packs);
   fs::path failed;
   if (DeleteTree(removing, &failed)) {
     remove.result = ModPackRemove::Result::kRemoved;

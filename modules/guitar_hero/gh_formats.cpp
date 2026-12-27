@@ -191,8 +191,9 @@ bool ArchiveReader::Open(const std::filesystem::path& index, const std::filesyst
   return !index_.empty() && std::filesystem::exists(data_);
 }
 
-std::optional<std::vector<uint8_t>> ArchiveReader::Read(std::string_view path) const {
-  const uint32_t want = Key(path);
+std::optional<std::vector<uint8_t>> ArchiveReader::Read(std::string_view path) const { return ReadKey(Key(path)); }
+
+std::optional<std::vector<uint8_t>> ArchiveReader::ReadKey(uint32_t want) const {
   for (size_t i = 0; i + 32 <= index_.size(); i += 32) {
     if (BE32(index_, i + 16) != want) continue;
     const uint32_t off = BE32(index_, i + 4), size = BE32(index_, i + 8), full = BE32(index_, i + 12);

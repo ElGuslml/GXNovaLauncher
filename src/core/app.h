@@ -113,6 +113,8 @@ class App {
   // Play started the game (main.cpp): until its window shows, the launcher draws "Starting the game…" over its
   // page and takes no input.
   void GameStarted();
+  // The Controls page's MIDI input closed, for the game to open it.
+  void CloseMidi();
   bool GameRunning() const { return game_running_; }
   // The game exited (the launcher shows again): back on the Play page with PLAY focused, the achievements read
   // again, and a notice when the exit code is not 0.
@@ -336,6 +338,10 @@ class App {
   void PadControlRows(const ControlDevice& pad, std::vector<ControlRow>& rows);
   void KeyControlRows(std::vector<ControlRow>& rows);
   void MicControlRows(std::vector<ControlRow>& rows);
+  // page_midi.cpp: a MIDI drum kit's.
+  void MidiDevices(std::vector<ControlDevice>& devices);
+  void MidiControlRows(const ControlDevice& device, std::vector<ControlRow>& rows);
+  void ResetMidiKit(const std::string& input);
   void ResetControlDevice(const ControlDevice& device);
   void OpenControlTips(const ControlDevice& device);
   void ControlsBoard(const ImRect& window);
@@ -552,6 +558,13 @@ class App {
     std::chrono::steady_clock::time_point retry_at{};  // a device that did not open is tried again then
   } mic_meter_;
   int mic_meter_frame_ = -1;  // ImGui's frame count when the rows last read it
+
+  // The Controls tab's MIDI drum kits (page_midi.cpp): the input chosen among the devices ("": none), open while its rows
+  // are drawn (closed in the first frame without them, and before the game starts: a program may have it alone).
+  std::string midi_selected_;
+  struct MidiKitInput;
+  std::shared_ptr<MidiKitInput> midi_;
+  int midi_frame_ = -1;  // ImGui's frame count when the rows last read it
 
   // Achievements page.
   int achievement_filter_ = 0;

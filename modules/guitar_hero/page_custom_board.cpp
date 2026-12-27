@@ -287,6 +287,11 @@ void GuitarHero::CustomCharactersBoard(const ImRect& window) {
     } else if (imported && pack_index != SIZE_MAX && !pack_on) {
       state = gt().characters_off_in_packs;
       state_color = col::kGlyphY;
+    } else if (imported && found && !source->outdated.empty()) {
+      // An older importer brought them (import_versions.h): importing again has something new for them.
+      std::snprintf(text, sizeof(text), gt().gx_import_update, gt().import_kind_characters);
+      state = text;
+      state_color = col::kAccent;
     } else {
       std::snprintf(text, sizeof(text), gt().custom_counts, int(rows.size()), in_game);
       state = text;

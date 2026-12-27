@@ -155,7 +155,7 @@ void App::ControlsBoard(const ImRect& window) {
     for (size_t i = 0; i < devices.size(); ++i) {
       const ControlDevice& d = devices[i];
       // A hairline between the controllers and the rest.
-      if (!separated && d.kind != ControlDevice::Kind::kPad) {
+      if (!separated && d.kind != ControlDevice::Kind::kPad && d.kind != ControlDevice::Kind::kMidi) {
         separated = true;
         if (i > 0) {
           FillRect(ImRect(ImVec2(card.Min.x + Px(20.0f), y + Px(2.0f)), ImVec2(card.Max.x - Px(20.0f), y + Px(2.0f) + Snap(Px(1.0f)))),
@@ -234,6 +234,9 @@ void App::ControlsBoard(const ImRect& window) {
       break;
     case ControlDevice::Kind::kMicrophone:
       MicControlRows(rows);
+      break;
+    case ControlDevice::Kind::kMidi:
+      MidiControlRows(device, rows);
       break;
     default:
       break;
@@ -407,6 +410,17 @@ void App::ControlsBoard(const ImRect& window) {
       }
     }
     row_ids.push_back({first_id, last_id});
+    // A pad hit: its row is the chosen one, unless a value is being changed.
+    if (row.reveal && !popup && !AnyRowEditing()) {
+      if (selected != i && controls_in_rows_) RequestFocus(first_id, g.NavCursorVisible);
+      selected = i;
+      slot_selected = 0;
+      if (r.Max.y > area.Max.y - Px(90.0f)) {
+        ImGui::SetScrollY(ImGui::GetScrollY() + (r.Max.y - (area.Max.y - Px(90.0f))));
+      } else if (r.Min.y < area.Min.y + Px(24.0f)) {
+        ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() - (area.Min.y + Px(24.0f) - r.Min.y)));
+      }
+    }
     // The mouse moving over it chooses it.
     bool hovered = row_state.hovered;
     for (size_t s = 0; s < slot_states.size(); ++s) {
@@ -492,6 +506,7 @@ void App::ControlsBoard(const ImRect& window) {
     } else if (hovered) {
       FillRect(r, Hex(0xFFFFFF, 8), 14.0f);
     }
+    if (row.flash > 0.0f) FillRect(r, Fade(row.dot ? row.dot : col::kAccent, 0.35f * row.flash), 14.0f);
     float label_x = r.Min.x + Px(20.0f);
     if (row.child) {
       LabelMid(Type{Font::kMono, 18}, label_x + Px(18.0f), cy, ink::kWarmOff, "\xE2\x94\x94");

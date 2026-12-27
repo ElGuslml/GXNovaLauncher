@@ -7,6 +7,8 @@
 #include "venue_import.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -816,8 +818,11 @@ Bytes LightRecord(const Fields& e, const Fields* node) {
 // `wt`: the World Tour era's projectors too. projectorintensity and hotspotintensity are GH5's fields: before it the
 // projector's colour was the whole light, 1.0 (GH5's own value for nearly every one); projectorshadow is the node's. With
 // 0 and no shadow, as they were baked at first, those venues had no light from the spots on the stage and no shadow of
-// the band, which WoR draws with that light.
-Bytes HousingRecord(Fields e, const Fields* node, bool wt) {
+// the band, which WoR draws with that light. A projector without a range or a radius stays at 0: those games draw each
+// one's light on the floor its cone reaches, and such a cone reaches none (GH Metallica skips it), but WoR draws it over
+// the whole stage, which The Forum's strobe turned white. `floor_light`: how strong that light is on the stage's floor
+// (StageLight), which is hotspotintensity; projectorintensity is the same light on the band.
+Bytes HousingRecord(Fields e, const Fields* node, bool wt, double floor_light) {
   const uint32_t key = e.at(K("housingchecksum")).second->word;
   if (node) {
     for (const char* name : {"lightvolumetype", "projectortype"}) {
@@ -885,8 +890,8 @@ Bytes HousingRecord(Fields e, const Fields* node, bool wt) {
     put4(0x30, v[0], v[1], v[2], v[3]);
   }
   PF(p, 0x40, FVal(e, "volumedensity", 0.0));
-  const double projector = wt ? 1.0 : 0.0;
-  PF(p, 0x44, FVal(e, "hotspotintensity", projector));
+  const double projector = wt && FVal(e, "range", 0.0) > 0.0 && FVal(e, "endradius", 0.0) > 0.0 ? 1.0 : 0.0;
+  PF(p, 0x44, FVal(e, "hotspotintensity", projector * floor_light));
   PF(p, 0x48, FVal(e, "projectorintensity", projector));
   PF(p, 0x4C, FVal(e, "lightprojectorpatternuvrotation", 0.0));
   PF(p, 0x50, FVal(e, "startradius", 0.0));
@@ -934,8 +939,121 @@ Fields FieldsOf(const std::vector<qb::Comp>& comps) {
   return d;
 }
 
+// --- the spotlights on the stage's floor --------------------------------------------------------------------------------
+
+// A texture's average color, 0 to 1 a channel, from its largest level (DXT1, DXT3 or DXT5); nullopt for another format.
+std::optional<std::array<double, 3>> AverageColor(const std::vector<Entry>& pak, uint32_t key) {
+  const auto found = FindTexture(pak, key);
+  if (!found) return std::nullopt;
+  const Bytes& d = *found->first;
+  const size_t at = found->second, header = W(d, at + 28), data = W(d, at + 36);
+  const uint32_t format = W(d, header + 0x20) & 0x3F;  // the D3D fetch constant's
+  if (format != 0x12 && format != 0x13 && format != 0x14) return std::nullopt;
+  const size_t block = format == 0x12 ? 8 : 16, color = block - 8;
+  auto blocks = [](size_t texels) { return (texels + 127) / 128 * 32; };  // a level is stored in tiles of 32 blocks
+  const size_t level = blocks(gh::BE16(d, at + 8)) * blocks(gh::BE16(d, at + 10)) * block;
+  const size_t count = std::min<size_t>(level, W(d, at + 32)) / block, step = std::max<size_t>(1, count / 4096);
+  if (!count || data + count * block > d.size()) return std::nullopt;
+  std::array<double, 3> sum{};
+  size_t texels = 0;
+  for (size_t i = 0; i < count; i += step) {
+    const size_t b = data + i * block + color;
+    const uint32_t c[2] = {gh::BE16(d, b), gh::BE16(d, b + 2)};
+    const uint32_t index = gh::BE16(d, b + 4) | uint32_t(gh::BE16(d, b + 6)) << 16;
+    const bool four = block == 16 || c[0] > c[1];
+    double p[4][3];
+    for (int k = 0; k < 2; ++k) {
+      p[k][0] = (c[k] >> 11) / 31.0;
+      p[k][1] = (c[k] >> 5 & 63) / 63.0;
+      p[k][2] = (c[k] & 31) / 31.0;
+    }
+    for (int k = 0; k < 3; ++k) {
+      p[2][k] = four ? (2 * p[0][k] + p[1][k]) / 3 : (p[0][k] + p[1][k]) / 2;
+      p[3][k] = four ? (p[0][k] + 2 * p[1][k]) / 3 : 0.0;
+    }
+    for (int t = 0; t < 16; ++t) {
+      for (int k = 0; k < 3; ++k) sum[k] += p[index >> (2 * t) & 3][k];
+    }
+    texels += 16;
+  }
+  for (double& v : sum) v /= double(texels);
+  return sum;
+}
+
+// How strong a World Tour era venue's spotlights are on its stage, for WoR's hotspotintensity. Those games add a light's
+// color on the floor as it is (a quad of its own); WoR draws the stage's meshes again, added, in 4 x the light's color x
+// the floor's texture x its material's color. The same over a floor of a quarter's brightness, and up to 4 times as much
+// over a light one: Heilm's Keep's white tiles burned. So: 1 / (4 x the floor's average brightness), never above 1 (a
+// dark floor stays as it was). The stage's meshes are the objects whose node has the render method stage (or stage2),
+// each weighed by its size; 1 when nothing can be measured.
+double StageLight(const QbGlobals& zq, const std::string& zone, const std::vector<Entry>& pak) {
+  constexpr double kGain = 4.0;
+  constexpr uint32_t kNormalMapFirst = 0x4D7335F8;  // D_N_S_1SeperateChnl
+  const uint32_t k_scn = gh::Key(".scn"), k_name = K("name"), k_method = K("rendermethod");
+  std::set<uint32_t> stage;
+  for (const char* suffix : {"_NodeArray", "_gfx_NodeArray", "_lfx_NodeArray"}) {
+    const uint32_t key = gh::Key(zone + suffix);
+    if (!zq.Has(key) || zq.TypeOf(key) != 0x0C) continue;
+    const auto nodes = zq.Value(key);
+    if (nodes->array_type != 0x0A) continue;
+    for (const auto& node : nodes->elems) {
+      uint32_t name = 0, method = 0;
+      for (const qb::Comp& c : node->comps) {
+        if (c.name == k_name) name = c.v->word;
+        if (c.name == k_method) method = c.v->word;
+      }
+      if (method == K("stage") || method == K("stage2")) stage.insert(name);
+    }
+  }
+  if (stage.empty()) return 1.0;
+  double sum = 0.0, weight = 0.0;
+  for (const Entry& e : pak) {
+    if (e.kind != k_scn || e.data.size() < 0x120) continue;
+    try {
+      const Span d = e.data;
+      const size_t at = 0x80 + ((size_t(W(d, 0x84)) + 0x7F) & ~size_t(0x7F));
+      if (at + 0xA0 > d.size()) continue;
+      const Span s = d.subspan(at);
+      std::map<uint32_t, size_t> materials;
+      for (size_t i = 0, m = 0x90; i < gh::BE16(d, 0x82); ++i, m += W(d, m + 0x94)) materials[W(d, m)] = m;
+      size_t group = 0;  // an object without geometry (flag 0x20) has no group
+      for (size_t i = 0; i < W(s, 0x6C); ++i) {
+        const size_t object = W(s, 0x70) + 96 * i;
+        if (W(s, object + 8) & 0x20) continue;
+        const size_t g = W(s, 0x74) + 0x60 * group++;
+        if (!stage.count(W(s, object + 4))) continue;
+        for (size_t j = W(s, g + 0x48), end = j + W(s, g + 0x4C); j < end; ++j) {
+          const size_t mesh = W(s, 0x80) + 0x90 * j;
+          const auto it = materials.find(W(s, mesh + 0x50));
+          if (it == materials.end()) continue;
+          const size_t m = it->second;
+          // Its first texture (m_sampPass0Diffuse), the second where the first is the normal map.
+          const size_t slot = W(d, m + 0x70) == kNormalMapFirst ? 1 : 0;
+          if (W(d, m + 0x88) <= slot) continue;
+          const auto texture = AverageColor(pak, W(d, m + W(d, m + 0x8C) + 4 * slot));
+          if (!texture) continue;
+          // Its color (m_psPass0MaterialColor): the first parameter, after the shine's and the bumps', a number each.
+          size_t color = m + W(d, m + 0x84), left = W(d, m + 0x80);
+          while (left && !W(d, color + 4) && !W(d, color + 8) && !W(d, color + 12)) color += 16, --left;
+          double level = 0.0;
+          for (size_t c = 0; c < 3; ++c) {
+            level = std::max(level, (*texture)[c] * (left ? std::bit_cast<float>(W(d, color + 4 * c)) : 1.0f));
+          }
+          const double radius = std::bit_cast<float>(W(s, mesh + 12));
+          if (!(level >= 0.0 && level <= 8.0 && radius > 0.0 && radius < 1000.0)) continue;
+          sum += level * radius * radius;
+          weight += radius * radius;
+        }
+      }
+    } catch (const Failure&) {
+      return 1.0;  // a scene of another kind
+    }
+  }
+  return weight > 0.0 && sum > 0.0 ? std::min(1.0, weight / (kGain * sum)) : 1.0;
+}
+
 // The zone's .snp from its QB snapshots and light nodes, or nullopt when it has no snapshots.
-std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone, bool wt) {
+std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone, bool wt, double floor_light) {
   const uint32_t k_snaps = gh::Key(zone + "_snapshots");
   if (!zq.Has(k_snaps) || zq.TypeOf(k_snaps) != 0x0A) return std::nullopt;
   const uint32_t k_names = gh::Key(zone + "_snapshot_names");
@@ -997,7 +1115,7 @@ std::optional<Bytes> BakeSnp(const QbGlobals& zq, const std::string& zone, bool 
           recs.push_back(LightRecord(e, n == nodes.end() ? nullptr : &n->second));
         } else if (e.count(k_housing)) {
           auto n = nodes.find(e.at(k_housing).second->word);
-          recs.push_back(HousingRecord(e, n == nodes.end() ? nullptr : &n->second, wt));
+          recs.push_back(HousingRecord(e, n == nodes.end() ? nullptr : &n->second, wt, floor_light));
         }
       }
     }
@@ -1376,9 +1494,29 @@ std::optional<std::vector<qb::Comp>> BurnPerVertex(const std::vector<qb::Comp>& 
   return out;
 }
 
-// One node of a World Tour-era zone's node array (wt_particles.fix_node): a light housing's flat cone made soft-edged;
-// a particle's material lit by none, GH Metallica's smoke burning half as much, the smoke's alpha halved. nullopt when
-// unchanged (a smoke's burn value and colour count as changed, as the Python's).
+// A light housing's node that names a pattern for its beam or its projector and not the pattern's scale: 1, 1, where
+// World Tour's era starts it from. WoR starts from 0 and reads one texel of the pattern, a corner's, so the beam was as
+// good as black; only a light in the snapshots gets a scale from them (The Forum's three turning ones, which its encore
+// makes, are in none). True when it added one.
+bool PatternScale(std::vector<qb::Comp>& fields) {
+  static const std::pair<uint32_t, uint32_t> patterns[] = {
+      {gh::Key("volume2dpatterntexture"), gh::Key("lightvolumepatternuvscale")},
+      {gh::Key("projectorpatterntexture"), gh::Key("lightprojectorpatternuvscale")}};
+  bool added = false;
+  for (const auto& [texture, scale] : patterns) {
+    const qb::Comp* c = LastComp(fields, texture);
+    if (!c || !IsWord(c->type, *c->v) || c->v->word == kKeyNone || LastComp(fields, scale)) continue;
+    auto one = std::make_shared<qb::Value>();
+    one->words = {0x00010000, 0x3F800000, 0x3F800000};  // a pair: its header, 1.0, 1.0
+    fields.push_back({0x05, scale, one});
+    added = true;
+  }
+  return added;
+}
+
+// One node of a World Tour-era zone's node array (wt_particles.fix_node): a light housing's flat cone made soft-edged
+// and its patterns' scale; a particle's material lit by none, GH Metallica's smoke burning half as much, the smoke's
+// alpha halved. nullopt when unchanged (a smoke's burn value and colour count as changed, as the Python's).
 std::optional<std::vector<qb::Comp>> FixNode(const std::vector<qb::Comp>& fields, bool halve_burn,
                                              bool burn_per_vertex) {
   static const uint32_t k_gameobject = gh::Key("gameobject"), k_particleobject = gh::Key("particleobject"),
@@ -1402,6 +1540,7 @@ std::optional<std::vector<qb::Comp>> FixNode(const std::vector<qb::Comp>& fields
       }
       out.push_back(std::move(o));
     }
+    if (PatternScale(out)) changed = true;
     if (!changed) return std::nullopt;
     return out;
   }
@@ -2514,7 +2653,8 @@ VenueOut ConvertVenue(const VenueRecipe& rc, const std::string& game_id, Span sr
     Insert(out, AfterLastOf(out, kQb), std::move(q));
   }
   // The lighting snapshots baked for WoR, after the .qb files as in WoR's zones.
-  if (auto snp = BakeSnp(zq, zone, wt)) {
+  const double floor_light = wt ? StageLight(zq, zone, out) : 1.0;
+  if (auto snp = BakeSnp(zq, zone, wt, floor_light)) {
     Entry s;
     s.kind = kSnp;
     s.full = gh::Key("zones\\" + zl + "\\" + zl + "_snp.snp");
@@ -2882,6 +3022,8 @@ void ImportVenues(SourceGame game, const SourceFiles& files, const std::filesyst
     } else {
       defs += "crowd_config=crowd_config_nojiggle_2x_1536_xenon\n";
     }
+    // GH Metallica's stages in the round (their LevelZones' in_the_round): its six round songs play on them there.
+    if (ghm && (Lower(w.zone) == "z_meadowlands" || Lower(w.zone) == "z_forum")) defs += "in_the_round=1\n";
     if (rc.visualizer) defs += "visualizer=1\n";
     if (!w.tone_map.empty()) defs += "tone_map=" + w.tone_map + "\n";
     if (w.jumbotron) defs += std::string("jumbotron=") + jumbotron + "\n";

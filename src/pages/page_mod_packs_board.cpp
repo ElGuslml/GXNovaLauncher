@@ -189,21 +189,8 @@ void App::ModPacksBoard(const ImRect& window) {
   const ImRect area(ImVec2(left, y), ImVec2(right + Px(16.0f), foot_top - Px(8.0f)));
   size_t switched = SIZE_MAX, removed = SIZE_MAX;
   bool switched_on = false, cancel = false;
-  std::vector<size_t> clash(count, SIZE_MAX);
-  if (count) {
-    std::map<std::string, size_t> owner;
-    for (size_t i = 0; i < count; ++i) {
-      const ModPack& pack = mod_packs_->packs[i];
-      if (!pack.on) continue;
-      for (const std::string& file : pack.files) {
-        auto [it, added] = owner.emplace(file, i);
-        if (!added && it->second != i) {
-          if (clash[i] == SIZE_MAX) clash[i] = it->second;
-          if (clash[it->second] == SIZE_MAX) clash[it->second] = i;
-        }
-      }
-    }
-  }
+  // By pack: another one on that replaces the same file or texture.
+  const std::vector<size_t> clash = mod_packs_ ? mod_packs_->clash : std::vector<size_t>();
   // A pack's second line: its state when there is something to say (an icon and a color), else its description.
   struct Line {
     std::string text;
@@ -410,7 +397,10 @@ void App::ModPacksBoard(const ImRect& window) {
       state = line_of(pack_index).text;
     }
     py += PanelFact(inner, py, t_.gx_pack_state, state);
-    py += PanelFact(inner, py, t_.gx_pack_files, std::to_string(pack->files.size()));
+    if (!pack->files.empty() || pack->textures.empty()) {
+      py += PanelFact(inner, py, t_.gx_pack_files, std::to_string(pack->files.size()));
+    }
+    if (!pack->textures.empty()) py += PanelFact(inner, py, t_.gx_pack_textures, std::to_string(pack->textures.size()));
     py += PanelFact(inner, py, t_.gx_dlc_size, SizeText(pack->bytes, t_.decimal_separator));
     py += Px(22.0f);
     auto note = [&](const std::string& text, bool warning) {

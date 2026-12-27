@@ -7,14 +7,18 @@
 //   cdl<N>.pak.xen, cdl<N>_text.pak.xen   the empty QB file and the songs' list entries with their texts (WoR's own)
 //   b<dlc>_song.pak.xen               the chart (.note, .perf, .mid.qb, .qs), the song scripts, GH Metallica's motion
 //                                     capture and clips (the mic chain and the drummer's sticks made for WoR's
-//                                     skeletons), its band loops
+//                                     skeletons)
 //   a<dlc>_1/_2/_3/_preview.fsb.xen   the disc's banks, decrypted with their name's key and encrypted with the new one
-//   songs.txt, loops.txt              the game's notes on the songs and GH Metallica's loop sets (GHWoRRecomp's
-//                                     src/imported_characters.cpp)
-// Our own reading of the formats: song_import.cpp follows our Python prototype (ghm_package.py, ghm_song.py,
-// build_mocap_test.py) step by step, and its folder is the prototype's byte for byte. What the converter takes from the
-// games' debug names and from files the player may lack is in song_recipes.inc (names, keys and four bones' bind
-// translations, written by 118_ghm_songs/gen_song_recipe.py). Nothing of the games is in the launcher.
+//   songs.txt, loops.txt              the game's notes on the songs; the sets of the band's body loops and the lists of
+//                                     animations each one loads (GHWoRRecomp's src/imported_characters.cpp)
+//   loops\data\pak\archive\anim_loops_<game>.pak.xen, .pab.xen
+//                                     the game's own body loops, under names no other game has (song_import.cpp,
+//                                     GameLoops); GHWoRRecomp puts the loops folder over the game's files
+// Our own reading of the formats: song_import.cpp began as our Python prototype (ghm_package.py, ghm_song.py,
+// build_mocap_test.py) step by step. What the converter takes from the games' debug names and from files the player may
+// lack is in song_recipes.inc (names, keys and four bones' bind translations, written by
+// 118_ghm_songs/gen_song_recipe.py) and in song_recipes_anims.inc (the loop paks' names, and in which pak of its disc
+// each animation is that a song's clips name and its own paks lack). Nothing of the games is in the launcher.
 
 #pragma once
 

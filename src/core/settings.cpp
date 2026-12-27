@@ -845,6 +845,9 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   if (game::kHasMicrophones || game::kHasDrums) {
     o.device_subtypes = GetString(c, "gamepad_device_subtypes");
   }
+  if (game::kHasDrums) {
+    o.midi_drums = GetEscapedString(c, "midi_drums");
+  }
   {
     const bool four = FourLanes(o.device_subtypes, kKeyboardKey);
     for (int i = 0; i < int(Bind::kCount); ++i) {
@@ -1655,6 +1658,12 @@ bool SaveOptions(const Settings& s) {
     // Each controller's part: its serial number or GUID = 1 for the singer, 8 for drums (8:1 four lanes).
     f << "gamepad_device_subtypes = \"" << o.device_subtypes << "\"\n";
   }
+#ifdef LAUNCHER_HAS_MIDI
+  if (game::kHasDrums) {
+    // The MIDI drum kits played: each input's name and the notes that are not on their usual lane.
+    f << "midi_drums = \"" << Escaped(o.midi_drums) << "\"\n";
+  }
+#endif
   f << "launcher_language = " << o.launcher_language << "\n";
   f << "launcher_check_updates = " << boolean(o.check_updates) << "\n";
   f << "launcher_beta_updates = " << boolean(o.beta_updates) << "\n";

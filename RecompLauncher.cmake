@@ -227,6 +227,7 @@ function(recomp_launcher_add target)
       "${dir}/src/pages/page_settings_board.cpp"
       "${dir}/src/pages/page_controls.cpp"
       "${dir}/src/pages/page_controls_board.cpp"
+      "${dir}/src/pages/page_midi.cpp"
       "${dir}/src/services/controllers.cpp"
       "${dir}/src/pages/page_keyboard.cpp"
       "${dir}/src/pages/page_microphone.cpp"
@@ -340,6 +341,14 @@ function(recomp_launcher_add target)
       break()
     endif()
   endforeach()
+  # MIDI drum kits, read as the SDK's SDL driver reads them (an SDK with its MIDI reader; without it the Controls page
+  # lists none).
+  if(EXISTS "${ARG_SDK_DIR}/src/hid/sdl3/midi_input.cpp")
+    target_sources(${dll} PRIVATE "${ARG_SDK_DIR}/src/hid/sdl3/midi_input.cpp")
+    target_include_directories(${dll} PRIVATE "${ARG_SDK_DIR}/src/hid/sdl3")
+    target_link_libraries(${dll} PRIVATE winmm)
+    target_compile_definitions(${dll} PRIVATE LAUNCHER_HAS_MIDI=1)
+  endif()
 
   # The launcher's own program, which opens it. The game's resource script gives it its icon and file properties, and
   # with GXNOVA_HOST defined leaves the fonts and the art to the DLL.

@@ -302,6 +302,8 @@ struct Options {
   // usb_microphone_1_gain and _2: dB added to the recording (game::kMicrophoneGainDefault until changed).
   std::array<int, 2> microphone_gains{game::kMicrophoneGainDefault, game::kMicrophoneGainDefault};
   std::string device_subtypes;
+  // The MIDI drum kits the game plays (the SDK's midi_drums: "input:note=lane,...;..."; Controls, page_midi.cpp).
+  std::string midi_drums;
 
   // The launcher's own.
   // launcher_language: the language of the launcher's texts (an id of kLauncherLanguages, texts.h); 0 = the Windows

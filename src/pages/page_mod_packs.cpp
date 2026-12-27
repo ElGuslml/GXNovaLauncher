@@ -461,20 +461,8 @@ void App::ModPacksCategory(const ImRect& rect) {
                 col::kTextDim, t_.mod_packs_empty_text);
     }
   } else {
-    // Two packs on that replace the same file: each row names the other (the later one's file is used).
-    std::map<std::string, size_t> owner;
-    std::vector<size_t> clash(count, SIZE_MAX);
-    for (size_t i = 0; i < count; ++i) {
-      const ModPack& pack = mod_packs_->packs[i];
-      if (!pack.on) continue;
-      for (const std::string& file : pack.files) {
-        auto [it, added] = owner.emplace(file, i);
-        if (!added && it->second != i) {
-          if (clash[i] == SIZE_MAX) clash[i] = it->second;
-          if (clash[it->second] == SIZE_MAX) clash[it->second] = i;
-        }
-      }
-    }
+    // Two packs on that replace the same file or texture: each row names the other (the later one's is used).
+    const std::vector<size_t>& clash = mod_packs_->clash;
     BeginScroll("##mod_packs", area);
     ImVec2 origin = ImGui::GetCursorScreenPos();
     float row_y = origin.y;
@@ -571,7 +559,7 @@ void App::ModPacksCategory(const ImRect& rect) {
                 line = Formatted(t_.mod_packs_broken_format, pack.detail);
                 break;
               case ModPack::Broken::kEmpty:
-                line = t_.mod_packs_broken_empty;
+                line = game::kModPackTextures ? t_.mod_packs_broken_empty_textures : t_.mod_packs_broken_empty;
                 break;
               case ModPack::Broken::kPatch:
                 line = Formatted(t_.mod_packs_broken_patch, Shown(pack.detail));
