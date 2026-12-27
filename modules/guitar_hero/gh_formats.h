@@ -52,6 +52,12 @@ struct Image {
   bool mips = false;  // the file has smaller copies of it too
 };
 Image DecodeTexture(std::span<const uint8_t> texture, uint32_t key);
+// Decode the Xbox 360 disc's full-screen background art (UI_IMAGES/LOADING/ingame_loading.img.xen) from an extracted
+// game `assets/data` directory as RGBA (equivalent to PS3 XMB PIC1.PNG); returns an empty Image if absent or unreadable.
+Image LoadDiscBackgroundImage(const std::filesystem::path& assets_data_dir);
+// Extract the official Xbox 360 NXE dashboard background (`nxebg.jpg`) from `assets/nxeart` (PIRS/STFS container —
+// the exact Xbox 360 equivalent of PS3 XMB PIC1.PNG). Returns raw JPEG bytes, or empty if absent.
+std::vector<uint8_t> LoadNxeBackgroundJpeg(const std::filesystem::path& assets_dir);
 // A volume of one channel of 8 bits from the same dictionary (the engine's noise), by rows and then layers; empty when it
 // is not there or another kind.
 struct Volume {
