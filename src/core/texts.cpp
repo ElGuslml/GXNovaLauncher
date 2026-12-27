@@ -337,6 +337,7 @@ const Texts kEnglish = {
     .open_logs = "Open the logs folder",
     .save_failed = "Could not save the options to %s.",
     .no_direct3d = "%s needs Direct3D 11, which could not be started.",
+    .folder_read_only = "%s cannot write in the game's folder:\n%s\n\nEverything is kept there: the game, its settings and your saves. Move the folder to a place of yours, such as your home folder, or allow it in System Settings > Privacy & Security > Files & Folders, and open the game again.",
 
     .nav_dlc = "DLC",
     .dlc_title = "Downloadable content",
@@ -1520,6 +1521,7 @@ const Texts kGerman = {
     .open_logs = "Protokollordner öffnen",
     .save_failed = "Die Optionen konnten nicht in %s gespeichert werden.",
     .no_direct3d = "%s benötigt Direct3D 11, das nicht gestartet werden konnte.",
+    .folder_read_only = "%s kann nicht in den Ordner des Spiels schreiben:\n%s\n\nDort liegt alles: das Spiel, seine Einstellungen und deine Spielstände. Verschiebe den Ordner an einen eigenen Ort, etwa in deinen Benutzerordner, oder erlaube den Zugriff unter Systemeinstellungen > Datenschutz & Sicherheit > Dateien & Ordner und öffne das Spiel erneut.",
 
     .nav_dlc = "DLC",
     .dlc_title = "Herunterladbare Inhalte",
@@ -2705,6 +2707,7 @@ const Texts kFrench = {
     .open_logs = "Ouvrir le dossier des journaux",
     .save_failed = "Impossible d'enregistrer les options dans %s.",
     .no_direct3d = "%s nécessite Direct3D 11, qui n'a pas pu démarrer.",
+    .folder_read_only = "%s ne peut pas écrire dans le dossier du jeu :\n%s\n\nTout y est gardé : le jeu, ses réglages et vos sauvegardes. Déplacez le dossier dans un endroit à vous, comme votre dossier de départ, ou autorisez l'accès dans Réglages Système > Confidentialité et sécurité > Fichiers et dossiers, puis rouvrez le jeu.",
 
     .nav_dlc = "DLC",
     .dlc_title = "Contenu téléchargeable",
@@ -3892,6 +3895,7 @@ const Texts kSpanish = {
     .open_logs = "Abrir la carpeta de registros",
     .save_failed = "No se pudieron guardar las opciones en %s.",
     .no_direct3d = "%s necesita Direct3D 11, que no se pudo iniciar.",
+    .folder_read_only = "%s no puede escribir en la carpeta del juego:\n%s\n\nAhí se guarda todo: el juego, sus ajustes y tus partidas. Mueve la carpeta a un lugar tuyo, como tu carpeta de inicio, o da permiso en Ajustes del Sistema > Privacidad y seguridad > Archivos y carpetas, y abre el juego de nuevo.",
 
     .nav_dlc = "DLC",
     .dlc_title = "Contenido descargable",
@@ -5074,6 +5078,7 @@ const Texts kItalian = {
     .open_logs = "Apri la cartella dei log",
     .save_failed = "Impossibile salvare le opzioni in %s.",
     .no_direct3d = "%s richiede Direct3D 11, che non è stato possibile avviare.",
+    .folder_read_only = "%s non può scrivere nella cartella del gioco:\n%s\n\nLì si trova tutto: il gioco, le sue impostazioni e i tuoi salvataggi. Sposta la cartella in un posto tuo, come la tua cartella Inizio, oppure consenti l'accesso in Impostazioni di Sistema > Privacy e sicurezza > File e cartelle, e riapri il gioco.",
 
     .nav_dlc = "DLC",
     .dlc_title = "Contenuti scaricabili",

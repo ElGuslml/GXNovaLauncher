@@ -80,7 +80,8 @@ struct Store {
 // Started by RecompLauncher with the game's recomplauncher.json: a store of the game's own in RecompLauncher's data
 // folder (gxnova_mode.h's DataProfileStore), unless ELGUSLML_RECOMPS_DIR names one.
 std::filesystem::path StoreFolder();
-// The store every launcher shares standalone, %APPDATA%\ElGuslml Recomps, whatever the mode (data_import.h).
+// The store used standalone whatever the mode (data_import.h): the one every launcher shares, %APPDATA%\ElGuslml
+// Recomps; on macOS, profile_store/ in the game's own folder (install_folder.h).
 std::filesystem::path SharedStoreFolder();
 
 // The store as it is on disk; an empty one (found false) if it does not exist yet.

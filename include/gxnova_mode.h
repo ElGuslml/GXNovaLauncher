@@ -3,7 +3,7 @@
 // - Standalone: the game was downloaded from its releases (the zip or the setup) and is started by its own program.
 //   Everything as it always was: the launcher installs the game from the player's disc image, updates itself, backs
 //   the saves up, and the data lives where it always lived (userdata\ next to the program, the profiles in the shared
-//   store, %APPDATA%\ElGuslml Recomps).
+//   store, %APPDATA%\ElGuslml Recomps; on macOS everything beside the .app, install_folder.h).
 // - RecompLauncher: RecompLauncher (recomplauncher.com) installed and started it, RECOMPLAUNCHER=1. RecompLauncher
 //   installs and updates the game itself and forbids a game updating itself under it, so GXNova's updates are off.
 //   - With the game's recomplauncher.json (RECOMPLAUNCHER_DATA is set: the folder RecompLauncher keeps the game's data

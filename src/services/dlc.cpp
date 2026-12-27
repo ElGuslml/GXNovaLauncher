@@ -825,8 +825,6 @@ std::filesystem::path GameUserDataFolder(const std::filesystem::path& exe_dir) {
       result = std::filesystem::path(documents) / game::kDocumentsFolder;
     }
     CoTaskMemFree(documents);
-#else
-    result = platform::ApplicationSupportFolder() / game::kDocumentsFolder / "userdata";
 #endif
   }
   decided.emplace(exe_dir, result);

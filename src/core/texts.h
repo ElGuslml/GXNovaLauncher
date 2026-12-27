@@ -327,6 +327,7 @@ struct Texts {
   const char* open_logs;
   const char* save_failed;  // %s: the options file
   const char* no_direct3d;  // %s: the launcher
+  const char* folder_read_only;  // macOS: %s: the launcher, %s: the game's folder
 
   // The DLC page.
   const char* nav_dlc;

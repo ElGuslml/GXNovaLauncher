@@ -31,19 +31,17 @@ enum Display : int { kFullscreen, kBorderless, kWindow };
 
 // What an options file that says nothing means, where the systems differ. macOS (the games' own defaults there,
 // GHWoRRecomp's src/startup.cpp): fullscreen in the panel's own pixels, the game's 16:9 image with bars on a MacBook's
-// 16:10 panel, the keyboard playing, Vulkan alone (MoltenVK), and the launcher in a window, as a Mac's programs open.
+// 16:10 panel, the keyboard playing and Vulkan alone (MoltenVK).
 #ifdef __APPLE__
 inline constexpr int kDisplayDefault = kFullscreen;
 inline constexpr double kAspectDefault = 16.0 / 9.0;
 inline constexpr bool kKeyboardDefault = true;
 inline constexpr bool kVulkanDefault = true;
-inline constexpr bool kLauncherFullscreenDefault = false;
 #else
 inline constexpr int kDisplayDefault = kBorderless;
 inline constexpr double kAspectDefault = 0.0;
 inline constexpr bool kKeyboardDefault = false;
 inline constexpr bool kVulkanDefault = false;
-inline constexpr bool kLauncherFullscreenDefault = true;
 #endif
 
 // NativeXRenderer's antialiasing on the finished scene (native_x_renderer_antialiasing, D41): SMAA, FXAA or none. With
@@ -315,7 +313,7 @@ struct Options {
   int save_backups_kept = 10;   // launcher_save_backups_kept: the automatic backups kept (1-50)
   int ui_glyphs = 0;            // launcher_glyphs (GXNova): the buttons drawn as the controller's (0), Xbox's (1), PlayStation's (2)
   int64_t last_update_check = 0;  // launcher_last_update_check: when a check last answered (Unix time); 0 = never
-  bool ui_fullscreen = kLauncherFullscreenDefault;  // launcher_ui_fullscreen: the launcher's window
+  bool ui_fullscreen = true;  // launcher_ui_fullscreen: the launcher's window
   bool ui_maximized = false;    // launcher_ui_maximized
   Size ui_size{0, 0};           // launcher_ui_width/height, in pixels at 100 % scaling; 0 = the default
 };

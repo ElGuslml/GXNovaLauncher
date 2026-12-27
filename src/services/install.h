@@ -20,7 +20,7 @@ namespace launcher {
 bool GameInstalled(const std::filesystem::path& exe_dir);
 // The program's arguments, without the program.
 std::vector<std::wstring> ProgramArguments();
-// Where the game's files go: assets\ next to the launcher (macOS: platform::GameFiles, beside the .app).
+// Where the game's files go: assets\ next to the launcher (macOS: beside the .app, install_folder.h).
 std::filesystem::path AssetsFolder(const std::filesystem::path& exe_dir);
 // The folder of the game's files: assets\ next to the launcher, or the repository's of a development build; empty if
 // neither has them.

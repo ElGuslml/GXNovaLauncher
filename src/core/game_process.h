@@ -13,7 +13,7 @@
 namespace launcher {
 
 // The game's program: beside the launcher (`exe_dir`). On macOS the program the launcher runs in, whatever folder the
-// launcher keeps its files in (platform::DataFolder).
+// launcher keeps its files in (install_folder.h).
 inline std::filesystem::path GameProgram([[maybe_unused]] const std::filesystem::path& exe_dir) {
 #ifdef _WIN32
   return exe_dir / game::kRecompExecutable;

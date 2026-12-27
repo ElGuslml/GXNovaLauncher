@@ -2,11 +2,10 @@
 //
 // - It is libgxnova.dylib, which the game's own program opens (gxnova.h); Play starts that program again with
 //   --gxnova_play. Of the two, the one with the window has the icon in the Dock (platform::ShowInDock).
-// - Its files are in the program's folder, or for an .app, which is signed, in ~/Library/Application Support/<game>
-//   (platform::DataFolder), where the game's are too.
+// - Its files and the game's are in the folder that holds the .app, and nowhere else (install_folder.h).
 // - Drawn with Metal (ui/gfx_metal.mm). The launcher lays out in pixels, as on Windows; SDL's window sizes and mouse are
 //   in points (ScaleMouseEvent).
-// - A window by default (kLauncherFullscreenDefault); F11, Alt+Enter or Ctrl+Cmd+F fill the screen.
+// - Full screen by default, as on Windows; F11, Alt+Enter or Ctrl+Cmd+F change it.
 
 #include <SDL3/SDL.h>
 #define SDL_MAIN_HANDLED  // main is the game's program's; SDL is told with SDL_SetMainReady()
@@ -28,6 +27,7 @@
 #include "game.h"
 #include "game_process.h"
 #include "gxnova.h"
+#include "install_folder.h"
 #include "launcher_log.h"
 #include "launcher_version.h"
 #include "platform.h"
@@ -213,7 +213,8 @@ void ScaleMouseEvent(SDL_Event& event, float density) {
 extern "C" __attribute__((visibility("default"))) int GXNovaRun(const GXNovaStart* start) {
   const std::filesystem::path program = platform::ExecutablePath();
   // Where the launcher's and the game's files are, not always the program's folder.
-  const std::filesystem::path exe_dir = platform::DataFolder(launcher::game::kDocumentsFolder);
+  const std::filesystem::path exe_dir = platform::InstallFolder();
+  const bool writable = platform::FolderWritable(exe_dir);
   launcher::OpenLog(exe_dir);
   launcher::Log("%s %s, %s %s, %s", launcher::game::kLauncherName, RECOMP_LAUNCHER_VERSION_STR,
                 launcher::game::kRecompExecutable, launcher::game::kVersion, platform::SystemText().c_str());
@@ -237,9 +238,17 @@ extern "C" __attribute__((visibility("default"))) int GXNovaRun(const GXNovaStar
   const launcher::Texts& t = launcher::TextsFor(language);
 
   SDL_SetMainReady();
+  if (!writable) {
+    ShowError(Formatted(t.folder_read_only, launcher::game::kLauncherName, exe_dir.c_str()).c_str());
+    return 1;
+  }
   launcher::UseGamepadMappingsFile();
   launcher::UsePlayStationGuitarDongles();
   launcher::ChooseGameInputReports();
+  // Full screen without a Space of its own: macOS slides from one Space to another, after the call returns, and the
+  // window has to leave for the game's and come back at once. It covers the display, camera housing included; the pages
+  // draw only their picture that high.
+  SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
     ShowError(SDL_GetError());
     return 1;

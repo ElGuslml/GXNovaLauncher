@@ -4,6 +4,7 @@
 
 #include "gxnova_mode.h"
 
+#include "install_folder.h"
 #include "platform.h"
 #ifdef _WIN32
 #include <shellapi.h>
@@ -261,8 +262,10 @@ fs::path SharedStoreFolder() {
   }
   CoTaskMemFree(path);
 #else
-  // ~/Library/Application Support/ElGuslml Recomps.
-  result = platform::ApplicationSupportFolder() / kStoreName;
+  // An .app keeps its profiles in its own folder, as everything else (install_folder.h). A development build, whose
+  // folder is deleted with the build, in ~/Library/Application Support/ElGuslml Recomps.
+  result = platform::AppBundle().empty() ? platform::ApplicationSupportFolder() / kStoreName
+                                         : platform::InstallFolder() / "profile_store";
 #endif
   return result;
 }

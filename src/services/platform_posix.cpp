@@ -1,10 +1,13 @@
 // The launcher outside Windows (platform.h): what POSIX has. What needs macOS' own frameworks is platform_mac.mm.
 
+#include "install_folder.h"
 #include "platform.h"
 
 #ifndef _WIN32
 
+#include <CoreFoundation/CoreFoundation.h>
 #include <crt_externs.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -13,6 +16,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstring>
 #include <thread>
 
@@ -229,24 +233,71 @@ std::filesystem::path AppBundle() {
   return folder.parent_path().parent_path();
 }
 
-std::filesystem::path DataFolder(const char* name) {
-  if (AppBundle().empty()) return ExecutableFolder();
-  std::filesystem::path folder = ApplicationSupportFolder() / name;
-  std::error_code ec;
-  std::filesystem::create_directories(folder, ec);
+namespace {
+
+// The .app where the player has it. macOS may run a downloaded one from a read-only copy under another path (App
+// Translocation), and only the Security framework knows the first one: functions without a header, looked up by name.
+std::filesystem::path OriginalBundle(const std::filesystem::path& bundle) {
+  using IsTranslocated = bool (*)(CFURLRef, bool*, CFErrorRef*);
+  using OriginalPath = CFURLRef (*)(CFURLRef, CFErrorRef*);
+  void* security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY);
+  if (!security) return bundle;
+  const auto is_translocated = reinterpret_cast<IsTranslocated>(dlsym(security, "SecTranslocateIsTranslocatedURL"));
+  const auto original_path =
+      reinterpret_cast<OriginalPath>(dlsym(security, "SecTranslocateCreateOriginalPathForURL"));
+  if (!is_translocated || !original_path) return bundle;
+  std::filesystem::path result = bundle;
+  const std::string text = bundle.string();
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(text.data()),
+                                                         CFIndex(text.size()), true);
+  if (!url) return bundle;
+  if (bool translocated = false; is_translocated(url, &translocated, nullptr) && translocated) {
+    if (CFURLRef original = original_path(url, nullptr)) {
+      UInt8 path[PATH_MAX];
+      if (CFURLGetFileSystemRepresentation(original, true, path, sizeof(path))) {
+        result = std::filesystem::path(reinterpret_cast<const char*>(path));
+      }
+      CFRelease(original);
+    }
+  }
+  CFRelease(url);
+  return result;
+}
+
+// A folder of the player's or of the Mac's, where an .app may be on its own.
+bool SharedFolder(const std::filesystem::path& folder) {
+  if (folder == folder.root_path() || folder.parent_path() == "/Volumes") return true;
+  const std::filesystem::path home = HomeFolder();
+  for (const std::filesystem::path& shared : {std::filesystem::path("/Applications"), home, home / "Applications",
+                                              home / "Desktop", home / "Downloads", home / "Documents"}) {
+    std::error_code ec;
+    if (std::filesystem::equivalent(folder, shared, ec)) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+std::filesystem::path InstallFolder() {
+  static const std::filesystem::path folder = [] {
+    const std::filesystem::path running = AppBundle();
+    if (running.empty()) return ExecutableFolder();
+    const std::filesystem::path bundle = OriginalBundle(running);
+    const std::filesystem::path beside = bundle.parent_path();
+    return SharedFolder(beside) ? beside / bundle.stem() : beside;
+  }();
   return folder;
 }
 
-std::filesystem::path GameFiles(const char* name, const char* disc_executable) {
-  const std::filesystem::path bundle = AppBundle();
-  if (bundle.empty()) return ExecutableFolder() / "assets";
-  const std::filesystem::path beside = bundle.parent_path() / "assets";
-  const std::filesystem::path own = DataFolder(name) / "assets";
+bool FolderWritable(const std::filesystem::path& folder) {
   std::error_code ec;
-  if (std::filesystem::exists(beside / disc_executable, ec)) return beside;
-  if (std::filesystem::exists(own / disc_executable, ec)) return own;
-  // None yet: beside the .app where the release's assets/ is and can be written.
-  return access(beside.c_str(), W_OK) == 0 ? beside : own;
+  std::filesystem::create_directories(folder, ec);
+  std::string probe = (folder / ".write_test_XXXXXX").string();
+  const int file = mkstemp(probe.data());
+  if (file < 0) return false;
+  close(file);
+  unlink(probe.c_str());
+  return true;
 }
 
 std::filesystem::path HomeFolder() {

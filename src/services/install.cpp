@@ -166,13 +166,7 @@ class TargetFile {
 
 }  // namespace
 
-std::filesystem::path AssetsFolder([[maybe_unused]] const std::filesystem::path& exe_dir) {
-#ifdef _WIN32
-  return exe_dir / "assets";
-#else
-  return platform::GameFiles(game::kDocumentsFolder, game::kDiscExecutable);
-#endif
-}
+std::filesystem::path AssetsFolder(const std::filesystem::path& exe_dir) { return exe_dir / "assets"; }
 
 std::filesystem::path GameFilesFolder(const std::filesystem::path& exe_dir) {
   std::error_code ec;

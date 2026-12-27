@@ -274,10 +274,8 @@ void OpenLog(const std::filesystem::path& exe_dir) {
       file = OpenIn(folder, run);
     }
     CoTaskMemFree(documents);
-#else
-    folder = platform::ApplicationSupportFolder() / game::kDocumentsFolder / "logs";
-    file = OpenIn(folder, run);
 #endif
+    // macOS: nothing is written outside the game's folder (install_folder.h); the launcher says so and closes.
   }
   if (!file) {
     return;

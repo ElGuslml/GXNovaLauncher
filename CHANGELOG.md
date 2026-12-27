@@ -15,9 +15,10 @@ Versions up to 3.46.0 were released as RecompLauncher. The paths in older entrie
 - macOS (GHWoRRecomp's docs/technical/macos-launcher.md): the launcher runs there, the same pages and options, as
   `libgxnova.dylib` inside the game's own program (`IN_GAME` required). `platform.h` gives the shared code the few
   Windows calls it uses; the rest is in files of its own: `main_mac.cpp`, `gfx_metal.mm` (Metal), `net_curl.cpp`,
-  `picture_mac.mm` (ImageIO), `character_preview_mac.mm`, `highway_render_mac.mm`, `platform_posix.cpp`, `platform_mac.mm`. Its files are in the
-  program's folder, or for an .app in ~/Library/Application Support/<game>; the disc's in assets/ beside the .app.
-  Defaults there: a window, the game in exclusive fullscreen at 16:9, the keyboard on. Not there: updating the game,
+  `picture_mac.mm` (ImageIO), `character_preview_mac.mm`, `highway_render_mac.mm`, `platform_posix.cpp`, `platform_mac.mm`. Everything it
+  and the game write is in the folder that holds the .app (`install_folder.h`: the options, `userdata/`, `logs/`,
+  `profile_store/`, `assets/`), nothing in ~/Library; where that cannot be written, a notice says so and it closes.
+  Defaults there: the game in exclusive fullscreen at 16:9, the keyboard on. Not there: updating the game,
   online play, DLSS and FSR 3.1, GameInput. Drums heard by the AI need `libonnxruntime.dylib` (the CPU only).
   Windows' behavior is meant to be the same; not built there yet.
 - The launcher no longer draws again for SDL's end-of-report events (`SDL_EVENT_JOYSTICK_UPDATE_COMPLETE`,

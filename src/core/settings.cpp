@@ -882,7 +882,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   o.save_backups_kept = std::clamp(int(GetInt(c, "launcher_save_backups_kept", 10)), 1, 50);
   o.ui_glyphs = std::clamp(int(GetInt(c, "launcher_glyphs", 0)), 0, 2);
   o.last_update_check = std::strtoll(GetString(c, "launcher_last_update_check").c_str(), nullptr, 10);
-  o.ui_fullscreen = GetBool(c, "launcher_ui_fullscreen", kLauncherFullscreenDefault);
+  o.ui_fullscreen = GetBool(c, "launcher_ui_fullscreen", true);
   o.ui_maximized = GetBool(c, "launcher_ui_maximized", false);
   o.ui_size = {GetInt(c, "launcher_ui_width", 0), GetInt(c, "launcher_ui_height", 0)};
   return o;

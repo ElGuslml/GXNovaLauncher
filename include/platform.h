@@ -128,14 +128,8 @@ std::filesystem::path ExecutablePath();
 std::filesystem::path ExecutableFolder();
 // The .app the program runs in (GHWoRRecomp.app); empty for a build run from its folder.
 std::filesystem::path AppBundle();
-// The folder of the launcher's and the game's own files: the options, userdata/, logs/. The program's folder, as on
-// Windows; for an app bundle, which is signed and may be read-only, ~/Library/Application Support/<name>, where the SDK
-// puts the game's (rex::platform::GetUserConfigFolder; `name`: its app.name, game::kDocumentsFolder).
-std::filesystem::path DataFolder(const char* name);
-// Where the game's files are, or go when there are none yet: assets/ in the program's folder; for an app bundle,
-// assets/ beside the .app when it has the game or can be written, else in DataFolder (an .app opened from its download,
-// which macOS runs from a read-only copy elsewhere). The game looks in the same order (src/startup.cpp).
-std::filesystem::path GameFiles(const char* name, const char* disc_executable);
+// The folder of the launcher's and the game's files (the options, userdata/, logs/, assets/) is install_folder.h's
+// InstallFolder().
 
 std::filesystem::path HomeFolder();
 std::filesystem::path DocumentsFolder();
