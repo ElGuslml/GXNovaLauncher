@@ -159,7 +159,12 @@ Pixels ReadBlurred(std::string_view file, int width) {
   return out;
 }
 
+std::vector<uint8_t> g_custom_picture;
+
 std::string_view File() {
+  if (!g_custom_picture.empty()) {
+    return std::string_view(reinterpret_cast<const char*>(g_custom_picture.data()), g_custom_picture.size());
+  }
   static const std::string_view file = Resource(IDR_ART_PICTURE);
   return file;
 }
@@ -201,6 +206,18 @@ float FadeIn(const Slot& slot) {
 }
 
 }  // namespace
+
+void SetBackdropPicture(const uint8_t* encoded_bytes, size_t size) {
+  if (g_sharp.loading.valid()) g_sharp.loading.get();
+  if (g_blurred.loading.valid()) g_blurred.loading.get();
+  g_custom_picture.assign(encoded_bytes, encoded_bytes + size);
+  g_sharp.width = 0;
+  g_sharp.height = 0;
+  g_sharp.failed = false;
+  g_blurred.width = 0;
+  g_blurred.height = 0;
+  g_blurred.failed = false;
+}
 
 bool DrawBackdrop(const ImRect& window, float alpha) {
   if (!Update(g_sharp, int(window.GetWidth()), int(window.GetHeight()),

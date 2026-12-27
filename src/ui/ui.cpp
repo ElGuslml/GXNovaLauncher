@@ -568,11 +568,70 @@ static ImVec2 ArtSize(Art art, int id) {
   return size;
 }
 
+static Picture g_custom_bg = {};
+static std::vector<uint8_t> g_custom_bg_rgba;
+static int g_custom_bg_w = 0;
+static int g_custom_bg_h = 0;
+
+void SetBackgroundImage(const uint8_t* rgba, int width, int height) {
+  Release(g_custom_bg);
+  g_custom_bg_rgba.clear();
+  g_custom_bg_w = 0;
+  g_custom_bg_h = 0;
+  if (!rgba || width <= 0 || height <= 0) {
+    return;
+  }
+  const size_t bytes = size_t(width) * size_t(height) * 4u;
+  g_custom_bg_rgba.assign(rgba, rgba + bytes);
+  g_custom_bg_w = width;
+  g_custom_bg_h = height;
+}
+
+void ClearBackgroundImage() {
+  Release(g_custom_bg);
+  g_custom_bg_rgba.clear();
+  g_custom_bg_w = 0;
+  g_custom_bg_h = 0;
+}
+
 void DrawArt(Art art, const ImRect& rect, ImVec2 anchor, float rounding, ImDrawFlags corners, float alpha) {
   constexpr int kIds[int(Art::kCount)] = {IDR_ART_BACKGROUND};
   int width = int(Snap(rect.GetWidth()));
   int height = int(Snap(rect.GetHeight()));
   if (width <= 0 || height <= 0 || alpha <= 0.0f) {
+    return;
+  }
+  if (art == Art::kBackground && !g_custom_bg_rgba.empty() && g_custom_bg_w > 0 && g_custom_bg_h > 0) {
+    if (g_custom_bg.texture == ImTextureID_Invalid) {
+      g_custom_bg.texture = gfx::CreateTexture(g_custom_bg_rgba.data(), g_custom_bg_w, g_custom_bg_h);
+      g_custom_bg.width = g_custom_bg_w;
+      g_custom_bg.height = g_custom_bg_h;
+    }
+  }
+  if (art == Art::kBackground && g_custom_bg.texture != ImTextureID_Invalid && g_custom_bg.width > 0 &&
+      g_custom_bg.height > 0) {
+    // Cover-fit UV crop around `anchor` (0..1 per axis), matching the SVG slice behavior.
+    const float src_aspect = float(g_custom_bg.width) / float(g_custom_bg.height);
+    const float dst_aspect = float(width) / float(height);
+    ImVec2 uv0(0.0f, 0.0f);
+    ImVec2 uv1(1.0f, 1.0f);
+    if (src_aspect > dst_aspect) {
+      const float visible_u = dst_aspect / src_aspect;
+      uv0.x = (1.0f - visible_u) * anchor.x;
+      uv1.x = uv0.x + visible_u;
+    } else if (dst_aspect > src_aspect) {
+      const float visible_v = src_aspect / dst_aspect;
+      uv0.y = (1.0f - visible_v) * anchor.y;
+      uv1.y = uv0.y + visible_v;
+    }
+    ImVec2 a = Snap(rect.Min);
+    ImVec2 b = Snap(rect.Max);
+    ImU32 tint = Fade(IM_COL32_WHITE, alpha);
+    if (rounding > 0.0f) {
+      List()->AddImageRounded(g_custom_bg.texture, a, b, uv0, uv1, tint, Radius(rounding), corners);
+    } else {
+      List()->AddImage(g_custom_bg.texture, a, b, uv0, uv1, tint);
+    }
     return;
   }
   ArtCache& cache = g_art[int(art)];
@@ -767,6 +826,7 @@ bool TextField(const char* id, const ImRect& rect, std::string* value, size_t ma
 }
 
 void ReleasePictures() {
+  Release(g_custom_bg);
   for (auto& [key, picture] : g_icons) {
     Release(picture);
   }

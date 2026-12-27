@@ -9,6 +9,7 @@
 #include <imgui_internal.h>
 
 #include "game.h"
+#include "gh_formats.h"
 #include "highway_import.h"
 #include "install.h"
 #include "launcher_log.h"
@@ -60,7 +61,16 @@ GuitarHero::GuitarHero(App& app)
       mod_packs_scan_(app.mod_packs_scan_),
       mod_packs_(app.mod_packs_),
       mod_packs_read_(app.mod_packs_read_),
-      mod_pack_adding_(app.mod_pack_adding_) {}
+      mod_pack_adding_(app.mod_pack_adding_) {
+  if (std::vector<uint8_t> nxe = gh::LoadNxeBackgroundJpeg(exe_dir_ / "assets"); !nxe.empty()) {
+    ui::SetBackdropPicture(nxe.data(), nxe.size());
+  } else if (gh::Image bg = gh::LoadDiscBackgroundImage(exe_dir_ / "assets" / "data"); !bg.rgba.empty()) {
+    ui::SetBackgroundImage(bg.rgba.data(), bg.width, bg.height);
+    if (std::vector<uint8_t> png = gh::EncodePng(bg, true); !png.empty()) {
+      ui::SetBackdropPicture(png.data(), png.size());
+    }
+  }
+}
 
 GuitarHero::~GuitarHero() = default;
 

@@ -159,6 +159,14 @@ enum class Art : int { kBackground, kCount };
 void DrawArt(Art art, const ImRect& rect, ImVec2 anchor, float rounding = 0, ImDrawFlags corners = 0,
              float alpha = 1.0f);
 
+// Optional RGBA background image loaded from the user's own Xbox 360 disc assets (equivalent to PS3 XMB PIC1.PNG).
+// When set, DrawArt(Art::kBackground, ...) renders this image with cover-fit cropping; ClearBackgroundImage() restores
+// the bundled SVG fallback.
+void SetBackgroundImage(const uint8_t* rgba, int width, int height);
+void ClearBackgroundImage();
+// Override the board-shell backdrop picture (IDR_ART_PICTURE) with an encoded PNG/JPEG from the user's disc assets.
+void SetBackdropPicture(const uint8_t* encoded_bytes, size_t size);
+
 // Pictures and icons are drawn at the current scale: drop them when it changes.
 void ReleasePictures();
 

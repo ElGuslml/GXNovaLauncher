@@ -459,6 +459,100 @@ Volume DecodeVolume(std::span<const uint8_t> texture, uint32_t key) {
 }
 
 
+Image LoadDiscBackgroundImage(const std::filesystem::path& assets_data_dir) {
+  static constexpr const char* kCandidates[] = {
+      "compressed/UI_IMAGES/LOADING/ingame_loading.img.xen",
+      "UI_IMAGES/LOADING/ingame_loading.img.xen",
+  };
+  for (const char* rel : kCandidates) {
+    std::error_code ec;
+    const std::filesystem::path path = assets_data_dir / rel;
+    if (!std::filesystem::is_regular_file(path, ec)) continue;
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) continue;
+    const auto sz = in.tellg();
+    if (sz <= 16) continue;
+    std::vector<uint8_t> raw(static_cast<size_t>(sz));
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char*>(raw.data()), sz)) continue;
+    const std::vector<uint8_t> data = Inflate(raw);
+    if (data.size() < 48) continue;
+    if (P32(data.data()) == 0xFACECAA7) {
+      const uint32_t count = P16(data.data() + 6);
+      const uint32_t table = P32(data.data() + 8);
+      if (count == 0 || table + 40 > data.size()) continue;
+      const uint32_t first_key = P32(data.data() + table + 4);
+      Image img = DecodeTexture(data, first_key);
+      if (!img.rgba.empty() && img.width > 0 && img.height > 0) return img;
+    } else if (P32(data.data()) == 0x0A281100 && data.size() > 0x1000) {
+      // Standalone Xbox 360 .img.xen (0x0A281100): Xenos D3D header at +0x28, tiled pixel data at +0x1000.
+      const uint32_t hdr_off = P32(data.data() + 0x1C);
+      const uint32_t pix_size = P32(data.data() + 0x20);
+      const uint32_t pix_off = 0x1000;
+      if (hdr_off + 52 > data.size() || pix_off + pix_size > data.size()) continue;
+      constexpr uint32_t kPrefix = 56;
+      std::vector<uint8_t> wrapped(kPrefix + data.size(), 0);
+      PutBE32(wrapped, 0, 0xFACECAA7);
+      PutBE32(wrapped, 4, 0x011C0001);  // version=0x011C, count=1
+      PutBE32(wrapped, 8, 16);          // table offset = 16
+      PutBE32(wrapped, 16 + 4, 1);      // key = 1
+      PutBE32(wrapped, 16 + 28, kPrefix + hdr_off);
+      PutBE32(wrapped, 16 + 32, pix_size);
+      PutBE32(wrapped, 16 + 36, kPrefix + pix_off);
+      std::memcpy(wrapped.data() + kPrefix, data.data(), data.size());
+      Image img = DecodeTexture(wrapped, 1);
+      if (!img.rgba.empty() && img.width > 0 && img.height > 0) return img;
+    }
+  }
+  return {};
+}
+
+std::vector<uint8_t> LoadNxeBackgroundJpeg(const std::filesystem::path& assets_dir) {
+  std::error_code ec;
+  const std::filesystem::path path = assets_dir / "nxeart";
+  if (!std::filesystem::is_regular_file(path, ec)) return {};
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  if (!in) return {};
+  const auto sz = in.tellg();
+  if (sz < 0xD000) return {};
+  std::vector<uint8_t> buf(static_cast<size_t>(sz));
+  in.seekg(0);
+  if (!in.read(reinterpret_cast<char*>(buf.data()), sz)) return {};
+  if (std::memcmp(buf.data(), "PIRS", 4) != 0 && std::memcmp(buf.data(), "LIVE", 4) != 0 &&
+      std::memcmp(buf.data(), "CON ", 4) != 0) {
+    return {};
+  }
+  // Standard STFS read-only (PIRS/LIVE) data block offset: header 0xC000 + L0 hash table every 170 blocks
+  // (+ L1 hash table every 28,900 blocks; nxeart is ~450 blocks).
+  auto block_off = [](uint32_t b) -> size_t {
+    const uint32_t l0 = b / 170u;
+    const uint32_t extra = (b >= 170u ? 1u : 0u);
+    return 0xC000u + size_t(b + l0 + extra) * 0x1000u;
+  };
+  const size_t ft_off = block_off(0);
+  if (ft_off + 0x1000u > buf.size()) return {};
+  for (size_t i = 0; i + 64 <= 0x1000u; i += 64) {
+    const uint8_t* ent = buf.data() + ft_off + i;
+    if (ent[0] == 0) break;
+    std::string name(reinterpret_cast<const char*>(ent), strnlen(reinterpret_cast<const char*>(ent), 40));
+    if (name != "nxebg.jpg") continue;
+    const uint32_t start_blk = uint32_t(ent[47]) | (uint32_t(ent[48]) << 8) | (uint32_t(ent[49]) << 16);
+    const uint32_t fsize = P32(ent + 52);
+    if (fsize == 0 || fsize > buf.size()) return {};
+    std::vector<uint8_t> out;
+    out.reserve(fsize);
+    const uint32_t n_blks = (fsize + 0xFFFu) / 0x1000u;
+    for (uint32_t k = 0; k < n_blks; ++k) {
+      const size_t off = block_off(start_blk + k);
+      if (off + 0x1000u > buf.size()) return {};
+      const size_t take = std::min<size_t>(0x1000u, fsize - out.size());
+      out.insert(out.end(), buf.data() + off, buf.data() + off + take);
+    }
+    return out;
+  }
+  return {};
+}
+
 std::vector<uint8_t> EncodePng(const Image& image, bool opaque) {
   if (image.width <= 0 || image.height <= 0 || image.rgba.size() < size_t(image.width) * image.height * 4) return {};
   std::vector<uint8_t> rgb;
