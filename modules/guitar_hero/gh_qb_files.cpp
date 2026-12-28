@@ -35,15 +35,30 @@ uint32_t Crc32(Span b) { return ~qb::Crc(b); }
 
 // --- paks -------------------------------------------------------------------------------------------------------------
 
+constexpr uint32_t kNamedFlag = 0x20;
+constexpr size_t kNameSize = 160;
+
+// Whether the entry at `i` has its file's name after it, a text filled up with zeros (some of World Tour's downloaded
+// songs). The flag alone does not say it: entries of WoR's own paks have it too, and the next one right after.
+bool NameFollows(Span b, size_t i) {
+  if (!(W(b, i + 28) & kNamedFlag) || i + 32 + kNameSize > b.size()) return false;
+  const Span name = b.subspan(i + 32, kNameSize);
+  size_t n = 0;
+  while (n < name.size() && name[n] >= 0x20 && name[n] < 0x7F) ++n;
+  return n >= 4 && n < name.size() && name[n] == 0;
+}
+
 // The entries up to ".last", each with its file; `data` of a full path that comes twice is the last one's (the
 // Python's dictionary by full key); with `last_data` false, each its own (the WoR zones the crowd's sounds come
 // from, read entry by entry).
 std::vector<Entry> ReadPak(Span b, bool last_data) {
   std::vector<Entry> out;
   std::unordered_map<uint32_t, size_t> last;
-  for (size_t i = 0; i + 32 <= b.size(); i += 32) {
+  for (size_t i = 0, next = 0; i + 32 <= b.size(); i = next) {
     const uint32_t kind = W(b, i);
     if (kind == kLast || kind == 0) break;
+    const bool named = NameFollows(b, i);
+    next = i + 32 + (named ? kNameSize : 0);
     const size_t at = i + W(b, i + 4), size = W(b, i + 8);
     if (at + size > b.size()) throw Failure("a pak's file past its end");
     Entry e;
@@ -52,7 +67,7 @@ std::vector<Entry> ReadPak(Span b, bool last_data) {
     e.full = W(b, i + 16);
     e.name = W(b, i + 20);
     e.parent = W(b, i + 24);
-    e.flags = W(b, i + 28);
+    e.flags = W(b, i + 28) & ~(named ? kNamedFlag : 0);  // WritePak writes no names
     e.data.assign(b.begin() + at, b.begin() + at + size);
     last[e.full] = out.size();
     out.push_back(std::move(e));

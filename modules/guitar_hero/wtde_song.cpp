@@ -235,6 +235,23 @@ std::string WtdeSong::Info(const char* key) const {
   return it == info.end() ? std::string() : it->second;
 }
 
+namespace {
+
+// The folders of that name (lower case) in `dir`, in whatever case they are written: the mods are made on Windows,
+// and their "MUSIC" is "Music" only there.
+std::vector<fs::path> FoldersNamed(const fs::path& dir, std::string_view name) {
+  std::vector<fs::path> out;
+  std::error_code ec;
+  for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    std::error_code type;
+    if (Lower(Utf8Of(it->path().filename())) == name && it->is_directory(type)) out.push_back(it->path());
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+}  // namespace
+
 std::optional<WtdeSong> ReadWtdeSong(const fs::path& folder, std::string_view ini) {
   std::optional<std::map<std::string, std::string>> info = Section(ini, "songinfo");
   if (!info) return std::nullopt;
@@ -245,20 +262,26 @@ std::optional<WtdeSong> ReadWtdeSong(const fs::path& folder, std::string_view in
   if (const auto mod = Section(ini, "modinfo")) {
     if (const auto author = mod->find("author"); author != mod->end()) song.author = author->second;
   }
-  const fs::path content = folder / L"Content";
+  const std::vector<fs::path> contents = FoldersNamed(folder, "content");
   const std::string wanted = Lower("a" + song.checksum) + std::string(kPakEnd);
   std::error_code ec;
-  for (fs::directory_iterator it(content, ec), end; !ec && it != end; it.increment(ec)) {
-    const std::string name = Lower(Utf8Of(it->path().filename()));
-    if (name[0] != 'a' || !Ends(name, kPakEnd)) continue;
-    if (song.pak.empty() || name == wanted) song.pak = it->path();
+  std::vector<fs::path> music;  // the banks' folders: Content\Music, then Content
+  for (const fs::path& content : contents) {
+    ec.clear();
+    for (fs::directory_iterator it(content, ec), end; !ec && it != end; it.increment(ec)) {
+      const std::string name = Lower(Utf8Of(it->path().filename()));
+      if (name[0] != 'a' || !Ends(name, kPakEnd)) continue;
+      if (song.pak.empty() || name == wanted) song.pak = it->path();
+    }
+    for (fs::path& dir : FoldersNamed(content, "music")) music.push_back(std::move(dir));
   }
+  music.insert(music.end(), contents.begin(), contents.end());
   if (song.checksum.empty() && !song.pak.empty()) {
     const std::string name = Utf8Of(song.pak.filename());
     song.checksum = name.substr(1, name.size() - 1 - kPakEnd.size());
   }
   const std::string stem = Lower(song.checksum);
-  for (const fs::path& dir : {content / L"Music", content}) {
+  for (const fs::path& dir : music) {
     ec.clear();
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
       const std::string name = Lower(Utf8Of(it->path().filename()));

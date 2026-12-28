@@ -1122,6 +1122,16 @@ Bytes MidQb(const Mid& a, const std::string& key, const std::string& dlc, const 
       ty = 0x0C;
       v = ArrayV(0, {}, 0u);
     }
+    // An event whose time is an empty array (some songs' first _lightshow event): the game reads it as a number and
+    // crashes as the song starts.
+    if (ty == 0x0C && v->array_type == 0x0A) {
+      for (const ValuePtr& ev : v->elems) {
+        if (!ev) continue;
+        for (qb::Comp& c : ev->comps) {
+          if (c.name == K("time") && c.type == 0x0C && c.v && c.v->elems.empty()) c = C(0x01, K("time"), WordV(0));
+        }
+      }
+    }
     if (rebuild_drums && std::string_view(suf) == "_drums_notes") {
       if (ValuePtr r = RebuiltDrumLayer(v)) v = std::move(r);
     }
@@ -2291,6 +2301,25 @@ std::vector<uint32_t> OwnScriptEvents(const std::vector<Entry>& song, const std:
     }
   }
   return out;
+}
+
+// The drummer's sticks' binds: World Tour's (GH Metallica's too) and WoR's, from his skeleton (GH_Drummer_Axel_1).
+DrumBinds DrumBindsOf(const Bytes& drummer) {
+  DrumBinds binds;
+  const gh::Skeleton wd = gh::ReadSkeleton(drummer);
+  constexpr int kDrumBones[] = {112, 113, 126, 127};
+  for (int i = 0; i < 4; ++i) {
+    const int b = kDrumBones[i];
+    std::array<double, 3> wt;
+    for (int c = 0; c < 3; ++c) {
+      float f;
+      std::memcpy(&f, &kWtDrumBinds[i][c], 4);
+      wt[c] = f;
+    }
+    binds.wt[b] = wt;
+    binds.wor[b] = {wd.t[b][0], wd.t[b][1], wd.t[b][2]};
+  }
+  return binds;
 }
 
 // GH Metallica's tables of the left hand's poses, a chord's anim by its buttons: the usual one and Metallica's own.
@@ -4013,19 +4042,7 @@ SongImportResult ImportSongs(SourceGame game, const SourceFiles& files, const st
     }
     if (!axel || !drummer) throw Failure("WoR's Axel skeletons not found");
     sh.wor_axel = std::move(*axel);
-    const gh::Skeleton wd = gh::ReadSkeleton(*drummer);
-    constexpr int kDrumBones[] = {112, 113, 126, 127};
-    for (int i = 0; i < 4; ++i) {
-      const int b = kDrumBones[i];
-      std::array<double, 3> wt;
-      for (int c = 0; c < 3; ++c) {
-        float f;
-        std::memcpy(&f, &kWtDrumBinds[i][c], 4);
-        wt[c] = f;
-      }
-      sh.drum.wt[b] = wt;
-      sh.drum.wor[b] = {wd.t[b][0], wd.t[b][1], wd.t[b][2]};
-    }
+    sh.drum = DrumBindsOf(*drummer);
     // GSB_S_Metallica_NoTempo_01_short (the mic chain's bind rotations) in the permanent anims; GH Van Halen's band
     // skeletons have WoR's mic chain (no shift: none needed)
     if (src->band_skeletons) {
@@ -4628,6 +4645,17 @@ WtSongConverter::WtSongConverter(const std::filesystem::path& wor_data) : impl_(
                        gh::Inflate(ReadFileBytes(wor_data / "compressed" / "PAK" / "qb.pab.xen")));
   sh.band_loops = false;
   sh.ska_v0 = true;
+  {  // for the songs with GH Metallica's drummer: his sticks' tracks are World Tour's
+    const std::filesystem::path archives = wor_data / "pak" / "archive";
+    gh::ArchiveReader a;
+    std::optional<Bytes> drummer;
+    for (const char* name : {"cas_pieces", "cas_globalarchive"}) {
+      if (drummer || !a.Open(archives / (std::string(name) + ".pak.xen"), archives / (std::string(name) + ".pab.xen"))) continue;
+      if (auto d = a.Read("skeletons\\GH_Drummer_Axel_1.ske")) drummer = std::move(*d);
+    }
+    if (!drummer) throw Failure("WoR's drummer skeleton not found");
+    sh.drum = DrumBindsOf(*drummer);
+  }
   impl_->loops = ReadLoopArchive(wor_data);
   impl_->labels = GameSectionLabels(wor_data);
   std::unordered_set<std::u16string> have;
@@ -4646,8 +4674,38 @@ WtSongConverter::WtSongConverter(const std::filesystem::path& wor_data) : impl_(
 
 WtSongConverter::~WtSongConverter() = default;
 
+namespace {
+
+// The entry of the community song's own file `file` ("<key>.mid.qb"): under Activision's name (songs\<file>), else
+// without the folder, else with that name in the entry's other field. Null when there is none.
+Entry* OwnFile(std::vector<Entry>& disc, const std::string& file) {
+  const uint32_t full = K("songs\\" + file), bare = K(file);
+  for (Entry& e : disc)
+    if (e.full == full) return &e;
+  for (Entry& e : disc)
+    if (e.kind == kQb && (e.full == bare || e.name == full)) return &e;
+  return nullptr;
+}
+
+// Its notes and scripts under Activision's names. A few songs have no scripts: an item nothing asks for stands in, as
+// a script file is not read empty.
+void WithOwnFiles(std::vector<Entry>& disc, const std::string& key) {
+  const std::string mid = key + ".mid.qb", scripts = key + "_song_scripts.qb";
+  if (Entry* e = OwnFile(disc, mid)) e->full = K("songs\\" + mid);
+  const uint32_t full = K("songs\\" + scripts);
+  if (Entry* e = OwnFile(disc, scripts)) {
+    e->full = full;
+  } else {
+    disc.push_back(MakeEntry(kQb, full, K(key + "_song_scripts"),
+                             MakeQb(full, {Item(K(key + "_no_song_scripts"), 0x01, WordV(0))})));
+  }
+}
+
+}  // namespace
+
 bool WtSongConverter::HasSong(std::span<const uint8_t> pak, const std::string& key) {
-  return FileOf(Entries(gh::Inflate(pak)), K("songs\\" + key + ".mid.qb")) != nullptr;
+  std::vector<Entry> entries = Entries(gh::Inflate(pak));
+  return OwnFile(entries, key + ".mid.qb") != nullptr;
 }
 
 WtSongPak WtSongConverter::Convert(std::span<const uint8_t> pak, const WtSong& song) const {
@@ -4660,6 +4718,7 @@ WtSongPak WtSongConverter::Convert(std::span<const uint8_t> pak, const WtSong& s
   const size_t files = disc.size();
   SkaV0ToCurrent(disc, song.custom ? &broken : nullptr);
   result.lost_anims = int(files - disc.size());
+  if (song.custom) WithOwnFiles(disc, key);
   const Bytes* mid = FileOf(disc, K("songs\\" + key + ".mid.qb"));
   if (!mid) throw Failure("the song pak has no songs\\" + key + ".mid.qb");
 
@@ -4782,6 +4841,7 @@ WtSongPak WtSongConverter::Convert(std::span<const uint8_t> pak, const WtSong& s
     for (size_t i = 0; i + 4 <= e.data.size(); i += 4) named.insert(gh::BE32(e.data, i));
   }
   std::erase_if(disc, [&](const Entry& e) { return e.kind == kSka && !named.count(e.full) && !named.count(e.name); });
+  mid = FileOf(disc, K("songs\\" + key + ".mid.qb"));  // the files after an animation taken out have moved
   std::map<uint32_t, ValuePtr> no_sets;
   Merged merged = MergedSongPak(sh, ghqb::WritePak(entries), AnimsPak(disc, nullptr), disc, name, key, no_sets);
   result.anims = merged.ska;
