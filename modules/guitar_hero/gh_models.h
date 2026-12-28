@@ -93,6 +93,9 @@ std::vector<uint8_t> WtInstrumentTex(std::span<const uint8_t> tex);
 // at 0x82, each its size at +0x94 and its textures' keys at +0x8C, their count at +0x88), each once, in the
 // materials' order; 0 left out.
 std::vector<uint32_t> SkinTextureKeys(std::span<const uint8_t> skin);
+// The skin's materials with WoR's own cube map (7A3DD394, an eye's reflection) wherever they name one of `cubes`. The
+// same size.
+void UseWorCubeMap(std::vector<uint8_t>& skin, const std::set<uint32_t>& cubes);
 // The texture keys of a .tex dictionary, in its table's order.
 std::vector<uint32_t> TexKeys(std::span<const uint8_t> tex);
 // `tex` with the texture `key` of the dictionary `from` (the same version) added after its own, the dictionary laid

@@ -599,7 +599,7 @@ const GuitarHeroTexts kEnglish = {
 
     .in_title = "The launcher now converts this better",
     .in_text = "You imported this with an earlier version. Do you want to convert it again before you play?",
-    .in_news = {"", "Eddie's drill in Intruder / (Oh) Pretty Woman, for whoever plays the guitar.", "Hair and beards that move as they should.", "Each character with the size and the heels its author gave it.", "The stages' own spotlights and the band's shadows.", "The guests' animations and cameras, as on the disc.", "The guests' animations and each song's cameras, the round stage's too.", "Twenty more of the rockers' outfits, as they looked in Guitar Hero 5.", "Long hair that moves with the character."},
+    .in_news = {"", "Eddie's drill in Intruder / (Oh) Pretty Woman, for whoever plays the guitar.", "Hair and beards that move as they should.", "Each character with the size and the heels its author gave it.", "The stages' own spotlights and the band's shadows.", "The guests' animations and cameras, as on the disc.", "The guests' animations and each song's cameras, the round stage's too.", "Twenty more of the rockers' outfits, as they looked in Guitar Hero 5.", "Long hair that moves with the character.", "Eyes that are no longer white."},
     .in_from = "From %s",
     .in_no_source = "Its files were not found: choose where they are.",
     .in_choose = "Choose…",
@@ -1207,7 +1207,7 @@ const GuitarHeroTexts kGerman = {
 
     .in_title = "Der Launcher wandelt das jetzt besser um",
     .in_text = "Du hast das mit einer früheren Version importiert. Möchtest du es vor dem Spielen neu umwandeln?",
-    .in_news = {"", "Eddies Bohrmaschine in Intruder / (Oh) Pretty Woman, für alle, die Gitarre spielen.", "Haare und Bärte, die sich richtig bewegen.", "Jede Figur mit der Größe und den Absätzen, die ihr Autor ihr gegeben hat.", "Die eigenen Scheinwerfer der Bühnen und die Schatten der Band.", "Die Animationen und Kameras der Gäste, wie auf der Disc.", "Die Animationen der Gäste und die Kameras jedes Songs, auch die der runden Bühne.", "Zwanzig weitere Outfits der Rocker, wie sie in Guitar Hero 5 aussahen.", "Lange Haare, die sich mit der Figur bewegen."},
+    .in_news = {"", "Eddies Bohrmaschine in Intruder / (Oh) Pretty Woman, für alle, die Gitarre spielen.", "Haare und Bärte, die sich richtig bewegen.", "Jede Figur mit der Größe und den Absätzen, die ihr Autor ihr gegeben hat.", "Die eigenen Scheinwerfer der Bühnen und die Schatten der Band.", "Die Animationen und Kameras der Gäste, wie auf der Disc.", "Die Animationen der Gäste und die Kameras jedes Songs, auch die der runden Bühne.", "Zwanzig weitere Outfits der Rocker, wie sie in Guitar Hero 5 aussahen.", "Lange Haare, die sich mit der Figur bewegen.", "Augen, die nicht mehr weiß sind."},
     .in_from = "Aus %s",
     .in_no_source = "Die Dateien wurden nicht gefunden: Wähle, wo sie sind.",
     .in_choose = "Auswählen…",
@@ -1815,7 +1815,7 @@ const GuitarHeroTexts kFrench = {
 
     .in_title = "Le launcher convertit maintenant mieux ceci",
     .in_text = "Tu l'as importé avec une version antérieure. Veux-tu le convertir à nouveau avant de jouer ?",
-    .in_news = {"", "La perceuse d'Eddie dans Intruder / (Oh) Pretty Woman, pour qui joue de la guitare.", "Des cheveux et des barbes qui bougent comme il faut.", "Chaque personnage avec la taille et les talons donnés par son auteur.", "Les projecteurs d'origine des scènes et les ombres du groupe.", "Les animations et les caméras des invités, comme sur le disque.", "Les animations des invités et les caméras de chaque chanson, celles de la scène ronde aussi.", "Vingt tenues de plus pour les rockeurs, comme dans Guitar Hero 5.", "Des cheveux longs qui bougent avec le personnage."},
+    .in_news = {"", "La perceuse d'Eddie dans Intruder / (Oh) Pretty Woman, pour qui joue de la guitare.", "Des cheveux et des barbes qui bougent comme il faut.", "Chaque personnage avec la taille et les talons donnés par son auteur.", "Les projecteurs d'origine des scènes et les ombres du groupe.", "Les animations et les caméras des invités, comme sur le disque.", "Les animations des invités et les caméras de chaque chanson, celles de la scène ronde aussi.", "Vingt tenues de plus pour les rockeurs, comme dans Guitar Hero 5.", "Des cheveux longs qui bougent avec le personnage.", "Des yeux qui ne sont plus blancs."},
     .in_from = "Depuis %s",
     .in_no_source = "Ses fichiers n'ont pas été trouvés : choisis où ils sont.",
     .in_choose = "Choisir…",
@@ -2423,7 +2423,7 @@ const GuitarHeroTexts kSpanish = {
 
     .in_title = "El launcher ahora convierte esto mejor",
     .in_text = "Lo importaste con una versión anterior. ¿Quieres convertirlo de nuevo antes de jugar?",
-    .in_news = {"", "El taladro de Eddie en Intruder / (Oh) Pretty Woman, para quien toque la guitarra.", "Cabello y barbas que se mueven como deben.", "Cada personaje con el tamaño y los tacones que le dio su autor.", "Los reflectores propios de los escenarios y las sombras de la banda.", "Las animaciones y las cámaras de los invitados, como en el disco.", "Las animaciones de los invitados y las cámaras de cada canción, también las del escenario redondo.", "Veinte trajes más de los rockeros, como se veían en Guitar Hero 5.", "Cabello largo que se mueve con el personaje."},
+    .in_news = {"", "El taladro de Eddie en Intruder / (Oh) Pretty Woman, para quien toque la guitarra.", "Cabello y barbas que se mueven como deben.", "Cada personaje con el tamaño y los tacones que le dio su autor.", "Los reflectores propios de los escenarios y las sombras de la banda.", "Las animaciones y las cámaras de los invitados, como en el disco.", "Las animaciones de los invitados y las cámaras de cada canción, también las del escenario redondo.", "Veinte trajes más de los rockeros, como se veían en Guitar Hero 5.", "Cabello largo que se mueve con el personaje.", "Ojos que ya no salen en blanco."},
     .in_from = "Desde %s",
     .in_no_source = "No se encontraron sus archivos: elige dónde están.",
     .in_choose = "Elegir…",
@@ -3031,7 +3031,7 @@ const GuitarHeroTexts kItalian = {
 
     .in_title = "Ora il launcher converte meglio questi contenuti",
     .in_text = "Li hai importati con una versione precedente. Vuoi riconvertirli prima di giocare?",
-    .in_news = {"", "Il trapano di Eddie in Intruder / (Oh) Pretty Woman, per chi suona la chitarra.", "Capelli e barbe che si muovono come devono.", "Ogni personaggio con la statura e i tacchi dati dal suo autore.", "I riflettori originali dei palchi e le ombre della band.", "Le animazioni e le telecamere degli ospiti, come sul disco.", "Le animazioni degli ospiti e le telecamere di ogni canzone, anche quelle del palco rotondo.", "Venti costumi in più dei rocker, come apparivano in Guitar Hero 5.", "Capelli lunghi che si muovono con il personaggio."},
+    .in_news = {"", "Il trapano di Eddie in Intruder / (Oh) Pretty Woman, per chi suona la chitarra.", "Capelli e barbe che si muovono come devono.", "Ogni personaggio con la statura e i tacchi dati dal suo autore.", "I riflettori originali dei palchi e le ombre della band.", "Le animazioni e le telecamere degli ospiti, come sul disco.", "Le animazioni degli ospiti e le telecamere di ogni canzone, anche quelle del palco rotondo.", "Venti costumi in più dei rocker, come apparivano in Guitar Hero 5.", "Capelli lunghi che si muovono con il personaggio.", "Occhi che non sono più bianchi."},
     .in_from = "Da %s",
     .in_no_source = "I suoi file non sono stati trovati: scegli dove sono.",
     .in_choose = "Scegli…",

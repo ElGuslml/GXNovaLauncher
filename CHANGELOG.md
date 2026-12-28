@@ -3,6 +3,11 @@
 GXNova Launcher's versions (`include/launcher_version.h`), newest first. Each game shows its own version beside it.
 Versions up to 3.46.0 were released as RecompLauncher. The paths in older entries are of the tree as it was then.
 
+## Unreleased
+
+- World Tour: Definitive Edition's characters: the eyes of those with a cube map of their own (Guitar Hero 5's outfits,
+  Warriors of Rock's Midori) are no longer white. DLC > Import offers to import them again. A game changes nothing.
+
 ## 4.5.0
 
 - Play looks for missing files of the game first (a folder copied by hand, a tool that extracted part of it): a window

@@ -3186,8 +3186,12 @@ gh::Skeleton WtdeAPose(const gh::Skeleton& skel, const gh::Skeleton& ref, std::v
   return out;
 }
 
-// A custom's .tex: each texture's DDS or PNG as levels.
-std::vector<gh::TexLevels> WtdeTextures(std::span<const uint8_t> tex) {
+// Whether a DDS is a cube map (its caps' DDSCAPS2_CUBEMAP).
+bool IsCubeMap(std::span<const uint8_t> dds) { return dds.size() >= 128 && (dds[113] & 0x02) != 0; }
+
+// A custom's .tex: each texture's DDS or PNG as levels. Its cube maps go to `cubes` instead, by key: written as a flat
+// texture, the game's cube slot reads none of it and the material draws white (the eyes of GH5's characters).
+std::vector<gh::TexLevels> WtdeTextures(std::span<const uint8_t> tex, std::set<uint32_t>& cubes) {
   std::vector<gh::TexLevels> out;
   if (tex.size() < 12) throw Failure("a .tex too short");
   const uint16_t count = gh::BE16(tex, 6);
@@ -3199,6 +3203,10 @@ std::vector<gh::TexLevels> WtdeTextures(std::span<const uint8_t> tex) {
     if (size_t(off) + size > tex.size()) throw Failure("a texture past its .tex's end");
     const std::span<const uint8_t> data = tex.subspan(off, size);
     if (size >= 4 && std::memcmp(data.data(), "DDS ", 4) == 0) {
+      if (IsCubeMap(data)) {
+        cubes.insert(key);
+        continue;
+      }
       std::string why;
       auto t = gh::ReadDds(data, &why);
       if (!t) throw Failure("texture " + Hex8(key) + ": " + why);
@@ -3371,13 +3379,14 @@ ImportResult ImportWtde(const SourceFiles& files, const std::filesystem::path& w
         if (wor_skin.size() > kWtdeSkinMax) throw Failure("its skin still " + std::to_string(wor_skin.size()) + " bytes");
       }
       std::vector<gh::TexLevels> textures;
-      std::set<uint32_t> seen;
+      std::set<uint32_t> seen, cubes;
       stage = "textures";
       for (const std::vector<uint8_t>& t : texs) {
-        for (gh::TexLevels& tl : WtdeTextures(t)) {
+        for (gh::TexLevels& tl : WtdeTextures(t, cubes)) {
           if (seen.insert(tl.key).second) textures.push_back(std::move(tl));
         }
       }
+      if (!cubes.empty()) gh::UseWorCubeMap(wor_skin, cubes);
       // Its skin's textures in its own .tex: none of them (no .tex, or another's) leaves it out, as the game would draw
       // it without any; some missing may be the game's own (an eye's cube map), noted.
       {

@@ -1209,6 +1209,23 @@ std::vector<uint32_t> SkinTextureKeys(Span skin) {
   return keys;
 }
 
+void UseWorCubeMap(std::vector<uint8_t>& skin, const std::set<uint32_t>& cubes) {
+  if (skin.size() < 0x90) Fail("not a skin");
+  const uint32_t count = BE16(skin, 0x82);
+  size_t a = 0x90;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t size = W(skin, a + 0x94);
+    if (size == 0 || a + size > skin.size()) Fail("a material's size not understood");
+    const uint32_t ntex = W(skin, a + 0x88), toff = W(skin, a + 0x8C);
+    if (ntex > 64 || toff + 4 * size_t(ntex) > size) Fail("a material's textures not understood");
+    for (uint32_t t = 0; t < ntex; ++t) {
+      const size_t at = a + toff + 4 * size_t(t);
+      if (cubes.count(W(skin, at))) PutBE32(skin, at, 0x7A3DD394);
+    }
+    a += size;
+  }
+}
+
 std::vector<uint32_t> TexKeys(Span tex) {
   if (tex.size() < 16 || W(tex, 0) != 0xFACECAA7) Fail("not a texture dictionary");
   const uint32_t count = BE16(tex, 6), table = W(tex, 8);
