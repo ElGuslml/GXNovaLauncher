@@ -30,9 +30,11 @@ using namespace ui;
 namespace {
 
 // The keyboard's functions playing guitar: its own list where the game's controllers play on a layout of their own
-// (game::kGuitarControlsApart, 3.33.2), else the game's.
-const std::vector<game::GameControlGroup>& KeyboardControls(uint32_t language) {
+// (game::kGuitarControlsApart, 3.33.2), else the game's. In Guitar Hero III's own engine with a play style
+// (kHasGh3PadLayout) a keyboard strummed (`strummed`) has a guitar's functions: the arrows strum.
+const std::vector<game::GameControlGroup>& KeyboardControls(uint32_t language, [[maybe_unused]] bool strummed) {
   if constexpr (game::kGuitarControlsApart) {
+    if (game::kHasGh3PadLayout && strummed) return game::GameGuitarControlsFor(language);
     return game::GameKeyboardControlsFor(language);
   } else {
     return game::GameControlsFor(language);
@@ -378,7 +380,7 @@ const char* App::BindName(int bind) {
   const std::vector<game::GameControlGroup>& groups =
       KeyboardDrums(settings_.o) ? game::GameDrumControlsFor(language_, KeyboardFourLanes(settings_.o))
       : sings                    ? NoFunctions()
-                                 : KeyboardControls(language_);
+                                 : KeyboardControls(language_, !settings_.o.gh3_keyboard);
   for (const game::GameControlGroup& group : groups) {
     for (const game::GameControl& control : group.controls) {
       if (control.bind == bind) return control.name;
@@ -566,7 +568,7 @@ float App::KeyRows(ImVec2 origin, float width) {
   const bool sings = game::kHasMicrophones && Sings(kKeyboardKey);
   const std::vector<game::GameControlGroup>& functions = drums   ? game::GameDrumControlsFor(language_, KeyboardFourLanes(o))
                                                          : sings ? NoFunctions()
-                                                                 : KeyboardControls(language_);
+                                                                 : KeyboardControls(language_, !settings_.o.gh3_keyboard);
   if (functions.empty()) {
     auto range = [](const char* title, Bind first, Bind last) {
       Group group{title, {}};
@@ -804,6 +806,10 @@ void App::KeyControlRows(std::vector<ControlRow>& rows) {
     };
     push(std::move(row));
   }
+  // The frets strum as they are pressed (game.h's kKeyboardTapTarget), in a game without Auto strum.
+  if (*game::kKeyboardTapTarget && own.keyboard_tap_title && !game::kHasGh3PadLayout && keyboard_guitar) {
+    switch_row("tap", own.keyboard_tap_title, own.keyboard_tap_hint, &o.keyboard_tap, defaults.keyboard_tap);
+  }
   // The singer's controller: its keys from one of kPadLayouts, or the player's own.
   if (KeyboardSings(o)) {
     ControlRow row;
@@ -889,13 +895,16 @@ void App::KeyControlRows(std::vector<ControlRow>& rows) {
     return std::string(desc);
   };
 
+  // A game without keys for songs apart (not game::kHasGh3PadLayout: the options file has none of them) has one set of
+  // keys for the menus and the game: the game's functions on them, below.
+  const bool one_set = !game::kHasGh3PadLayout && !sings;
   // In a song (not the singer's): the song's keys in the game's groups, each by the control its function is on.
   Options d = o;
   ResetSongKeys(d);
-  if (!sings) {
+  if (!sings && !one_set) {
     start_section(t_.section_song);
     const std::vector<game::GameControlGroup>& functions =
-        drums ? game::GameDrumControlsFor(language_, KeyboardFourLanes(o)) : KeyboardControls(language_);
+        drums ? game::GameDrumControlsFor(language_, KeyboardFourLanes(o)) : KeyboardControls(language_, !settings_.o.gh3_keyboard);
     auto song_index = [&](int bind) {
       if (drums) {  // kDrumKeyNames: red yellow blue orange green kick star
         switch (Bind(bind)) {
@@ -948,7 +957,7 @@ void App::KeyControlRows(std::vector<ControlRow>& rows) {
   }
 
   // In the menus (or the singer's whole controller): the Xbox 360 controls' keys in their groups.
-  if (!sings) start_section(t_.section_menus);
+  if (!sings && !one_set) start_section(t_.section_menus);
   Options menus_defaults = o;
   if (KeyboardDrums(menus_defaults)) {
     ResetDrumKeys(menus_defaults, KeyboardFourLanes(menus_defaults));
@@ -968,10 +977,33 @@ void App::KeyControlRows(std::vector<ControlRow>& rows) {
               default_binds[size_t(b)]);
     }
   };
-  range(t_.group_buttons, Bind::kA, Bind::kRightTrigger, sings ? nullptr : t_.nav_note);
-  range(t_.group_dpad, Bind::kDpadUp, Bind::kBack, nullptr);
-  range(t_.group_movement, Bind::kLStickUp, Bind::kLStickPress, nullptr);
-  range(t_.group_camera, Bind::kRStickUp, Bind::kRStickPress, nullptr);
+  const std::vector<game::GameControlGroup>& one_set_functions =
+      !one_set ? NoFunctions()
+      : drums  ? game::GameDrumControlsFor(language_, KeyboardFourLanes(o))
+               : KeyboardControls(language_, !settings_.o.gh3_keyboard);
+  if (one_set_functions.empty()) {
+    range(t_.group_buttons, Bind::kA, Bind::kRightTrigger, sings || one_set ? nullptr : t_.nav_note);
+    range(t_.group_dpad, Bind::kDpadUp, Bind::kBack, nullptr);
+    range(t_.group_movement, Bind::kLStickUp, Bind::kLStickPress, nullptr);
+    range(t_.group_camera, Bind::kRStickUp, Bind::kRStickPress, nullptr);
+  } else {
+    // The game's functions in its groups, then the controls no function is on.
+    bool used[int(Bind::kCount)] = {};
+    for (const game::GameControlGroup& function_group : one_set_functions) {
+      start_group(function_group.title);
+      for (const game::GameControl& control : function_group.controls) {
+        key_row("key:" + std::to_string(control.bind), control.bind, control.name,
+                *control.chip ? 0 : Hex(control.chip_color), describe(control.name), default_binds[size_t(control.bind)]);
+        used[control.bind] = true;
+      }
+    }
+    start_group(t_.group_other);
+    for (int b = 0; b < int(Bind::kCount); ++b) {
+      if (used[b]) continue;
+      key_row("key:" + std::to_string(b), b, t_.binds[b], SwatchOf(Bind(b)), describe(t_.binds[b]),
+              default_binds[size_t(b)]);
+    }
+  }
 
   // The mouse: its camera, and how fast it turns.
   start_group(t_.group_mouse);

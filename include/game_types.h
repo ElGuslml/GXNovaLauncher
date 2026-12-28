@@ -393,6 +393,11 @@ inline constexpr bool kGuitarControlsApart = false;
 // switch on each controller playing guitar (on until the player turns it off, as the game's src/startup.cpp), its
 // buttons in a song apart from the menus' (the SDK's gamepad_song_binds, recomp change 113: "In a song" and
 // "Navigation"), and the options file's gamepad_guitar_layout. False: none of them.
+// With kGuitarControlsApart (Guitar Hero III's own engine, which plays a controller on that layout itself when it is
+// told it is a gamepad): the same switches, for a player who wants to strum, and the game turns the choice into what it
+// reports each controller as (a gamepad, or a guitar played on A, B, Y, X, LB and the D-pad). A controller or the
+// keyboard strummed shows a guitar's functions (GameGuitarControlsFor); a controller on the game's own layout shows the
+// game's list, with no buttons for songs apart (the SDK makes those only for the layout of a later engine).
 inline constexpr bool kHasGh3PadLayout = false;
 // Settings > Graphics' DLSS model row (launcher 3.24), with NVIDIA DLSS: Transformer or CNN (NativeXRenderer's
 // native_x_renderer_dlss_model). False: no row, and the options file gains no key.

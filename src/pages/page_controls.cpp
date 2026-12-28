@@ -919,6 +919,15 @@ const char* OwnGh3LayoutTip(const T& own) {
   if constexpr (requires { own.gh3_layout_tip; }) return own.gh3_layout_tip;
   return nullptr;
 }
+// The functions of a controller strummed as an Xbox 360 guitar: a guitar's own list where the game's controllers play on
+// another layout (game::kGuitarControlsApart), else the game's.
+const std::vector<game::GameControlGroup>& StrummedControls(uint32_t language) {
+  if constexpr (game::kGuitarControlsApart) {
+    return game::GameGuitarControlsFor(language);
+  } else {
+    return game::GameControlsFor(language);
+  }
+}
 template <typename T>
 const char* OwnGh3KeyboardTip(const T& own) {
   if constexpr (requires { own.gh3_keyboard_tip; }) return own.gh3_keyboard_tip;
@@ -1006,10 +1015,17 @@ float App::PadRows(ImVec2 origin, float width, SDL_JoystickID id, SDL_GamepadTyp
   // its switch is on (game::kHasGh3PadLayout).
   const bool pad_guitar = kind != SDL_JOYSTICK_TYPE_GUITAR && !drums;
   const bool gh3 = game::kHasGh3PadLayout && pad_guitar && Gh3StyleOf(settings_.o.guitar_layouts, key, settings_.o.gh3_pad);
+  // Guitar Hero III's own engine (game::kGuitarControlsApart with kHasGh3PadLayout): the game plays a controller on its
+  // layout itself, so a controller strummed (its play style) has a guitar's functions, one played as a controller the
+  // game's list, and neither has buttons for songs apart here.
+  const bool own_layout = game::kGuitarControlsApart && game::kHasGh3PadLayout;
+  const bool song_rows = gh3 && !own_layout;
   // A real guitar's own list where the game's controllers play on another layout (game::kGuitarControlsApart).
   auto instrument = [&]() -> const std::vector<game::GameControlGroup>& {
     if constexpr (game::kGuitarControlsApart) {
-      if (kind == SDL_JOYSTICK_TYPE_GUITAR) return game::GameGuitarControlsFor(language_);
+      if (kind == SDL_JOYSTICK_TYPE_GUITAR || (own_layout && pad_guitar && !gh3)) {
+        return game::GameGuitarControlsFor(language_);
+      }
     }
     return game::GameControlsFor(language_);
   };
@@ -1017,7 +1033,7 @@ float App::PadRows(ImVec2 origin, float width, SDL_JoystickID id, SDL_GamepadTyp
       drums && game::kHasDrums ? game::GameDrumControlsFor(language_, four) : instrument();
   // On Guitar Hero III's layout the song's controls are rows of their own (SongRows), and these the menus' Xbox 360
   // controls.
-  bool with_functions = !functions.empty() && (!real_kit || game::kHasDrums) && !gh3;
+  bool with_functions = !functions.empty() && (!real_kit || game::kHasDrums) && !song_rows;
   struct Row {
     int control;                         // -1: one the controllers cannot move
     const game::GameControl* function;   // null: the Xbox 360 control of kRowControl[xbox_row]
@@ -1084,7 +1100,7 @@ float App::PadRows(ImVec2 origin, float width, SDL_JoystickID id, SDL_GamepadTyp
     DrawLabel(kGroup, ImVec2(origin.x + Px(16.0f), y), col::kTextMuted, title);
     y += LineHeight(kGroup) + Px(6.0f);
   };
-  if (gh3) {
+  if (song_rows) {
     group(t_.song_section);
     y += SongRows(ImVec2(origin.x, y), width, id, type);
     group(t_.nav_section);
@@ -1647,7 +1663,7 @@ void App::ControlsPage(const ImRect& rect) {
                        Gh3StyleOf(settings_.o.guitar_layouts, PadKey(pad->id), settings_.o.gh3_pad);
       if (game::kHasGh3PadLayout && !guitar && !drums) {
         const char* own = OwnGh3LayoutTip(game::GameTextsFor(language_));
-        tips.push_back(own ? own : t_.help_tip_gh3_layout);
+        tips.push_back(own ? own : game::kGuitarControlsApart ? t_.help_tip_play_style_own : t_.help_tip_gh3_layout);
       }
       if (*game::kKeyboardTapTarget && !guitar && !drums && !gh3) tips.push_back(t_.help_tip_gamepad_tap);
       if (game::kHasWhammy && !drums && !gh3) {
@@ -2018,9 +2034,54 @@ void App::PadControlRows(const ControlDevice& device, std::vector<ControlRow>& r
     }
   };
 
+  // Auto strum: on, a fret pressed plays (Guitar Hero III's controller code, in the game); off, strummed.
+  auto auto_strum_row = [&](bool gh3) {
+    ControlRow row;
+    row.kind = ControlRow::Kind::kChoice;
+    row.id = "auto_strum";
+    row.label = t_.auto_strum;
+    row.desc = t_.auto_strum_help;
+    row.affects = t_.auto_strum_affects;
+    row.values = {t_.on, t_.off};
+    row.index = gh3 ? 0 : 1;
+    row.default_index = 0;  // the game's own (src/startup.cpp)
+    row.apply = [this, key](int index) {
+      const bool now_gh3 = index == 0;
+      settings_.o.guitar_layouts =
+          WithWhammyEntry(settings_.o.guitar_layouts, key, now_gh3 == settings_.o.gh3_pad ? "" : now_gh3 ? "gh3" : "strum");
+      Changed();
+    };
+    push(std::move(row));
+  };
+  // Guitar Hero III's own engine (game::kGuitarControlsApart with kHasGh3PadLayout): a controller with Auto strum on
+  // plays on the game's own layout: the game's functions on its buttons, as a real guitar's, with no buttons for
+  // songs apart (the SDK makes those only for the layout of a later engine).
+  const bool own_layout = game::kGuitarControlsApart && game::kHasGh3PadLayout && !real_guitar && !drums &&
+                          !(game::kHasMicrophones && Sings(key)) &&
+                          Gh3StyleOf(settings_.o.guitar_layouts, key, settings_.o.gh3_pad);
   // A real guitar or drum kit: its own controls, the game's functions on its buttons (the sensors first).
-  if (real_guitar || real_kit) {
-    if (game::kHasWhammy && real_guitar) {
+  // So are a controller's in a game without buttons for songs apart (not game::kHasGh3PadLayout: the options file has none
+  // of them): one set of buttons for the menus and the game.
+  const bool one_set = !game::kHasGh3PadLayout && !(game::kHasMicrophones && Sings(key));
+  if (real_guitar || real_kit || own_layout || one_set) {
+    if (own_layout) auto_strum_row(true);
+    // Its frets strum as they are pressed (game.h's kKeyboardTapTarget): one switch for every controller playing guitar.
+    if (*game::kKeyboardTapTarget && own.keyboard_tap_title && !game::kHasGh3PadLayout && !real_guitar && !drums) {
+      ControlRow row;
+      row.kind = ControlRow::Kind::kChoice;
+      row.id = "tap";
+      row.label = own.keyboard_tap_title;
+      row.desc = t_.help_tip_gamepad_tap;
+      row.values = {t_.on, t_.off};
+      row.index = settings_.o.gamepad_tap ? 0 : 1;
+      row.default_index = Options{}.gamepad_tap ? 0 : 1;
+      row.apply = [this](int index) {
+        settings_.o.gamepad_tap = index == 0;
+        Changed();
+      };
+      push(std::move(row));
+    }
+    if (game::kHasWhammy && (real_guitar || (!game::kHasGh3PadLayout && !drums))) {
       start_group(t_.group_sensors, t_.sensors_note);
       for (int t = 0; t < 2; ++t) {
         ControlRow row;
@@ -2084,25 +2145,7 @@ void App::PadControlRows(const ControlDevice& device, std::vector<ControlRow>& r
   // menus the menus' layout.
   const bool gh3 = !drums && Gh3StyleOf(settings_.o.guitar_layouts, key, settings_.o.gh3_pad);
   const SongSet set = drums ? kSetDrums : gh3 ? kSetGh3 : kSetStrum;
-  if (!drums && game::kHasGh3PadLayout) {
-    // Auto strum: on, a fret pressed plays (Guitar Hero III's controller code, in the game); off, strummed.
-    ControlRow row;
-    row.kind = ControlRow::Kind::kChoice;
-    row.id = "auto_strum";
-    row.label = t_.auto_strum;
-    row.desc = t_.auto_strum_help;
-    row.affects = t_.auto_strum_affects;
-    row.values = {t_.on, t_.off};
-    row.index = gh3 ? 0 : 1;
-    row.default_index = 0;  // the game's own (src/startup.cpp)
-    row.apply = [this, key](int index) {
-      const bool now_gh3 = index == 0;
-      settings_.o.guitar_layouts =
-          WithWhammyEntry(settings_.o.guitar_layouts, key, now_gh3 == settings_.o.gh3_pad ? "" : now_gh3 ? "gh3" : "strum");
-      Changed();
-    };
-    push(std::move(row));
-  }
+  if (!drums && game::kHasGh3PadLayout) auto_strum_row(gh3);
   const SongTokens tokens = SongTokensOf(SongBindsText(set), key, set);
   const SongTokens defaults = DefaultSongTokens(set);
   // A song's action as a row: up to two inputs; the whammy bar and the tilt with a calibrated axis as a third slot.
@@ -2170,7 +2213,7 @@ void App::PadControlRows(const ControlDevice& device, std::vector<ControlRow>& r
     }
   };
   const std::vector<game::GameControlGroup>& functions =
-      drums && game::kHasDrums ? game::GameDrumControlsFor(language_, four) : game::GameControlsFor(language_);
+      drums && game::kHasDrums ? game::GameDrumControlsFor(language_, four) : StrummedControls(language_);
   start_section(t_.section_song);
   for (const game::GameControlGroup& function_group : functions) {
     bool started = false;

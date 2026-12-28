@@ -3,6 +3,19 @@
 GXNova Launcher's versions (`include/launcher_version.h`), newest first. Each game shows its own version beside it.
 Versions up to 3.46.0 were released as RecompLauncher. The paths in older entries are of the tree as it was then.
 
+## 4.5.1
+
+- Controls in a game without buttons for songs apart (not `game::kHasGh3PadLayout`): one set of buttons and of keys for
+  the menus and the game, with the game's functions on them, the switch for the frets' strum (`game::kKeyboardTapTarget`)
+  and, on a controller playing guitar, the whammy bar's and the tilt's calibration. The rows "In a song" that 4.x showed
+  there are not in the options file of such a game, so they changed nothing.
+- The play style in Guitar Hero III's own engine: a game with both `game::kGuitarControlsApart` and
+  `game::kHasGh3PadLayout` (Guitar Hero III, GH Aerosmith) gets Auto strum on each controller and on the keyboard. On, the
+  game plays them on its own controller layout, and the page lists the game's functions; off, as an Xbox 360 guitar,
+  with a guitar's functions and their buttons for songs. The game turns the choice into what it reports each controller
+  as. The old Controls page has it as the Play style, with its own tip (`help_tip_play_style_own`, five languages).
+- Nothing changes for a game with `game::kHasGh3PadLayout` alone.
+
 ## 4.5.0
 
 - Play looks for missing files of the game first (a folder copied by hand, a tool that extracted part of it): a window
