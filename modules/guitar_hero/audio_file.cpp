@@ -27,6 +27,11 @@
 #pragma clang diagnostic pop
 #endif
 
+#ifndef _WIN32
+#define _fseeki64 fseeko
+#define _ftelli64 ftello
+#endif
+
 namespace launcher {
 
 // vorbis.cpp: its decoder of a file (which it closes); null when it is not one.
@@ -35,7 +40,11 @@ stb_vorbis* OpenVorbis(std::unique_ptr<SpanFile> file);
 // --- SpanFile ------------------------------------------------------------------------------------------------------------
 
 std::unique_ptr<SpanFile> SpanFile::Open(const FileSpan& span) {
+#ifdef _WIN32
   std::FILE* file = _wfopen(span.path.c_str(), L"rb");
+#else
+  std::FILE* file = std::fopen(span.path.c_str(), "rb");
+#endif
   if (!file) return nullptr;
   setvbuf(file, nullptr, _IONBF, 0);
   return std::unique_ptr<SpanFile>(new SpanFile(file, span));
