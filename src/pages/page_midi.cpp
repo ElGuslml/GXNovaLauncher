@@ -1,5 +1,5 @@
 // The Controls tab's MIDI drum kits (game::kHasDrums): an electronic kit's module, whose pads the game plays as an Xbox
-// 360 Guitar Hero kit's (the SDK's midi_drums; its midi_input.h reads the inputs and the setting here too). Each MIDI
+// 360 drum kit's (the SDK's midi_drums; its midi_input.h reads the inputs and the setting here too). Each MIDI
 // input is a device of its own; its rows: whether the game plays it, the color of each of the kit's pieces and the least
 // strength that counts. A pad that is hit goes to its row, a number no usual kit sends to a row of its own. The kit has no
 // buttons for the menus: the keyboard's are used, which goes on with it.
@@ -16,6 +16,7 @@
 #include "app.h"
 #include "game.h"
 #include "launcher_log.h"
+#include "midi_compat.h"
 #include "ui/board.h"
 #ifdef LAUNCHER_HAS_MIDI
 #include "midi_input.h"
@@ -84,6 +85,21 @@ const std::vector<std::string>& ConnectedInputs() {
   return inputs;
 }
 
+midi::NoteLanes DefaultNotes() {
+#ifdef REX_MIDI_ROCK_BAND_KIT
+  return midi::DefaultNoteLanes(game::kMidiDrumProfile.rock_band);
+#else
+  return midi::DefaultNoteLanes();
+#endif
+}
+
+std::vector<int> LaneChoices() {
+  std::vector<int> result;
+  for (int lane = 0; lane <= int(midi::kNoLane); ++lane)
+    if (!game::kMidiDrumProfile.rock_band || lane != int(midi::kOrange)) result.push_back(lane);
+  return result;
+}
+
 // The setting's kit of an input; the defaults, off, when it has none.
 midi::Kit KitOf(const std::string& setting, const std::string& input) {
   const std::string name = midi::SettingName(input);
@@ -93,6 +109,10 @@ midi::Kit KitOf(const std::string& setting, const std::string& input) {
   midi::Kit kit;
   kit.input = name;
   kit.on = false;
+#ifdef REX_MIDI_ROCK_BAND_KIT
+  kit.rock_band = game::kMidiDrumProfile.rock_band;
+#endif
+  kit.lanes = DefaultNotes();
   return kit;
 }
 
@@ -100,7 +120,7 @@ midi::Kit KitOf(const std::string& setting, const std::string& input) {
 std::string WithKit(const std::string& setting, const midi::Kit& changed) {
   std::vector<midi::Kit> kits = midi::ParseKits(setting);
   std::erase_if(kits, [&](const midi::Kit& kit) { return kit.input == changed.input; });
-  if (changed.on || changed.least != midi::kDefaultLeast || changed.lanes != midi::DefaultNoteLanes()) {
+  if (changed.on || changed.least != midi::kDefaultLeast || changed.lanes != DefaultNotes()) {
     kits.push_back(changed);
   }
   return midi::KitsText(kits);
@@ -141,6 +161,18 @@ void App::MidiDevices(std::vector<ControlDevice>& devices) {
 
 void App::MidiControlRows(const ControlDevice& device, std::vector<ControlRow>& rows) {
   if (game_running_) return;
+  if (settings_.o.midi_config_version != 1 ||
+      (game::kMidiDrumProfile.verify_runtime && RuntimeMidiProtocol(exe_dir_ / L"rexruntime.dll", game::kMidiDrumProfile.rock_band) != MidiProtocol::kSupported)) {
+    CloseMidi();
+    ControlRow row;
+    row.kind = ControlRow::Kind::kFixed;
+    row.id = "midi_protocol";
+    row.label = t_.midi_help_title;
+    row.value = t_.experimental;
+    row.desc = settings_.o.midi_config_version != 1 ? t_.midi_settings_newer : t_.midi_requires_update;
+    rows.push_back(std::move(row));
+    return;
+  }
   const Clock::time_point now = Clock::now();
   midi_frame_ = ImGui::GetFrameCount();
   if (!midi_ || midi_->name != device.name) {
@@ -177,6 +209,9 @@ void App::MidiControlRows(const ControlDevice& device, std::vector<ControlRow>& 
   const auto change = [this, input](auto&& edit) {
     midi::Kit changed = KitOf(settings_.o.midi_drums, input);
     edit(changed);
+#ifdef REX_MIDI_ROCK_BAND_KIT
+    changed.rock_band = game::kMidiDrumProfile.rock_band;
+#endif
     settings_.o.midi_drums = WithKit(settings_.o.midi_drums, changed);
     Changed();
   };
@@ -186,30 +221,44 @@ void App::MidiControlRows(const ControlDevice& device, std::vector<ControlRow>& 
     row.kind = ControlRow::Kind::kChoice;
     row.id = "midi_play";
     row.label = t_.midi_play;
-    row.desc = t_.midi_play_desc;
+    row.desc = game::kMidiDrumProfile.rock_band ? t_.midi_play_desc_four : t_.midi_play_desc;
     row.affects = kit_input.input.InUse() ? t_.midi_help_tip_other_program : t_.midi_play_affects;
     row.values = {t_.off, t_.on};
     row.index = kit.on ? 1 : 0;
     row.default_index = 0;
     row.apply = [this, change](int index) {
-      if (index == 1) settings_.o.mnk = true;  // the menus' keys
+      if (index == 1) {
+        settings_.o.mnk = true;
+        if (game::kMidiDrumProfile.rock_band) {
+          const bool already = KeyboardDrums(settings_.o);
+          settings_.o.device_subtypes = WithPart(settings_.o.device_subtypes, kKeyboardKey, kPartDrums, true);
+          if (!already) ResetDrumKeys(settings_.o, true);
+        }
+      }
       change([index](midi::Kit& changed) { changed.on = index == 1; });
     };
     rows.push_back(std::move(row));
   }
 
   // A pad: a kit's piece, or a note of its own. Its color changes all the piece's notes.
-  static const midi::NoteLanes kDefaults = midi::DefaultNoteLanes();
+  static const midi::NoteLanes kDefaults = DefaultNotes();
   const auto pad_row = [&](std::string label, const std::vector<int>& notes) {
     ControlRow row;
     row.kind = ControlRow::Kind::kChoice;
     row.id = RowId(notes.front());
     row.label = std::move(label);
     row.desc = t_.midi_pad_desc;
-    row.values.assign(std::begin(t_.midi_lanes), std::end(t_.midi_lanes));
-    row.index = int(kit.lanes[size_t(notes.front())]);
-    row.default_index = int(kDefaults[size_t(notes.front())]);
-    row.dot = row.index < int(midi::kLanes) ? kLaneColors[row.index] : ink::kWarmOff;
+    const auto choices = LaneChoices();
+    for (int lane : choices) row.values.push_back(t_.midi_lanes[lane]);
+    const auto index_of = [&](midi::Lane lane) {
+      if (game::kMidiDrumProfile.rock_band && lane == midi::kOrange) lane = midi::kGreen;
+      const auto found = std::find(choices.begin(), choices.end(), int(lane));
+      return found == choices.end() ? int(choices.size()) - 1 : int(found - choices.begin());
+    };
+    row.index = index_of(kit.lanes[size_t(notes.front())]);
+    row.default_index = index_of(kDefaults[size_t(notes.front())]);
+    const int lane = choices[size_t(row.index)];
+    row.dot = lane < int(midi::kLanes) ? kLaneColors[lane] : ink::kWarmOff;
     int latest = -1;
     for (int note : notes) {
       const size_t n = size_t(note);
@@ -225,9 +274,9 @@ void App::MidiControlRows(const ControlDevice& device, std::vector<ControlRow>& 
       row.affects = text;
       if (kit_input.last[size_t(latest)] < kit.least) row.affects += std::string(" ") + t_.midi_last_hit_weak;
     }
-    row.apply = [change, notes](int index) {
+    row.apply = [change, notes, choices](int index) {
       change([&](midi::Kit& changed) {
-        for (int note : notes) changed.lanes[size_t(note)] = midi::Lane(index);
+        for (int note : notes) changed.lanes[size_t(note)] = midi::Lane(choices[size_t(index)]);
       });
     };
     return row;
@@ -281,7 +330,10 @@ void App::MidiControlRows(const ControlDevice& device, std::vector<ControlRow>& 
 
 void App::ResetMidiKit(const std::string& input) {
   midi::Kit kit = KitOf(settings_.o.midi_drums, input);
-  kit.lanes = midi::DefaultNoteLanes();
+  kit.lanes = DefaultNotes();
+#ifdef REX_MIDI_ROCK_BAND_KIT
+  kit.rock_band = game::kMidiDrumProfile.rock_band;
+#endif
   kit.least = midi::kDefaultLeast;
   settings_.o.midi_drums = WithKit(settings_.o.midi_drums, kit);
 }
@@ -294,8 +346,24 @@ void App::CloseMidi() {
 #else  // an SDK without a MIDI reader
 
 struct App::MidiKitInput {};
-void App::MidiDevices(std::vector<ControlDevice>&) {}
-void App::MidiControlRows(const ControlDevice&, std::vector<ControlRow>&) {}
+void App::MidiDevices(std::vector<ControlDevice>& devices) {
+  if (!game::kMidiDrumProfile.verify_runtime || game_running_) return;
+  ControlDevice device;
+  device.kind = ControlDevice::Kind::kMidi;
+  device.name = t_.midi_help_title;
+  device.status = t_.midi_requires_update;
+  device.icon = Icon::kDrum;
+  device.chosen = midi_selected_ == device.name;
+  devices.push_back(std::move(device));
+}
+void App::MidiControlRows(const ControlDevice&, std::vector<ControlRow>& rows) {
+  ControlRow row;
+  row.kind = ControlRow::Kind::kFixed;
+  row.id = "midi_protocol";
+  row.label = t_.midi_help_title;
+  row.desc = t_.midi_requires_update;
+  rows.push_back(std::move(row));
+}
 void App::ResetMidiKit(const std::string&) {}
 void App::CloseMidi() { midi_.reset(); }
 

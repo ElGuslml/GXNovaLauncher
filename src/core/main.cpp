@@ -561,6 +561,8 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       if (!save()) {
         ShowError(Formatted(app.texts().save_failed, launcher::game::kOptionsFile).c_str());
       }
+      // Release the MIDI monitor before any game process, including shader preparation.
+      app.CloseMidi();
       // NativeXRenderer's pipelines first, when this executable, its list or the driver has not had them compiled
       // (pipelines.h): the game's tool reads the options just saved. Play comes back when it is done or skipped.
       if (app.PreparePipelinesFirst(ArgumentsWithout({L"--launcher_"}))) {
@@ -568,7 +570,6 @@ extern "C" __declspec(dllexport) int __cdecl GXNovaRun(const GXNovaStart* start)
       }
       // The controllers are the game's while it runs (both reading a DualSense would also set its lights twice).
       launcher::CloseControllers();
-      app.CloseMidi();
       SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
       std::filesystem::path exe = exe_dir / launcher::game::kRecompExecutable;
       bool found = std::filesystem::exists(exe);

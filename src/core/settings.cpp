@@ -1,6 +1,7 @@
 // The launcher's settings (settings.h).
 
 #include "settings.h"
+#include "midi_compat.h"
 #include "dlc.h"
 #include "module.h"
 #include "options_file.h"
@@ -836,6 +837,7 @@ Options OptionsFromConfig(const Config& c, unsigned primary_dpi) {
   }
   if (game::kHasDrums) {
     o.midi_drums = GetEscapedString(c, "midi_drums");
+    o.midi_config_version = GetInt(c, "midi_drums_config_version", 1);
   }
   {
     const bool four = FourLanes(o.device_subtypes, kKeyboardKey);
@@ -1248,6 +1250,8 @@ void ReloadGameRows(Settings& s) {
 
 bool SaveOptions(const Settings& s) {
   const Options& o = s.o;
+  if (game::kMidiDrumProfile.persistent_settings && o.midi_config_version == 1 &&
+      !SaveMidiSettings(s.options_path.parent_path() / game::kConfigFile, o.midi_drums, o.midi_config_version)) return false;
   Size scale = s.EffectiveScale();
   std::ofstream f(s.options_path, std::ios::trunc);
   if (!f) {
@@ -1607,7 +1611,10 @@ bool SaveOptions(const Settings& s) {
 #ifdef LAUNCHER_HAS_MIDI
   if (game::kHasDrums) {
     // The MIDI drum kits played: each input's name and the notes that are not on their usual lane.
-    f << "midi_drums = \"" << Escaped(o.midi_drums) << "\"\n";
+    if (!game::kMidiDrumProfile.persistent_settings || o.midi_config_version != 1) {
+      f << "midi_drums = \"" << Escaped(o.midi_drums) << "\"\n";
+      if (o.midi_config_version != 1) f << "midi_drums_config_version = " << o.midi_config_version << "\n";
+    }
   }
 #endif
   f << "launcher_language = " << o.launcher_language << "\n";
