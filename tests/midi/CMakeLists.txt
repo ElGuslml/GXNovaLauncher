@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.25)
+project(gxnova_midi_tests LANGUAGES CXX RC)
+set(CMAKE_CXX_STANDARD 23)
+add_executable(midi_compat_tests test.cpp ../../src/services/midi_compat.cpp)
+target_include_directories(midi_compat_tests PRIVATE ../../src/services)
+add_library(midi_missing SHARED fixture.cpp)
+foreach(version IN ITEMS 1 2)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/cap${version}.txt" "rex-input-capabilities\nmidi_drums=${version}\n")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/cap${version}.rc"
+        "REX_INPUT_CAPABILITIES RCDATA \"${CMAKE_CURRENT_BINARY_DIR}/cap${version}.txt\"\n")
+    add_library(midi_v${version} SHARED fixture.cpp "${CMAKE_CURRENT_BINARY_DIR}/cap${version}.rc")
+endforeach()
+enable_testing()
+add_test(NAME midi_version_matrix COMMAND midi_compat_tests
+    $<TARGET_FILE:midi_missing> $<TARGET_FILE:midi_v1> $<TARGET_FILE:midi_v2>)

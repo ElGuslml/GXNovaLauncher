@@ -3,6 +3,12 @@
 GXNova Launcher's versions (`include/launcher_version.h`), newest first. Each game shows its own version beside it.
 Versions up to 3.46.0 were released as RecompLauncher. The paths in older entries are of the tree as it was then.
 
+## Unreleased
+
+- MIDI: optional Rock Band four-lane layouts, capability checks against the actual runtime, and persistent base-file settings. Older runtimes and newer settings schemas are shown read-only; unsupported MIDI never silently appears configured.
+- MIDI monitoring closes before shader preparation as well as before starting the game. Both the old recomp SDK and current SDK reader paths are supported.
+- Compatibility defaults for older game profiles: module selection and an empty preset list.
+
 ## 4.5.0
 
 - Play looks for missing files of the game first (a folder copied by hand, a tool that extracted part of it): a window

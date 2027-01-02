@@ -706,6 +706,9 @@ struct Texts {
   const char* midi_help_tip_menus;
   const char* midi_help_tip_pads;
   const char* midi_help_tip_other_program;
+  const char* midi_play_desc_four;
+  const char* midi_requires_update;
+  const char* midi_settings_newer;
   // The keyboard as the singer's controller (3.41): the Layout row and kPadLayouts' names (settings.cpp's ids menus,
   // pcsx2, retro, xenia), and the name of keys of the player's own.
   const char* pad_layout;

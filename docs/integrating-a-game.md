@@ -98,3 +98,22 @@ each of these runs; `gxnova::kDefaultModules` is what RecompLauncher's rules ask
 
 [`CHANGELOG.md`](../CHANGELOG.md) says what each version needs from a game. After moving the submodule, build the game
 and open the launcher: a new field that `game.h` or `game.cpp` lacks stops the build.
+
+
+## Versioned MIDI setup
+
+A game using the SDK's versioned Rock Band MIDI protocol can opt in without adding launcher-specific input code:
+
+```cpp
+#ifdef GXNOVA_HAS_MIDI_PROFILE
+inline constexpr MidiDrumProfile kMidiDrumProfile{true, true, true};
+#endif
+```
+
+The fields select the Rock Band layout, verify the runtime capability, and persist MIDI settings in the base config. Defaults are false, preserving current games' behavior. The feature macro lets a game profile also compile with older launcher headers. Keep newer font resource entries conditional on their resource IDs when supporting older launchers.
+
+The MIDI reader and protocol remain in the SDK. The launcher compiles its reader from `src/hid/sdl3` or the older `src/input/sdl`. Without a reader, an opted-in game gets an unavailable-MIDI explanation. With a reader, a data-only resource check of `rexruntime.dll` requires `REX_INPUT_CAPABILITIES` to advertise protocol 1 and the Rock Band layout before the page opens a port or permits editing.
+
+Protocol 1 is the SDK's `midi_drums` string, with each four-lane kit marked `layout=rock_band`. `midi_drums_config_version` records its schema. Unsupported/future schemas are read-only and preserved. Breaking changes require a new schema/capability version; do not reinterpret old fields. MIDI settings are atomically saved as flat keys in the game's base config, preserving other lines, comments and encoding. Older launchers rewrite their options file only, leaving the MIDI base configuration intact. An unversioned existing MIDI setting is treated as protocol 1.
+
+Dependency pins describe the tested source combination. They do not replace runtime capability checks for separately updated installed binaries. Test old/new launcher and runtime combinations, future schemas, and monitor-to-game port handoff. The standalone tests are `cmake -S tests/midi -B out/midi-tests`, build, then CTest. The SDK's device/state tests belong to the SDK.

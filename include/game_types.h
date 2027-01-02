@@ -2,6 +2,10 @@
 
 #pragma once
 
+#define GXNOVA_HAS_MIDI_PROFILE 1
+
+#include "gxnova_mode.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -333,7 +337,17 @@ enum class DlcMode {
 // The profile's optional settings: what a game whose game.h does not define one gets. A game.h's own definition in
 // launcher::game hides the default here, because a qualified name (game::kArtTitleSize) finds a namespace's own
 // declaration before looking in the namespaces it uses; so the launcher's code names them qualified, always.
+// Optional MIDI integration needs. Defaults preserve existing games' behavior.
+struct MidiDrumProfile {
+  bool rock_band = false;
+  bool verify_runtime = false;       // require the runtime's MIDI protocol resource before enabling setup
+  bool persistent_settings = false;  // keep MIDI settings in the base config so older launchers retain them
+};
+
 namespace defaults {
+inline constexpr auto kModules = gxnova::kDefaultModules;
+inline constexpr std::array<PresetValue, 0> kPresetValues{};
+inline constexpr MidiDrumProfile kMidiDrumProfile{};
 // The Play page's title (kArtTitle) in dp: 96, the mockups'. Smaller where the launcher's display font makes the name
 // wider than in the game's mockup and it runs over the art (Band Hero's 84).
 inline constexpr float kArtTitleSize = 96.0f;

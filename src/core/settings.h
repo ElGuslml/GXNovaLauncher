@@ -287,6 +287,7 @@ struct Options {
   std::string device_subtypes;
   // The MIDI drum kits the game plays (the SDK's midi_drums: "input:note=lane,...;..."; Controls, page_midi.cpp).
   std::string midi_drums;
+  int midi_config_version = 1;
 
   // The launcher's own.
   // launcher_language: the language of the launcher's texts (an id of kLauncherLanguages, texts.h); 0 = the Windows
