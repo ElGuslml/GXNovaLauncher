@@ -264,7 +264,11 @@ fs::path SharedStoreFolder() {
 }
 
 fs::path StoreFolder() {
+#ifdef _WIN32
   if (const wchar_t* folder = _wgetenv(L"ELGUSLML_RECOMPS_DIR"); folder && *folder) {
+#else
+  if (const char* folder = std::getenv("ELGUSLML_RECOMPS_DIR"); folder && *folder) {
+#endif
     return fs::path(folder);
   }
   // Started by RecompLauncher with the game's recomplauncher.json: a store of the game's own in its data folder
@@ -417,7 +421,7 @@ std::vector<GameInfo> Games(const Store& store) {
       continue;
     }
     GameInfo game;
-    game.title_id = uint32_t(std::wcstoul(it->path().filename().c_str(), nullptr, 16));
+    game.title_id = uint32_t(std::wcstoul(it->path().filename().wstring().c_str(), nullptr, 16));
     game.name = (*table)["name"].value_or<std::string>("");
     game.accent = uint32_t((*table)["accent"].value_or<int64_t>(0));
     game.icon = (*table)["icon"].value_or<std::string>("");

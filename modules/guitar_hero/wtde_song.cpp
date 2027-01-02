@@ -90,7 +90,12 @@ constexpr std::string_view kPakEnd = "_song.pak.xen", kBankEnd = ".fsb.xen";
 
 std::string Utf8Of(const std::u16string& s) {
   if (s.empty()) return {};
+#ifdef _WIN32
   const wchar_t* w = reinterpret_cast<const wchar_t*>(s.data());
+#else
+  const std::wstring wide(s.begin(), s.end());  // wchar_t is not UTF-16 here
+  const wchar_t* w = wide.data();
+#endif
   std::string out(size_t(WideCharToMultiByte(CP_UTF8, 0, w, int(s.size()), nullptr, 0, nullptr, nullptr)), '\0');
   WideCharToMultiByte(CP_UTF8, 0, w, int(s.size()), out.data(), int(out.size()), nullptr, nullptr);
   return out;

@@ -2,6 +2,11 @@
 
 #include "gh_texts.h"
 
+#include <deque>
+#include <string>
+#include <string_view>
+#include <utility>
+
 #include "texts.h"
 
 namespace launcher {
@@ -3047,6 +3052,22 @@ const GuitarHeroTexts kItalian = {
     .in_cancelled = "Conversione annullata",
 };
 
+// Outside Windows the folder of the highway's pictures opens in the system's file manager, not in Explorer.
+GuitarHeroTexts ForThisSystem(GuitarHeroTexts texts, [[maybe_unused]] std::string_view explorer,
+                              [[maybe_unused]] std::string_view here) {
+#ifndef _WIN32
+  static std::deque<std::string> kept;  // the changed texts, for as long as the launcher runs
+  for (const char** text : {&texts.highway_folder_help, &texts.highway_folder_open}) {
+    std::string changed = *text;
+    const size_t at = changed.find(explorer);
+    if (at == std::string::npos) continue;
+    changed.replace(at, explorer.size(), here);
+    *text = kept.emplace_back(std::move(changed)).c_str();
+  }
+#endif
+  return texts;
+}
+
 }  // namespace
 
 std::string CountText(const char* const (&forms)[2], int n) {
@@ -3061,10 +3082,15 @@ std::string CountText(const char* const (&forms)[2], int n) {
 }
 
 const GuitarHeroTexts& GhTextsFor(uint32_t language) {
-  static const GuitarHeroTexts kGermanComplete = CompleteTexts(kGerman, kEnglish);
-  static const GuitarHeroTexts kFrenchComplete = CompleteTexts(kFrench, kEnglish);
-  static const GuitarHeroTexts kSpanishComplete = CompleteTexts(kSpanish, kEnglish);
-  static const GuitarHeroTexts kItalianComplete = CompleteTexts(kItalian, kEnglish);
+  static const GuitarHeroTexts kEnglishComplete = ForThisSystem(kEnglish, "Explorer", "the file manager");
+  static const GuitarHeroTexts kGermanComplete =
+      ForThisSystem(CompleteTexts(kGerman, kEnglish), "Explorer", "Dateimanager");
+  static const GuitarHeroTexts kFrenchComplete =
+      ForThisSystem(CompleteTexts(kFrench, kEnglish), "l'Explorateur", "le gestionnaire de fichiers");
+  static const GuitarHeroTexts kSpanishComplete =
+      ForThisSystem(CompleteTexts(kSpanish, kEnglish), "el Explorador", "el gestor de archivos");
+  static const GuitarHeroTexts kItalianComplete =
+      ForThisSystem(CompleteTexts(kItalian, kEnglish), "in Esplora file", "nel gestore dei file");
   switch (language) {
     case 3:
       return kGermanComplete;
@@ -3075,7 +3101,7 @@ const GuitarHeroTexts& GhTextsFor(uint32_t language) {
     case 6:
       return kItalianComplete;
     default:
-      return kEnglish;
+      return kEnglishComplete;
   }
 }
 

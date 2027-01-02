@@ -4,6 +4,9 @@
 // (Markdown from GitHub, its headings as colored tags) in the info sheet with the link to every version on GitHub. The
 // updater is updater.h.
 
+#ifndef _WIN32
+#include <windows.h>  // localtime_s (posix/)
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cstdio>

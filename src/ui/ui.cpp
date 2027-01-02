@@ -13,6 +13,14 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "posix/resources_posix.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -274,6 +282,7 @@ float Scale() { return g_scale; }
 
 float Radius(float dp) { return Px(dp * col::kRoundness); }
 
+#ifdef _WIN32
 std::string_view Resource(int id) {
   // The launcher's own (gxnova.dll), whatever program opened it.
   static const HMODULE module = [] {
@@ -291,9 +300,13 @@ std::string_view Resource(int id) {
   return bytes ? std::string_view(static_cast<const char*>(bytes), SizeofResource(module, info))
                : std::string_view();
 }
+#else
+std::string_view Resource(int id) { return EmbeddedFile(id); }
+#endif
 
 // --- Type ---
 
+#ifdef _WIN32
 // A font of Windows (C:\Windows\Fonts), mapped into memory for the program's life: only the pages ImGui reads
 // are loaded. Empty if it is not there.
 std::string_view MapWindowsFont(const wchar_t* name) {
@@ -317,6 +330,28 @@ std::string_view MapWindowsFont(const wchar_t* name) {
   }
   return view ? std::string_view(static_cast<const char*>(view), size_t(size.QuadPart)) : std::string_view();
 }
+#else
+// The system's font for the scripts one of Windows' has, by that one's name: Noto, where the distributions put it.
+std::string_view MapWindowsFont(const wchar_t* name) {
+  const std::wstring_view wanted(name);
+  const bool cjk = wanted == L"YuGothM.ttc" || wanted == L"msjh.ttc" || wanted == L"msyh.ttc" || wanted == L"malgun.ttf";
+  if (!cjk && wanted != L"segoeui.ttf") return {};
+  for (const char* folder : {"/usr/share/fonts/noto-cjk/", "/usr/share/fonts/opentype/noto/", "/usr/share/fonts/noto/",
+                             "/usr/share/fonts/truetype/noto/", "/usr/share/fonts/google-noto-sans-cjk-fonts/",
+                             "/usr/share/fonts/google-noto/"}) {
+    const std::string path = std::string(folder) + (cjk ? "NotoSansCJK-Regular.ttc" : "NotoSans-Regular.ttf");
+    const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (file < 0) continue;
+    struct stat info{};
+    void* view = fstat(file, &info) == 0 && info.st_size > 0
+                     ? mmap(nullptr, size_t(info.st_size), PROT_READ, MAP_PRIVATE, file, 0)
+                     : MAP_FAILED;
+    close(file);
+    if (view != MAP_FAILED) return {static_cast<const char*>(view), size_t(info.st_size)};
+  }
+  return {};
+}
+#endif
 
 // Windows' fonts for the scripts Source Sans 3 does not have, which the names of the game's languages (game.h, in
 // their own words) use: merged after it into each font, in this order.
@@ -944,8 +979,10 @@ bool MotionEnabled() {
   double now = ImGui::GetTime();
   if (now - read_at > 1.0) {
     read_at = now;
+#ifdef _WIN32
     BOOL value = TRUE;
     enabled = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &value, 0) ? value : TRUE;
+#endif
   }
   return enabled != FALSE;
 }

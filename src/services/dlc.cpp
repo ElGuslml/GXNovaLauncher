@@ -2,8 +2,15 @@
 
 #include "dlc.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
+#else
+#include <unistd.h>
+#endif
+#ifdef RECOMP_LAUNCHER_POSIX
+#include <windows.h>  // the launcher's own (src/posix)
+#endif
 
 #include <algorithm>
 #include <array>
@@ -22,7 +29,9 @@
 #include <utility>
 
 #include "game.h"
+#if defined(_WIN32) || defined(RECOMP_LAUNCHER_POSIX)
 #include "game_process.h"
+#endif
 
 namespace launcher {
 
@@ -61,10 +70,15 @@ uint64_t ReadU64(const uint8_t* p) { return uint64_t(ReadU32(p)) << 32 | ReadU32
 
 std::string Utf8(const std::wstring& wide) {
   if (wide.empty()) return {};
+#ifndef _WIN32
+  const std::u8string narrow = std::filesystem::path(wide).u8string();
+  return std::string(narrow.begin(), narrow.end());
+#else
   int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), int(wide.size()), nullptr, 0, nullptr, nullptr);
   std::string text(size_t(std::max(length, 0)), '\0');
   WideCharToMultiByte(CP_UTF8, 0, wide.data(), int(wide.size()), text.data(), length, nullptr, nullptr);
   return text;
+#endif
 }
 
 // A big-endian UTF-16 string of at most `bytes`, up to its terminator.
@@ -331,11 +345,15 @@ std::filesystem::path HeaderPath(const std::filesystem::path& exe_dir, const std
 }
 
 std::wstring WideFromUtf8(const std::string& utf8) {
+#ifndef _WIN32
+  return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())).wstring();
+#else
   int length = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);
   std::wstring wide(size_t(std::max(length, 1)), L'\0');
   MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, wide.data(), length);
   wide.resize(wcslen(wide.c_str()));
   return wide;
+#endif
 }
 
 // A folder name the page passes back: only a folder directly in the DLC folders.
@@ -806,8 +824,13 @@ std::filesystem::path GameUserDataFolder(const std::filesystem::path& exe_dir) {
   std::filesystem::path portable = exe_dir / L"userdata";
   std::error_code ec;
   std::filesystem::create_directories(portable, ec);
+#ifdef _WIN32
+  const unsigned long process_id = GetCurrentProcessId();
+#else
+  const unsigned long process_id = static_cast<unsigned long>(getpid());
+#endif
   wchar_t name[64];
-  std::swprintf(name, std::size(name), L".launcher_write_test_%lu", static_cast<unsigned long>(GetCurrentProcessId()));
+  std::swprintf(name, std::size(name), L".launcher_write_test_%lu", process_id);
   std::filesystem::path probe = portable / name;
   bool writable = false;
   {
@@ -816,6 +839,7 @@ std::filesystem::path GameUserDataFolder(const std::filesystem::path& exe_dir) {
   }
   std::filesystem::remove(probe, ec);
   std::filesystem::path result = portable;
+#ifdef _WIN32
   if (!writable) {
     PWSTR documents = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &documents))) {
@@ -823,6 +847,9 @@ std::filesystem::path GameUserDataFolder(const std::filesystem::path& exe_dir) {
     }
     CoTaskMemFree(documents);
   }
+#else
+  (void)writable;  // no Documents folder to fall back to: the folder next to the game, and the writes fail
+#endif
   decided.emplace(exe_dir, result);
   return result;
 }
@@ -1186,6 +1213,7 @@ std::vector<DlcPackage> FindDlcPackages(const std::filesystem::path& path, const
   return result;
 }
 
+#if defined(_WIN32) || defined(RECOMP_LAUNCHER_POSIX)  // the packages extracted by the game's own process (the kInstall page)
 DlcInstall::~DlcInstall() {
   if (worker_.joinable()) {
     worker_.join();
@@ -1274,5 +1302,6 @@ void DlcInstall::Run(std::filesystem::path exe_dir, std::vector<DlcPackage> pack
   std::lock_guard lock(mutex_);
   progress_.state = State::kDone;
 }
+#endif
 
 }  // namespace launcher

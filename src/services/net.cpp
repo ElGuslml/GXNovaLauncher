@@ -5,14 +5,34 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <arpa/inet.h>
+#include <curl/curl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <windows.h>
+
+#include <fstream>
+#include <mutex>
+#include <sstream>
+
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+#endif
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstring>
 #include <cwchar>
 #include <memory>
 #include <vector>
@@ -38,6 +58,7 @@ std::string Utf8(const std::wstring& text) {
   return out;
 }
 
+#ifdef _WIN32
 // The system's text for an error, WinHTTP's own included (they are in winhttp.dll).
 std::string ErrorText(DWORD code) {
   wchar_t* buffer = nullptr;
@@ -195,6 +216,126 @@ int LanRequest(const std::string& url, const wchar_t* method, const std::wstring
   }
   return int(code);
 }
+#else
+
+// curl's own state, once.
+CURL* Easy() {
+  static std::once_flag once;
+  std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+  return curl_easy_init();
+}
+
+struct Transfer {
+  std::function<bool(const char*, size_t)> take;
+  const std::atomic<bool>* cancel = nullptr;
+  uint64_t length = 0;  // Content-Length, 0 if absent
+  bool no_calls_left = false;
+};
+
+size_t OnBody(char* data, size_t one, size_t count, void* user) {
+  return static_cast<Transfer*>(user)->take(data, one * count) ? one * count : 0;
+}
+
+size_t OnHeader(char* data, size_t one, size_t count, void* user) {
+  auto& transfer = *static_cast<Transfer*>(user);
+  std::string line(data, one * count);
+  for (char& c : line) c = char(std::tolower(uint8_t(c)));
+  if (line.starts_with("http/")) {  // each answer of a redirection has its own
+    transfer.length = 0;
+    transfer.no_calls_left = false;
+  } else if (line.starts_with("content-length:")) {
+    transfer.length = std::strtoull(line.c_str() + 15, nullptr, 10);
+  } else if (line.starts_with("x-ratelimit-remaining:")) {
+    transfer.no_calls_left = std::strtoull(line.c_str() + 22, nullptr, 10) == 0;
+  }
+  return one * count;
+}
+
+int OnProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+  const auto* cancel = static_cast<Transfer*>(user)->cancel;
+  return cancel && *cancel ? 1 : 0;
+}
+
+// The HTTP status, or 0 with the reason in `error`.
+int Fetch(const std::string& url, const char* accept, Transfer& transfer, std::string* error) {
+  CURL* curl = Easy();
+  if (!curl) {
+    *error = "curl could not start";
+    return 0;
+  }
+  std::string agent = std::string(game::kLauncherName) + "/" + game::kVersion;
+  std::replace(agent.begin(), agent.end(), ' ', '-');
+  curl_slist* headers = curl_slist_append(nullptr, "X-GitHub-Api-Version: 2022-11-28");
+  if (accept) headers = curl_slist_append(headers, (std::string("Accept: ") + accept).c_str());
+  char text[CURL_ERROR_SIZE] = {};
+  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+  curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+  curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, agent.c_str());
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+  curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);  // nothing for a minute
+  curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 60L);
+  curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, text);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, OnBody);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &transfer);
+  curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, OnHeader);
+  curl_easy_setopt(curl, CURLOPT_HEADERDATA, &transfer);
+  curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+  curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnProgress);
+  curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &transfer);
+  const CURLcode result = curl_easy_perform(curl);
+  long status = 0;
+  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+  if (result != CURLE_OK) {
+    *error = text[0] ? text : curl_easy_strerror(result);
+    status = 0;
+  }
+  curl_slist_free_all(headers);
+  curl_easy_cleanup(curl);
+  return int(status);
+}
+
+// A request to the LAN's router: plain HTTP, no proxy, no redirection. Its status, 0 when no answer came.
+int LanRequest(const std::string& url, const wchar_t* method, const std::wstring& headers, const std::string& body,
+               std::string* reply) {
+  CURL* curl = Easy();
+  if (!curl) return 0;
+  Transfer transfer;
+  transfer.take = [reply](const char* data, size_t size) {
+    if (reply->size() + size > (1u << 20)) return false;
+    reply->append(data, size);
+    return true;
+  };
+  curl_slist* list = nullptr;
+  std::istringstream lines(Utf8(headers));
+  for (std::string line; std::getline(lines, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (!line.empty()) list = curl_slist_append(list, line.c_str());
+  }
+  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+  curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http");
+  curl_easy_setopt(curl, CURLOPT_PROXY, "");
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, "RecompLauncher");
+  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 5000L);
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, OnBody);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &transfer);
+  if (std::wstring_view(method) == L"POST") {
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, long(body.size()));
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
+  }
+  long status = 0;
+  if (curl_easy_perform(curl) == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+  curl_slist_free_all(list);
+  curl_easy_cleanup(curl);
+  return int(status);
+}
+#endif
 
 // The text of the first <tag>...</tag> (or <prefix:tag>) at or after `from`, trimmed; empty if none.
 std::string Element(const std::string& xml, const std::string& tag, size_t from = 0) {
@@ -233,8 +374,10 @@ bool PrivateAddress(const uint8_t* b) {
 // The SSDP search on the LAN: the description URLs of the Internet gateways inside it that answered in 3 seconds.
 std::vector<std::string> FindGateways() {
   std::vector<std::string> locations;
+#ifdef _WIN32
   WSADATA wsa;
   if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return locations;
+#endif
   SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (s != INVALID_SOCKET) {
     DWORD ttl = 2;
@@ -257,7 +400,7 @@ std::vector<std::string> FindGateways() {
       FD_SET(s, &set);
       const ULONGLONG left = deadline - now;
       timeval timeout{long(left / 1000), long((left % 1000) * 1000)};
-      if (select(0, &set, nullptr, nullptr, &timeout) <= 0) break;
+      if (select(int(s) + 1, &set, nullptr, nullptr, &timeout) <= 0) break;
       int n = recv(s, buffer, sizeof(buffer), 0);
       if (n <= 0) continue;
       std::string reply(buffer, size_t(n));
@@ -280,14 +423,20 @@ std::vector<std::string> FindGateways() {
       }
       if (std::find(locations.begin(), locations.end(), location) == locations.end()) locations.push_back(location);
     }
+#ifdef _WIN32
     closesocket(s);
   }
   WSACleanup();
+#else
+    close(s);
+  }
+#endif
   return locations;
 }
 
 }  // namespace
 
+#ifdef _WIN32
 Response Get(const std::string& url, const char* accept) {
   Response response;
   Request request;
@@ -406,6 +555,78 @@ std::vector<LocalAddress> LocalAddresses() {
   routed.insert(routed.end(), others.begin(), others.end());
   return routed;
 }
+#else
+Response Get(const std::string& url, const char* accept) {
+  Response response;
+  Transfer transfer;
+  transfer.take = [&response](const char* data, size_t size) {
+    response.body.append(data, size);
+    return true;
+  };
+  response.status = Fetch(url, accept, transfer, &response.error);
+  response.rate_limited = (response.status == 403 || response.status == 429) && transfer.no_calls_left;
+  return response;
+}
+
+bool Download(const std::string& url, const std::filesystem::path& file,
+              const std::function<void(uint64_t, uint64_t)>& progress, const std::atomic<bool>& cancel,
+              std::string* error) {
+  std::ofstream out(file, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    *error = std::strerror(errno);
+    return false;
+  }
+  uint64_t done = 0;
+  Transfer transfer;
+  transfer.cancel = &cancel;
+  transfer.take = [&](const char* data, size_t size) {
+    if (!out.write(data, std::streamsize(size))) return false;
+    done += size;
+    progress(done, transfer.length);
+    return true;
+  };
+  const int status = Fetch(url, "application/octet-stream", transfer, error);
+  out.close();
+  bool ok = status == 200 && !cancel;
+  if (status && status != 200) *error = "HTTP " + std::to_string(status);
+  if (ok && !out) {
+    *error = std::strerror(errno);
+    ok = false;
+  }
+  if (!ok) {
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+  }
+  return ok;
+}
+
+std::vector<LocalAddress> LocalAddresses() {
+  // The adapters with a default gateway: /proc/net/route, those whose destination is 0.
+  std::vector<std::string> gateways;
+  std::ifstream routes("/proc/net/route");
+  for (std::string line; std::getline(routes, line);) {
+    std::string adapter, destination;
+    if (std::istringstream(line) >> adapter >> destination && destination == "00000000") gateways.push_back(adapter);
+  }
+  std::vector<LocalAddress> routed;
+  std::vector<LocalAddress> others;
+  ifaddrs* list = nullptr;
+  if (getifaddrs(&list) != 0) return {};
+  for (const ifaddrs* at = list; at; at = at->ifa_next) {
+    if (!at->ifa_addr || at->ifa_addr->sa_family != AF_INET || !(at->ifa_flags & IFF_UP) || (at->ifa_flags & IFF_LOOPBACK)) {
+      continue;
+    }
+    char text[INET_ADDRSTRLEN] = {};
+    inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(at->ifa_addr)->sin_addr, text, sizeof(text));
+    if (std::string_view(text).starts_with("169.254.")) continue;
+    const bool gateway = std::find(gateways.begin(), gateways.end(), at->ifa_name) != gateways.end();
+    (gateway ? routed : others).push_back({text, at->ifa_name});
+  }
+  freeifaddrs(list);
+  routed.insert(routed.end(), others.begin(), others.end());
+  return routed;
+}
+#endif
 
 RouterAddress AskRouter() {
   RouterAddress result;

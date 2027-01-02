@@ -18,7 +18,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include <windows.h>  // elsewhere the launcher's own (src/posix)
 
 #include <cwchar>
 #include <string>
@@ -28,7 +28,9 @@ struct GXNovaStart {
   unsigned size;
   int in_game;  // 1: called by the game's own program; 0: by the launcher's
 };
+#ifdef _WIN32
 extern "C" typedef int(__cdecl* GXNovaRunFunction)(const GXNovaStart*);
+#endif
 
 namespace gxnova {
 
@@ -47,6 +49,7 @@ inline bool HasArgument(const wchar_t* argument) {
   return false;
 }
 
+#ifdef _WIN32
 // Opens gxnova.dll's launcher and waits for it to close; its exit code. False when the DLL is missing or is not one
 // this header knows.
 inline bool RunLauncher(int in_game, int* exit_code) {
@@ -76,5 +79,6 @@ inline bool RunLauncher(int in_game, int* exit_code) {
 // For a game's own program: true when the launcher was opened and closed, the program's exit code in `exit_code`; false
 // when the game has to start.
 inline bool OpenLauncher(int* exit_code) { return !HasArgument(kPlayArgument) && RunLauncher(1, exit_code); }
+#endif
 
 }  // namespace gxnova

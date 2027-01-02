@@ -32,13 +32,19 @@ enum class Mode {
 
 namespace detail {
 
-inline std::wstring Environment(const wchar_t* name) {
+// A variable as a path, which holds the system's own characters; empty when it is not set.
+inline std::filesystem::path Environment(const wchar_t* name) {
+#ifdef _WIN32
   wchar_t* value = nullptr;
   size_t length = 0;
   if (_wdupenv_s(&value, &length, name) != 0 || !value) return {};
-  std::wstring text(value);
+  std::filesystem::path text(value);
   std::free(value);
   return text;
+#else
+  const char* value = std::getenv(std::filesystem::path(name).c_str());
+  return value ? std::filesystem::path(value) : std::filesystem::path();
+#endif
 }
 
 struct State {
@@ -50,13 +56,13 @@ inline const State& Read() {
   static const State state = [] {
     State s;
     if (Environment(L"RECOMPLAUNCHER") != L"1") return s;
-    const std::wstring data = Environment(L"RECOMPLAUNCHER_DATA");
+    const std::filesystem::path data = Environment(L"RECOMPLAUNCHER_DATA");
     if (data.empty()) {
       s.mode = Mode::kRecompLauncherBare;
       return s;
     }
     s.mode = Mode::kRecompLauncher;
-    s.data = std::filesystem::path(data);
+    s.data = data;
     return s;
   }();
   return state;
@@ -131,11 +137,19 @@ struct ModuleTable {
 // and its save backups in place of GXNova's. The shaders stay everywhere: the --prepare step compiles them, and GXNova
 // does it again only when something changed since (a new driver).
 inline constexpr ModuleTable kDefaultModules = {{
+#ifdef _WIN32
     kStandaloneOnly,               // kUpdates
+#else
+    kNowhere,                      // kUpdates: the releases are for Windows
+#endif
     kWithoutRecompLauncherSetup,   // kDiscInstall
     kEverywhere,                   // kShaderPrep
     kWithoutRecompLauncherSetup,   // kSaveBackups
+#ifdef _WIN32
     kStandaloneOnly,               // kGameInputInstall
+#else
+    kNowhere,                      // kGameInputInstall
+#endif
     kRecompLauncherOnly,           // kDataMove
 }};
 

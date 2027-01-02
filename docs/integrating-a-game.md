@@ -42,6 +42,9 @@ recomp_launcher_add(mygame_launcher
 | `IN_GAME <target>` | Put the launcher in the game's executable too |
 | `MODULES guitar_hero` | Add the Guitar Hero module |
 
+On Linux the same call makes the launcher a program of its own (`RC` and `IN_GAME` are not used), and `game.h` gives
+`kRecompExecutable` and `kLauncherExecutable` without `.exe`. libcurl's development files are needed.
+
 To try a working copy of the launcher in a game, configure the game with `-DRECOMP_LAUNCHER_DIR=<the working copy>`.
 
 ## Profiles
