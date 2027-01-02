@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <map>
 
+#include "folder_key.h"
 #include "game.h"
 #include "launcher_log.h"
 #include "ui/board.h"
@@ -39,10 +40,7 @@ std::string Eta(const GuitarHeroTexts& t, double seconds) {
   return Text(t.gen_minutes, std::max(1, int(std::lround(seconds / 60))));
 }
 
-bool Under(const std::wstring& folder, const std::wstring& root) {
-  return folder.size() >= root.size() && folder.compare(0, root.size(), root) == 0 &&
-         (folder.size() == root.size() || root.back() == L'\\' || folder[root.size()] == L'\\');
-}
+bool Under(const std::wstring& folder, const std::wstring& root) { return FolderUnder(folder, root); }
 
 // Ticked by default: what the player expects a scan to do. A newer converter or measure of every song, and songs that
 // could not be used, only when asked for (they are the costly bulk, or fail again).

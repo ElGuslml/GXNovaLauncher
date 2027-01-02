@@ -38,6 +38,7 @@
 #include "dlc.h"
 #include "drum_ai.h"
 #include "drum_hits.h"
+#include "folder_key.h"
 #include "gh_formats.h"
 #include "launcher_log.h"
 #include "loudness.h"
@@ -3039,10 +3040,7 @@ std::vector<ListName> ReadListNames(const fs::path& folder) {
   return names;
 }
 
-bool Under(const std::wstring& folder, const std::wstring& root) {
-  return folder.size() >= root.size() && folder.compare(0, root.size(), root) == 0 &&
-         (folder.size() == root.size() || root.back() == L'\\' || folder[root.size()] == L'\\');
-}
+bool Under(const std::wstring& folder, const std::wstring& root) { return FolderUnder(folder, root); }
 
 }  // namespace
 
@@ -4371,9 +4369,7 @@ CloneHeroPlace PlaceCloneHeroSong(const fs::path& folder, bool rock_band, const 
 }
 
 std::wstring CloneHeroFolderKey(const fs::path& dir) {
-  std::wstring key = PathKey(dir);
-  while (key.size() > 3 && key.back() == L'\\') key.pop_back();
-  return key;
+  return TrimmedFolderKey(PathKey(dir));
 }
 
 PlaylistNames ReadPlaylistNames(const fs::path& folder) {
